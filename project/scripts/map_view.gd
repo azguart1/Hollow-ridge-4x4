@@ -35,6 +35,8 @@ func _draw() -> void:
 	if g != null: var p := to(g); draw_arc(p, 11, 0, TAU, 24, Color(1, 0.2, 0.1), 3); draw_circle(p, 4, Color(1, 0.2, 0.1))
 	for id in main.net.ghosts:
 		var o := to(main.net.ghosts[id].global_position); draw_circle(o, 8, Color.BLACK); draw_circle(o, 6, main.net.color(id)); t(o + Vector2(11, 5), main.net.who(id), 15, main.net.color(id))
+	for o in [[main.net.haul.mine, "Trailer"], [main.net.haul.parked, "Parked truck"]]:      # ours, when we are not with them
+		if o[0] and o[0].global_position.distance_to(main.truck.global_position) > 40.0: var p := to(o[0].global_position); draw_rect(Rect2(p - Vector2(5, 5), Vector2(10, 10)), Color(0.95, 0.93, 0.85)); t(p + Vector2(9, 5), o[1], 14)
 	var tp := to(main.truck.global_position); var f: Vector3 = -main.truck.global_basis.z; var a := atan2(f.x, -f.z); draw_set_transform(tp, a); draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(9, 10), Vector2(0, 5), Vector2(-9, 10)]), Color.WHITE); draw_set_transform(Vector2.ZERO)
 	if main.using_pad:
 		var c := r.position + aim * r.size

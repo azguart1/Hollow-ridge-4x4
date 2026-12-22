@@ -29,6 +29,11 @@ func _ready() -> void:
 	if arg("saves") != "": savetest.call_deferred(arg("saves")); set_physics_process(false)
 	if arg("pad") != "": padtest.call_deferred(arg("pad")); set_physics_process(false)
 	if arg("shots") != "": shoot.call_deferred(arg("shots")); set_physics_process(false)
+	if arg("haul") != "" or arg("haul2") != "" or arg("haulpics") != "":      # the trailer has its own test file
+		var h := HaulTest.new(); h.main = main; h.bot = self; add_child(h); set_physics_process(false)
+		if arg("haul") != "": h.solo.call_deferred()
+		elif arg("haulpics") != "": h.pictures.call_deferred(arg("haulpics"))
+		else: h.duo.call_deferred()
 	if arg("trail") != "":
 		active = true; tr = int(arg("trail")); 
 		if arg("truck") != "": main.save.truck = arg("truck")
@@ -246,6 +251,7 @@ func nettest() -> void:
 	var wait := func(secs: float) -> void: await get_tree().create_timer(secs).timeout
 	var net: Net = main.net; var is_host := arg("net") == "host"; var n_ := int(arg("n")); main.settings.name = arg("me") if arg("me") != "" else "Host"
 	var kinds := Truck.TRUCKS.keys(); main.save.truck = kinds[0 if is_host else main.settings.name.length() % 3]; main.save.up = {main.save.truck: {"tires": 1, "lights": 1}}; main.respawn_truck(true); main.menu.show_together(); await wait.call(0.2)
+	if arg("trailers") != "": main.save.money = 9000; net.haul.buy(); net.haul.mine.follow(main.truck)      # everybody brings a trailer
 	if is_host: main.menu._host()
 	else: net.join(arg("net"))
 	ok.call("connects", await until(func(): return net.on, 15.0), net.note)
@@ -260,7 +266,7 @@ func nettest() -> void:
 	ok.call("countdown starts when all are lined up", await until(func(): return net.run.state == "count", 15.0)); await wait.call(1.5)
 	var near := 1e9
 	for g in net.ghosts.values(): near = minf(near, g.global_position.distance_to(main.truck.global_position))
-	ok.call("lined up side by side, not inside each other", near > 3.0 and near < 6.0, "%.1f m apart" % near); ok.call("held until go", main.truck.linear_velocity.length() < 0.3)
+	ok.call("lined up side by side, not inside each other", near > 3.0 and (near < 6.0 or arg("trailers") != "" and near < 17.0), "%.1f m apart" % near); ok.call("held until go", main.truck.linear_velocity.length() < 0.3)
 	ok.call("everyone starts", await until(func(): return main.trail == tr, 10.0)); var money0: int = main.save.money
 	main.truck.mode = 1; i = 14; last = main.truck.global_position; stuck = 0.0; clock = 0.0; active = true; set_physics_process(true)
 	if arg("quitat") != "": await until(func(): return main.gate >= int(arg("quitat")), 200.0); say.call("QUITS at checkpoint %d" % main.gate); net.leave(); get_tree().quit(); return

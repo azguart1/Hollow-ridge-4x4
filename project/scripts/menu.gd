@@ -104,8 +104,14 @@ func show_help() -> void:
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
 	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Start or leave a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
+	_trailer_help()
 	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
 func _flip_fuel() -> void: main.settings.fuel = not main.settings.fuel; main.keep_settings(); main.net.set_hour(main.hour); show_help()
+func _trailer_help() -> void:
+	var v := _col(980, 440, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
+	for r in [["", "Keyboard", "Controller"], ["Hitch", "G", "D-pad right"], ["Unhitch", "G", "Hold D-pad right"], ["Ramps", "J", "D-pad right"], ["Straps", "K", "D-pad right"], ["Switch trucks", "N", "Hold D-pad right"]]:
+		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
+	_label(v, "Load up: lower the ramps, drive on slowly in 4L,\nstop with all four wheels on the deck, strap down.\nBring a second truck: in the garage, leave this one\noutside and pick another. Then switch between them.", 18, Color(0.75, 0.85, 0.65))
 func _flip_rumble() -> void:
 	main.settings.rumble = not main.settings.rumble; main.keep_settings(); show_help()
 	if main.settings.rumble and main.using_pad: Input.start_joy_vibration(main.pad, 0.4, 0.4, 0.3)
@@ -132,9 +138,10 @@ func show_garage() -> void:
 	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
 	for k in Truck.TRUCKS:
 		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
-		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Owned" if own else "$%d" % t.price, t.about], func():
+		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Parked outside" if main.net.haul.parked and main.net.haul.parked.id == k else "Owned" if own else "$%d" % t.price, t.about], func():
 			if not own: main.save.money -= t.price; main.save.owned.append(k)
-			main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
+			main.net.haul.pick(k); main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
+	_haul_row(r)
 	r = _col(1160, 40, 410); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
 	for i in main.PAINTS.size():
 		var b := Button.new(); b.custom_minimum_size = Vector2(47, 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
@@ -151,6 +158,14 @@ func show_garage() -> void:
 		var have := int(main.save[p[0]]); _btn(packs, "%s   %d of %d   $%d" % [p[1], have, Upkeep.MOST, p[2]], func(): main.save.money -= p[2]; main.save[p[0]] = have + 1; main.store(); show_garage(), have < Upkeep.MOST and money >= p[2])
 	if not main.net.on or main.net.hosting: _btn(r, "Rest until morning", func(): main.net.set_hour(7.5); main.store(); back())
 	_btn(r, "Back to driving", back).grab_focus(); _refocus(was)
+## The trailer and the second truck, under the list of trucks.
+func _haul_row(p: Node) -> void:
+	var haul: Haul = main.net.haul; var t: Dictionary = Trailer.TRAILERS[haul.mine.id if haul.mine else Trailer.known("")]; var a: Button; var b: Button
+	if haul.mine == null: a = _btn(p, "%s   $%d\n%s" % [t.name, haul.price(), t.about], func(): haul.buy(); main.store(); show_garage(), int(main.save.money) >= haul.price())
+	else: a = _btn(p, "%s   Yours\nPress to put it back at camp" % t.name, func(): haul.bring_back(); main.store(); show_garage())
+	if haul.parked: b = _btn(p, "Put the %s away\nIt is parked outside" % haul.parked.spec.name, func(): haul.put_away(); main.store(); show_garage())
+	else: b = _btn(p, "Leave this truck outside: %s\nThen pick another truck to drive" % ("yes" if haul.leave_it else "no"), func(): haul.leave_it = not haul.leave_it; show_garage())
+	for x in [a, b]: x.add_theme_font_size_override("font_size", 16)
 ## Hosting, joining and the list of players.
 var name_box: LineEdit
 var address_box: LineEdit

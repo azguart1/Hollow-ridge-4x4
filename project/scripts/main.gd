@@ -59,7 +59,7 @@ func _ready() -> void:
 	_sounds(); _dust(); _trail_boards()
 	gate_node = _buoy(Color(1, 0.42, 0.06), 1.0); next_node = _buoy(Color(0.9, 0.85, 0.7), 0.35)
 	net = Net.new(); net.main = self; add_child(net)
-	respawn_truck(true)
+	respawn_truck(true); net.haul.load_rig()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
@@ -69,7 +69,7 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}}
+	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {}}
 func path(n: int) -> String: return "user://save%d.json" % n
 func used(n: int) -> bool: return FileAccess.file_exists(path(n))
 func peek(n: int) -> Dictionary:
@@ -99,7 +99,7 @@ func open_slot(n: int) -> void:
 	if used(n):
 		_load(); truck.damage = float(save.damage); _tank()
 		for i in world.crate_nodes.size(): world.crate_nodes[i].visible = not (save.crates.has(float(i)) or save.crates.has(i))
-		respawn_truck(true)
+		respawn_truck(true); net.haul.load_rig()
 	else: new_game()
 	keep_settings()
 func delete_slot(n: int) -> void:
@@ -117,14 +117,14 @@ func _load() -> void:
 	hour = save.hour
 func store() -> void:
 	if bot and bot.active: return
-	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel
+	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save)
 	var f := FileAccess.open(path(slot), FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(save))
 func new_game() -> void:
 	save = fresh()
 	hour = 9.0; truck.damage = 0.0; _tank(); end_trail(); waypoint = null
 	for c in world.crate_nodes: c.visible = true
-	respawn_truck(true); store()
+	respawn_truck(true); net.haul.load_rig(); store()
 func upgrades(id: String) -> Dictionary:
 	if not save.up.has(id): save.up[id] = {}
 	return save.up[id]
@@ -249,14 +249,16 @@ func gates_of(t: int) -> Array:
 	return out
 ## Side by side in rows of two, facing down the trail. k is the player's place in line.
 func _row(t: int, i: int, k: int) -> void:
+	if net.haul.riding(): return      # strapped on a friend's trailer: they bring us along
 	var p := pt(t, i); var d := pt(t, i + 2) - pt(t, i - 2); d.y = 0; d = d.normalized()
 	p += d.cross(Vector3.UP) * (2.0 if k % 2 else -2.0); p.y = world.height(p.x, p.z) + 1.1
 	truck.place(p, atan2(-d.x, -d.z), world.normal(p.x, p.z)); cam_pos = p - d * 8 + Vector3.UP * 3; cam_look = p; cam_yaw = 0.0
-func line_up(t: int, k: int) -> void: _row(t, 12 - k / 2 * 2, k)
+func line_up(t: int, k: int) -> void: _row(t, 12 - k / 2 * net.haul.row(), k)
 ## Back to the last gate that was cleared, or to the start.
 func to_checkpoint(g := gate, k := 0) -> void:
-	if trail >= 0: _row(trail, (gates[g - 1] if g > 0 else 12) - k / 2 * 2, k)
+	if trail >= 0: _row(trail, (gates[g - 1] if g > 0 else 12) - k / 2 * net.haul.row(), k)
 func use_checkpoint() -> void:
+	net.haul.placed(truck)      # off a friend's trailer first
 	to_checkpoint(gate, maxi(net.run.who.find(net.me()), 0) if net.racing() else 0); trail_help += 1; net.helped()
 	hud.toast("Back at the checkpoint", "Costs %s the gold medal" % ("the group" if net.racing() else "you"))
 func set_gate(g: int) -> void:
@@ -357,6 +359,7 @@ func _drive_input() -> void:
 	truck.brake = maxf(float(key(KEY_S) or key(KEY_DOWN)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_LEFT, 0.06))
 	truck.handbrake = key(KEY_SPACE) or held(JOY_BUTTON_A)
 	truck.winching = truck.winch_on and (truck.hook == 0 or net.crew.reel) and (key(KEY_F) or held(JOY_BUTTON_X))
+	truck.steer_in = net.haul.guide(truck.steer_in)
 
 func _physics_process(dt: float) -> void:
 	if state != "play" or get_tree().paused: return
@@ -410,7 +413,7 @@ func _camera(dt: float) -> void:
 	if cam_mode == 2:
 		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), truck.spec.eye); cam.fov = 74; return
 	cam.fov = 68
-	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" else 1.0)
+	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" else 1.0) + net.haul.cam_back()
 	var f := -truck.global_basis.z; f.y = 0; f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
 	if truck.speed() < -2.5 and cam_idle > 1.6: f = f
 	var dir := f.rotated(Vector3.UP, cam_yaw)
@@ -449,7 +452,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo: k = e.physical_keycode
 	elif e is InputEventJoypadButton and e.pressed:
 		if menu.is_open(): menu.pad_button(e.button_index); return
-		k = {JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_M, JOY_BUTTON_Y: KEY_C, JOY_BUTTON_B: KEY_E, JOY_BUTTON_X: KEY_F, JOY_BUTTON_LEFT_SHOULDER: KEY_L, JOY_BUTTON_RIGHT_SHOULDER: KEY_T, JOY_BUTTON_DPAD_UP: KEY_H, JOY_BUTTON_DPAD_DOWN: KEY_R, JOY_BUTTON_DPAD_LEFT: KEY_TAB}.get(e.button_index, KEY_NONE)
+		k = {JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_M, JOY_BUTTON_Y: KEY_C, JOY_BUTTON_B: KEY_E, JOY_BUTTON_X: KEY_F, JOY_BUTTON_LEFT_SHOULDER: KEY_L, JOY_BUTTON_RIGHT_SHOULDER: KEY_T, JOY_BUTTON_DPAD_UP: KEY_H, JOY_BUTTON_DPAD_DOWN: KEY_R, JOY_BUTTON_DPAD_LEFT: KEY_TAB, JOY_BUTTON_DPAD_RIGHT: KEY_LAUNCH0}.get(e.button_index, KEY_NONE)
 		if k == KEY_E and truck.winch_on: k = KEY_X      # B lets go of the winch first
 	if k == KEY_NONE: return
 	if k == KEY_F11:
@@ -478,6 +481,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				else: _sure = Time.get_ticks_msec() + 4000; hud.toast("A friend can pull you out", "Press %s again to go back to the checkpoint. It costs the group the gold" % say("R", "D-pad down"), 4.0)
 			else: recover()
 		KEY_X: truck.winch_on = false; truck.hook = 0
+		KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0: net.haul.press(k)
 		KEY_F:
 			if net.on and not truck.winch_on and net.crew.hook(truck): snd.click.play(); hud.toast("Winch on %s" % net.who(truck.hook) if net.crew.reel else "Tow strap on %s" % net.who(truck.hook), "")
 			elif truck.winch_on: pass

@@ -18,6 +18,7 @@ var snaps := {}                 # id -> the last few positions we were told
 var lag := {}                   # id -> how far their clock is from ours, at best
 var trip := {}                  # id -> ms a message takes to get here
 var crew: Crew
+var haul: Haul
 var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false}
 var go_at := 0
 var fuel_on := true             # the host decides if the group uses fuel
@@ -33,6 +34,7 @@ func _ready() -> void:
 		if a.begins_with("--port="): PORT = int(a.get_slice("=", 1))
 	crew = Crew.new(); crew.main = main; crew.net = self
 	name = "Net"; process_mode = Node.PROCESS_MODE_ALWAYS
+	haul = Haul.new(); haul.name = "Haul"; haul.main = main; haul.net = self; add_child(haul)
 	multiplayer.peer_connected.connect(_steady)
 	multiplayer.connected_to_server.connect(func(): _hello.rpc_id(1, version(), my_info()))
 	multiplayer.connection_failed.connect(func(): _drop.call_deferred("Could not reach that game. Check the address, and that your friend is hosting."))
@@ -45,7 +47,10 @@ func _steady(id: int) -> void:
 	if p is ENetMultiplayerPeer and (hosting or id == 1): p.get_peer(id).throttle_configure(5000, 32, 0)
 
 # ---------- starting and stopping
-func me() -> int: return multiplayer.get_unique_id() if on else 1
+var _id := 1
+func me() -> int:      # remembered, because the link can be gone a moment before we hear about it
+	if on and multiplayer.multiplayer_peer and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED: _id = multiplayer.get_unique_id()
+	return _id if on else 1
 func my_info() -> Dictionary:
 	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck)}
 func host() -> bool:
@@ -65,7 +70,7 @@ func join(address: String) -> bool:
 	multiplayer.multiplayer_peer = p; joining = 12.0; note = "Connecting..."
 	return true
 func leave() -> void:
-	var was := on and in_run()
+	var was := on and in_run(); haul.alone()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null; joining = 0.0
 	if main.truck and main.truck.hook != 0: crew.let_go(main.truck)
@@ -117,7 +122,7 @@ func _apply_players(p: Dictionary) -> void:
 	for id in ghosts.keys():
 		if not p.has(id):
 			main.hud.toast("%s left" % (before[id].name if before.has(id) else ghosts[id].get_meta("info").name), "")
-			ghosts[id].free(); ghosts.erase(id); snaps.erase(id); lag.erase(id); trip.erase(id)
+			haul.gone(id); ghosts[id].free(); ghosts.erase(id); snaps.erase(id); lag.erase(id); trip.erase(id)
 	if first: main.menu.joined()
 	main.menu.net_changed()
 func _gone(id: int) -> void:
@@ -143,6 +148,7 @@ func _make_ghost(id: int) -> void:
 	var l := Label3D.new(); l.name = "Tag"; l.text = i.name; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.fixed_size = true; l.pixel_size = 0.0011; l.font_size = 30; l.outline_size = 10; l.position.y = 2.5; l.modulate = color(id); l.no_depth_test = true; g.add_child(l)
 	var s := AudioStreamPlayer3D.new(); s.name = "Engine"; s.stream = main.snd.engine.stream; s.unit_size = 7.0; s.max_distance = 140.0; s.volume_db = -8.0; g.add_child(s); s.play()
 	var c := MeshInstance3D.new(); c.name = "Cable"; c.top_level = true; c.mesh = ImmediateMesh.new(); c.material_override = main.cable.material_override; g.add_child(c)
+	haul.greet.call_deferred(id)      # after the player list has gone out, or they would not know who is talking
 func _send() -> void:
 	var t: Truck = main.truck; var q := t.global_basis.get_rotation_quaternion(); var p := t.global_position; var v := t.linear_velocity; var w := t.winch_point
 	var f := PackedFloat32Array([p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, t.steer_now, t.rpm, t.damage, w.x, w.y, w.z])
@@ -151,6 +157,7 @@ func _send() -> void:
 	for x: Vector3 in [t.angular_velocity, t.hook_at, t.hook_from]: f.append_array([x.x, x.y, x.z])
 	f.append(crew.pull); f.append(t.fuel)
 	_state.rpc(Time.get_ticks_msec(), f, int(t.lights_on) | int(t.winch_on) << 1 | int(t.winch_on and t.winching) << 2 | int(t.flooded) << 3, t.hook)
+	haul.send()
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func _state(ms: int, f: PackedFloat32Array, flags: int, hook: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
@@ -337,3 +344,5 @@ func _apply_run(r: Dictionary) -> void:
 var test_step := 0              # only the test driver uses this, to keep two copies in step
 @rpc("any_peer", "call_remote", "reliable")
 func _test_step(n: int) -> void: test_step = maxi(test_step, n)
+@rpc("any_peer", "call_remote", "reliable")
+func _test_spot(a: Vector3, b: Vector3) -> void: set_meta("spot", [a, b])

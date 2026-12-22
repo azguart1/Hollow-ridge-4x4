@@ -2,7 +2,7 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.9 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.10 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
@@ -29,8 +29,10 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.6: trucks bump, tow straps (every truck has one), winching friends, rolled trucks stay rolled until a friend pulls them over. In a group R asks twice, then goes to the checkpoint. Solo R is unchanged
 - 0.7 and 0.8 (released together as 0.8): trucks die at 100% damage, repair kits (hold V next to a truck), fuel with an on/off switch, jerry cans, a pump at camp, flooded engines dry out on land, a garage page in three columns, and the game updates itself from GitHub
 - 0.9: the owner's Cherokee XJ and Wrangler YJ. Each model truck is now one folder in project/trucks (truck.json and a .glb), read at start and checked; trucks/README.md explains how to add one
+- 0.10: car trailer (hitch G, ramps J, straps K, swap to the parked second truck N; D-pad right does the nearest one). Works solo with a second truck left outside, and with friends. Numbers in project/trailers/car_hauler/trailer.json
 
 ## Direction
+The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
 The owner wants everything built to expand, and may go the Steam Workshop route later. Prefer data files over code for anything there will be more of (trucks, parts, maps). Workshop content must be data only, never scripts.
 
 ## Decided for multiplayer
@@ -41,7 +43,9 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
 
 ## To do, in order
-1. A trailer with ramps that vehicles can be driven onto and strapped down
+1. Rocks and downed logs (being built, branch rocks)
+2. Mud with ruts, creek fords with current, rain (being built, branch wet)
+3. Free roam objectives, a logbook and new pay (being built, branch jobs). Pay follows how long and hard a thing is, repeats of the same one pay less
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
@@ -50,6 +54,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - project/scripts/main.gd: input, trails, money, saving, camera, sound
 - project/scripts/net.gd: playing together. Each PC simulates its own truck and sends its position 25 times a second; friends are "ghosts" (frozen Trucks) rolled forward to where they should be now. The host owns the `run` dictionary (group trail state) and sends it whole after each change. UDP port 7777, player limit is MAX
 - project/scripts/crew.gd: bumping, straps, winching friends, righting rolled trucks. Each PC only pushes its own truck; both sides compute the same forces
+- project/scripts/haul.gd, trailer.gd, trailer_model.gd, trailer_library.gd: the trailer, the parked second truck, straps. A wheel standing on something that moves is `Wheel.on` in truck.gd
 - project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
 - project/scripts/updater.gd: checks GitHub for a newer release and swaps the game file
 - project/scripts/world.gd, places.gd: terrain, trees, rocks, landmarks
@@ -64,6 +69,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - godot --headless --path project --fixed-fps 60 -- --saves   (12 save slot checks; does nothing if real saves exist on that computer)
 - Playing together, at normal speed, each copy with its own XDG_DATA_HOME: --net=host --n=6 --run=1, then five of --net=127.0.0.1:7777 --n=6 --run=1 --me=NAME   (test drivers run a trail as a group)
 - Bumping, towing and rescues: --crew=host and --crew=ADDRESS
+- The trailer: --haul, and --haul2=host with --haul2=ADDRESS
 - Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
 - The updater: see the top of tools/update_test.py
 - Odd cases (late join, leaving, wrong version): --edge=host and --edge=join

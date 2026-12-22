@@ -33,6 +33,7 @@ class Wheel:
 	var mu := 1.0
 	var drag := 0.0
 	var node: Node3D
+	var on = null          # the trailer deck under this wheel, if any
 
 var world                       # the main script: tells us ground type and water
 var id := "ridgeback"
@@ -81,6 +82,7 @@ var rope_pull := 0.0         # friends' trucks: how hard their rope pulls
 var turn := Vector3.ZERO     # friends' trucks: how fast they turn
 var tipped := false
 var sides: Array = []
+var under := Vector3.ZERO    # speed of the trailer deck we stand on
 var towed := false           # being pulled or pushed, so the brakes let go
 signal crashed(strength: float)
 
@@ -99,7 +101,7 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	mass = spec.mass
 	can_sleep = false
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 2 | 8      # the ground, our other truck, our trailer
 	continuous_cd = true
 	var lift: float = spec.lift * level("lift")
 	radius = spec.radius + 0.035 * level("tires")
@@ -141,6 +143,7 @@ func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 	for w in wheels:
 		w.spin = 0.0; w.hold = Vector2.ZERO
 	settle = 1.0; reverse = false; gear = 0; steer_now = 0.0; winch_on = false; hook = 0; flooded = false; flood_time = 0.0
+	if world and world.net and world.net.haul: world.net.haul.placed(self)
 
 ## Too broken to run until somebody patches it.
 func dead() -> bool: return damage >= 0.999
@@ -177,7 +180,7 @@ func _physics_process(dt: float) -> void:
 	if tipped != (upv.y < (0.6 if tipped else 0.4)):
 		tipped = not tipped
 		for c in sides: c.disabled = not tipped
-	var v_fwd := speed()
+	var v_fwd := (linear_velocity - under).dot(-b.z)      # on a trailer, only speed along its deck counts
 
 	# steering gets slower and smaller with speed; damage pulls it to one side
 	var max_steer: float = lerp(0.62, 0.13, clampf(absf(v_fwd) / 28.0, 0.0, 1.0))
@@ -195,8 +198,8 @@ func _physics_process(dt: float) -> void:
 		reverse = true; gear = 0; gas = brake; stop = 0.0
 	if stalled():
 		gas = 0.0
-	else: world.upkeep.burn(self, gas, dt)
-	var idle_hold := gas < 0.05 and absf(v_fwd) < 0.7 and linear_velocity.length() < 0.9
+	elif self == world.truck: world.upkeep.burn(self, gas, dt)
+	var idle_hold := gas < 0.05 and absf(v_fwd) < 0.7 and (linear_velocity - under).length() < 0.9
 
 	# water
 	depth = world.water_depth(global_position - upv * 0.35) if world else 0.0
@@ -279,7 +282,7 @@ func _physics_process(dt: float) -> void:
 
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.95)
 	_winch(dt)
-	if world and world.net.on: world.net.crew.step(self, dt)
+	if world and world.net.on and self == world.truck: world.net.crew.step(self, dt)
 
 	# a sudden jolt means we hit something
 	settle -= dt
@@ -298,13 +301,14 @@ func _grip_ok() -> bool:
 func _springs(dt: float, b: Basis) -> void:
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.new()
-	q.collision_mask = 1
+	q.collision_mask = 1 | 4      # 4 is trailer decks and ramps
+	under = Vector3.ZERO; var decked := 0
 	for w in wheels:
 		var top := global_transform * w.hard
 		var steer_basis := b.rotated(b.y, w.steer)
 		var fwd := -steer_basis.z
 		var best := travel + 0.001
-		w.grounded = false
+		w.grounded = false; w.on = null
 		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
 		for k in 5:
 			var off := (k - 2) * 0.36 * radius
@@ -315,7 +319,7 @@ func _springs(dt: float, b: Basis) -> void:
 			if r:
 				var len_c: float = (q.from - r.position).length() - 0.35 - rise
 				if len_c < best:
-					best = len_c; w.grounded = true; w.hit = r.position; w.normal = r.normal
+					best = len_c; w.grounded = true; w.hit = r.position; w.normal = r.normal; w.on = r.collider.get_meta("deck") if r.collider.has_meta("deck") else null
 		var old := w.length
 		if w.grounded:
 			w.length = maxf(best, -0.05)
@@ -330,10 +334,12 @@ func _springs(dt: float, b: Basis) -> void:
 				f += (0.08 - w.length) * spring * 7.0
 			w.load = clampf(f, 0.0, mass * 38.0)
 			apply_force(nrm * w.load, w.hit - global_position)
+			if w.on: w.on.apply_force(-nrm * w.load, w.hit - w.on.global_position); under += w.on.speed_at(w.hit); decked += 1
 			var g: Array = world.ground_at(w.hit) if world else [1.0, 0.0]
 			w.mu = g[0] * (1.0 + 0.13 * level("tires")); w.drag = g[1] * (1.0 - 0.15 * level("tires"))
 		else:
 			w.length = move_toward(w.length, travel, dt * 3.5); w.load = 0.0
+	if decked > 0: under /= decked
 	# anti-roll: helps it stay on its feet
 	for a in [0, 2]:
 		var l := wheels[a]; var r := wheels[a + 1]
@@ -356,6 +362,7 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	var side := fwd.cross(w.normal)
 	var rel := w.hit - global_position
 	var v := linear_velocity + angular_velocity.cross(rel - global_basis * center_of_mass)
+	if w.on: v -= w.on.speed_at(w.hit)
 	var vx := v.dot(fwd); var vy := v.dot(side)
 	var k := 0.42 * (mass * 0.2) / dt
 	var eff := inert + k * radius * radius * dt
@@ -380,6 +387,7 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	w.angle += w.spin * dt
 	f.x -= clampf(vx, -3.0, 3.0) / 3.0 * w.load * (0.012 + w.drag)
 	apply_force(fwd * f.x + side * f.y, rel)
+	if w.on: w.on.apply_force(-(fwd * f.x + side * f.y), w.hit - w.on.global_position)
 
 func winch_attach() -> bool:
 	if level("winch") == 0:
