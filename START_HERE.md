@@ -8,7 +8,8 @@ Version: 0.11 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project | Full source. Open project/project.godot in Godot 4.7.2. |
+| project_source_0.11.zip | Full source of 0.11 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
 
