@@ -95,7 +95,7 @@ func keep_settings() -> void:
 	if f: f.store_string(JSON.stringify(settings))
 ## First start: read the settings, or bring the one old save over as Save 1.
 func _startup() -> void:
-	if OS.get_cmdline_user_args().size() > 0: slot = 0; return
+	if OS.get_cmdline_user_args().size() > 0: slot = 0; DirAccess.remove_absolute(path(0)); return      # tests start clean, whatever the last one left behind
 	if FileAccess.file_exists(SETTINGS):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
 		if d is Dictionary: settings.merge(d, true)
