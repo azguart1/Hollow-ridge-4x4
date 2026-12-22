@@ -1,0 +1,418 @@
+class_name Truck
+extends RigidBody3D
+## The truck: suspension, tires, engine, gearbox, water, damage and winch.
+
+const TRUCKS := {
+	"ridgeback": {"name": "1985 K10", "kind": "k10", "price": 0, "mass": 2450.0, "torque": 460.0, "base": 2.985, "track": 1.85, "radius": 0.47, "about": "Your own K10. Lifted, on 37s, good at everything."},
+	"homesteader": {"name": "Homesteader", "kind": "wagon", "price": 4500, "mass": 1850.0, "torque": 380.0, "base": 2.6, "track": 1.6, "radius": 0.45, "about": "Short and nimble. Best on rocks."},
+	"oldmule": {"name": "Old Mule", "kind": "army", "price": 9000, "mass": 3400.0, "torque": 760.0, "base": 3.4, "track": 1.86, "radius": 0.56, "about": "Retired army truck. Slow, strong, hard to stop."},
+}
+const UPGRADES := {
+	"engine": {"name": "Engine", "costs": [600, 1400, 3000], "about": "More power for hills"},
+	"tires": {"name": "Tires", "costs": [500, 1200, 2600], "about": "More grip in dirt, mud and snow"},
+	"lift": {"name": "Suspension lift", "costs": [700, 1500, 2800], "about": "More clearance and wheel travel"},
+	"lockers": {"name": "Diff lockers", "costs": [1600], "about": "Press L: all wheels turn together"},
+	"winch": {"name": "Winch", "costs": [1200], "about": "Hold F to pull yourself out"},
+	"armor": {"name": "Bumpers and skids", "costs": [500, 1300], "about": "Takes less damage"},
+	"snorkel": {"name": "Snorkel", "costs": [900], "about": "Drive through deeper water"},
+	"lights": {"name": "Roof light bar", "costs": [350], "about": "Press H for real night light"},
+}
+const GEARS := [3.7, 2.3, 1.5, 1.05, 0.8]
+const FINAL := 4.1
+
+class Wheel:
+	var hard: Vector3      # where the spring starts, on the frame
+	var front: bool
+	var spin := 0.0        # wheel speed, rad/s
+	var angle := 0.0
+	var steer := 0.0
+	var length := 0.5
+	var load := 0.0
+	var grounded := false
+	var hit := Vector3.ZERO
+	var normal := Vector3.UP
+	var hold := Vector2.ZERO
+	var slip := 0.0
+	var mu := 1.0
+	var drag := 0.0
+	var node: Node3D
+
+var world                       # the main script: tells us ground type and water
+var id := "ridgeback"
+var spec: Dictionary
+var up := {}
+var paint := Color(0.72, 0.16, 0.12)
+var wheels: Array[Wheel] = []
+var travel := 0.5
+var spring := 0.0
+var damper := 0.0
+var radius := 0.44
+
+# controls, set by the player or by the test driver
+var throttle := 0.0
+var brake := 0.0
+var steer_in := 0.0
+var handbrake := false
+var mode := 1                   # 0 = 2H, 1 = 4H, 2 = 4L
+var locked := false
+var winching := false
+
+var rpm := 800.0
+var gear := 0
+var reverse := false
+var shift_wait := 0.0
+var damage := 0.0
+var fuel := 1.0              # 1 is a full tank
+var dry := 0.0               # seconds out of the water after flooding
+var flooded := false
+var flood_time := 0.0
+var depth := 0.0
+var last_vel := Vector3.ZERO
+var settle := 1.0
+var steer_now := 0.0
+var winch_on := false
+var winch_point := Vector3.ZERO
+var body_node: Node3D
+var axles: Array = []         # solid axles that follow the wheels (K10)
+var lamps: Array = []
+var lights_on := false
+var move_to = null           # applied on the next physics step, so a teleport always sticks
+var hook := 0                # the friend our rope is on, 0 for none
+var hook_at := Vector3.ZERO  # where it holds on to them, and to us
+var hook_from := Vector3.ZERO
+var rope_pull := 0.0         # friends' trucks: how hard their rope pulls
+var turn := Vector3.ZERO     # friends' trucks: how fast they turn
+var tipped := false
+var sides: Array = []
+var towed := false           # being pulled or pushed, so the brakes let go
+signal crashed(strength: float)
+
+func level(key: String) -> int:
+	return int(up.get(key, 0))
+
+func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) -> void:
+	world = w; id = truck_id; spec = TRUCKS[id]; up = upgrades; paint = color; damage = dmg
+	for c in get_children():
+		c.free()
+	wheels.clear(); lamps.clear(); axles.clear()
+	mass = spec.mass
+	can_sleep = false
+	collision_layer = 2
+	collision_mask = 1
+	continuous_cd = true
+	var lift: float = (0.06 if spec.kind == "k10" else 0.09) * level("lift")
+	radius = spec.radius + 0.035 * level("tires")
+	travel = 0.50 + 0.07 * level("lift")
+	spring = mass * 9.81 / 4.0 / (travel * 0.42)
+	damper = 2.0 * 0.42 * sqrt(spring * mass / 4.0)
+	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, 0.06 if spec.kind == "k10" else -0.02, 0.05)
+	inertia = Vector3(mass * 1.9, mass * 2.1, mass * 0.75)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.35; pm.bounce = 0.05
+	physics_material_override = pm
+	body_node = K10.build(self) if spec.kind == "k10" else TruckModel.build(self)
+	add_child(body_node)
+	var hard_y: float = 0.32 - lift
+	for i in 4:
+		var wh := Wheel.new()
+		wh.front = i < 2
+		var side := -1.0 if i % 2 == 0 else 1.0
+		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base)
+		wh.node = K10.wheel(i, radius) if spec.kind == "k10" else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
+		add_child(wh.node)
+		wh.length = travel * 0.6
+		wheels.append(wh)
+	for s in (K10.hull() if spec.kind == "k10" else TruckModel.hull(spec)):
+		add_child(s)
+	# solid sides for the wheels, only while lying down: that is what keeps a rolled truck rolled
+	tipped = false; sides.clear()
+	for wh in wheels:
+		var c := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(0.3, radius * 1.5, radius * 1.5); c.shape = bx; c.disabled = true; c.set_meta("tip", true)
+		c.position = Vector3(wh.hard.x + signf(wh.hard.x) * 0.02, wh.hard.y - travel * 0.6, wh.hard.z); add_child(c); sides.append(c)
+	settle = 1.0
+
+func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
+	move_to = Transform3D(Basis(Quaternion(Vector3.UP, ground)) * Basis(Vector3.UP, yaw), pos)
+	global_transform = move_to
+	reset_physics_interpolation()
+	linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; last_vel = Vector3.ZERO
+	for w in wheels:
+		w.spin = 0.0; w.hold = Vector2.ZERO
+	settle = 1.0; reverse = false; gear = 0; steer_now = 0.0; winch_on = false; hook = 0; flooded = false; flood_time = 0.0
+
+## Too broken to run until somebody patches it.
+func dead() -> bool: return damage >= 0.999
+func stalled() -> bool: return flooded or dead() or world != null and world.upkeep.fuel_on() and fuel <= 0.0
+func hurt(amount: float) -> void:
+	damage = clampf(damage + amount * (1.0 - 0.32 * level("armor")), 0.0, 1.0)
+	TruckModel.dent(body_node, damage)
+func hook_spot(p: Vector3) -> Vector3: return p.clamp(Vector3(-2, -1, -4), Vector3(2, 2, 4))
+func speed() -> float:
+	return linear_velocity.dot(-global_basis.z)
+
+func intake() -> float:
+	return 2.0 if level("snorkel") > 0 else 1.05
+
+func ratio() -> float:
+	var g: float = -3.6 if reverse else GEARS[gear]
+	return g * FINAL * (2.6 if mode == 2 else 1.0)
+
+func torque_at(r: float) -> float:
+	var x := (r - 2500.0) / 3400.0
+	var t: float = spec.torque * (1.0 + 0.22 * level("engine")) * (1.0 - x * x * 0.7)
+	if r > 4900.0:
+		t = 0.0
+	return max(t, 0.0) * (1.0 - 0.45 * damage)
+
+func _physics_process(dt: float) -> void:
+	if wheels.is_empty() or freeze:
+		return
+	if move_to != null:
+		global_transform = move_to; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; last_vel = Vector3.ZERO; move_to = null
+		return
+	var b := global_basis
+	var upv := b.y
+	if tipped != (upv.y < (0.6 if tipped else 0.4)):
+		tipped = not tipped
+		for c in sides: c.disabled = not tipped
+	var v_fwd := speed()
+
+	# steering gets slower and smaller with speed; damage pulls it to one side
+	var max_steer: float = lerp(0.62, 0.13, clampf(absf(v_fwd) / 28.0, 0.0, 1.0))
+	var want := steer_in * max_steer + damage * damage * 0.05
+	steer_now = move_toward(steer_now, want, dt * (1.9 if absf(want) < absf(steer_now) else 1.35))
+
+	# pedals: the brake pedal becomes reverse once stopped
+	var gas := throttle
+	var stop := brake
+	if reverse:
+		gas = brake; stop = throttle
+		if v_fwd > -0.8 and throttle > 0.05 and brake < 0.05:
+			reverse = false; gear = 0; gas = throttle; stop = 0.0
+	elif brake > 0.05 and v_fwd < 0.8 and throttle < 0.05:
+		reverse = true; gear = 0; gas = brake; stop = 0.0
+	if stalled():
+		gas = 0.0
+	else: world.upkeep.burn(self, gas, dt)
+	var idle_hold := gas < 0.05 and absf(v_fwd) < 0.7 and linear_velocity.length() < 0.9
+
+	# water
+	depth = world.water_depth(global_position - upv * 0.35) if world else 0.0
+	if depth > 0.0:
+		apply_central_force(-linear_velocity * mass * 0.55 * minf(depth, 1.6))
+		apply_central_force(Vector3.UP * mass * 2.6 * minf(depth, 1.5))
+		apply_torque(-angular_velocity * mass * 0.8 * minf(depth, 1.5))
+	if depth > intake():
+		flood_time += dt
+		if flood_time > 1.2:
+			flooded = true
+	else:
+		flood_time = maxf(0.0, flood_time - dt * 2.0)
+		dry = dry + dt if flooded and depth < 0.3 else 0.0
+		if dry > 5.0: flooded = false; dry = 0.0      # pulled out and drained
+
+	_springs(dt, b)
+
+	# how the engine's twist is shared between the wheels
+	var use_lock := locked and level("lockers") > 0
+	var driven := func(w: Wheel) -> bool: return mode > 0 or not w.front
+	var n := 0; var avg := 0.0; var total_load := 0.0
+	for w in wheels:
+		if driven.call(w):
+			n += 1; avg += w.spin; total_load += w.load
+	avg /= n
+	# the engine feels the wheels that are actually pushing, not one spinning in the air
+	var slow := 1e9
+	for w in wheels:
+		if driven.call(w): slow = minf(slow, absf(w.spin))
+	avg = signf(avg) * minf(absf(avg), slow + 14.0)
+	var rt := ratio()
+	var wheel_rpm := absf(avg * rt) * 9.549
+	var target_rpm := maxf(wheel_rpm, 800.0 + gas * 1500.0)
+	rpm = lerpf(rpm, clampf(target_rpm, 750.0, 5000.0), 1.0 - exp(-dt * 12.0))
+	shift_wait -= dt
+	if not reverse and shift_wait <= 0.0:
+		if wheel_rpm > (4300.0 if gas > 0.6 else 3200.0) and gear < GEARS.size() - 1 and v_fwd > 2.0 and _grip_ok():
+			gear += 1; shift_wait = 0.7
+		elif wheel_rpm < 1500.0 and gear > 0:
+			gear -= 1; shift_wait = 0.35
+	var twist := torque_at(maxf(wheel_rpm, 1500.0 if gas > 0.05 else 800.0)) * gas * rt
+	if gas < 0.05 and wheel_rpm > 900.0:
+		twist = -signf(avg) * 0.16 * float(spec.torque) * absf(rt)
+	if shift_wait > 0.45 and not reverse:
+		twist *= 0.25
+
+	for w in wheels:
+		var t := 0.0
+		if driven.call(w):
+			if use_lock:
+				t = twist * (w.load / total_load if total_load > 1.0 else 1.0 / n)
+			else:
+				# an ordinary diff gives both wheels what the slipperier one can hold
+				var mate := wheels[(wheels.find(w) ^ 1)]
+				var grip: float = minf(w.load * w.mu, mate.load * mate.mu) * radius
+				var share := twist / n
+				t = signf(share) * minf(absf(share), grip * 2.1 + mass * 0.22)
+		var bt := stop * mass * 1.55
+		if handbrake and not w.front:
+			bt = mass * 2.5
+		if towed: pass
+		elif idle_hold and (not winching or hook != 0):
+			bt = maxf(bt, mass * 1.6)
+		elif throttle < 0.05 and brake < 0.05 and (not winching or hook != 0) and absf(v_fwd) < (9.0 if mode == 2 else 5.0):
+			bt = maxf(bt, mass * 0.62)      # foot off the pedals: creeps to a stop, even on a hill
+		_tire(w, t, bt, dt, b)
+	if not use_lock:
+		for a in [0, 2]:      # brakes nip a wheel that runs away, like modern traction control
+			var l := wheels[a]; var r := wheels[a + 1]
+			var cap := minf(absf(l.spin), absf(r.spin)) + 16.0
+			l.spin = clampf(l.spin, -cap, cap); r.spin = clampf(r.spin, -cap, cap)
+	if use_lock:
+		var m := 0.0
+		for w in wheels:
+			if driven.call(w): m += w.spin
+		m /= n
+		for w in wheels:
+			if driven.call(w): w.spin = lerpf(w.spin, m, 0.6)
+
+	apply_central_force(-linear_velocity * linear_velocity.length() * 0.95)
+	_winch(dt)
+	if world and world.net.on: world.net.crew.step(self, dt)
+
+	# a sudden jolt means we hit something
+	settle -= dt
+	var jolt := (linear_velocity - last_vel).length()
+	if settle <= 0.0 and jolt > 1.7:
+		hurt((jolt - 1.7) * 0.035)
+		crashed.emit(jolt)
+	last_vel = linear_velocity
+
+func _grip_ok() -> bool:
+	var s := 0.0
+	for w in wheels:
+		s = maxf(s, w.slip)
+	return s < 5.0
+
+func _springs(dt: float, b: Basis) -> void:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.new()
+	q.collision_mask = 1
+	for w in wheels:
+		var top := global_transform * w.hard
+		var steer_basis := b.rotated(b.y, w.steer)
+		var fwd := -steer_basis.z
+		var best := travel + 0.001
+		w.grounded = false
+		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
+		for k in 5:
+			var off := (k - 2) * 0.36 * radius
+			var rise := sqrt(radius * radius - off * off)
+			q.from = top + fwd * off + b.y * 0.35
+			q.to = top + fwd * off - b.y * (travel + rise)
+			var r := space.intersect_ray(q)
+			if r:
+				var len_c: float = (q.from - r.position).length() - 0.35 - rise
+				if len_c < best:
+					best = len_c; w.grounded = true; w.hit = r.position; w.normal = r.normal
+		var old := w.length
+		if w.grounded:
+			w.length = maxf(best, -0.05)
+			var center := top - b.y * w.length
+			var nrm := ((center - w.hit).normalized() + w.normal).normalized()
+			if nrm.dot(b.y) < 0.25:
+				nrm = (nrm + b.y).normalized()
+			w.normal = nrm
+			var squash := travel - w.length
+			var f := spring * squash + damper * clampf((old - w.length) / dt, -5.0, 5.0)
+			if w.length < 0.08:
+				f += (0.08 - w.length) * spring * 7.0
+			w.load = clampf(f, 0.0, mass * 38.0)
+			apply_force(nrm * w.load, w.hit - global_position)
+			var g: Array = world.ground_at(w.hit) if world else [1.0, 0.0]
+			w.mu = g[0] * (1.0 + 0.13 * level("tires")); w.drag = g[1] * (1.0 - 0.15 * level("tires"))
+		else:
+			w.length = move_toward(w.length, travel, dt * 3.5); w.load = 0.0
+	# anti-roll: helps it stay on its feet
+	for a in [0, 2]:
+		var l := wheels[a]; var r := wheels[a + 1]
+		if l.grounded and r.grounded:
+			var f := (r.length - l.length) * spring * 0.22
+			apply_force(b.y * f, global_transform * l.hard - global_position)
+			apply_force(-b.y * f, global_transform * r.hard - global_position)
+
+func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
+	var inert := 1.4 * (radius / 0.44) * (radius / 0.44) * (mass / 2100.0) * 1.6
+	w.steer = steer_now if w.front else 0.0
+	if not w.grounded:
+		w.spin += t * dt / inert
+		w.spin = move_toward(w.spin, 0.0, (bt + 25.0) * dt / inert)
+		w.spin = clampf(w.spin, -90.0, 90.0); w.hold = Vector2.ZERO; w.slip = absf(w.spin * radius)
+		w.angle += w.spin * dt
+		return
+	var fwd := -b.rotated(b.y, w.steer).z
+	fwd = (fwd - w.normal * fwd.dot(w.normal)).normalized()
+	var side := fwd.cross(w.normal)
+	var rel := w.hit - global_position
+	var v := linear_velocity + angular_velocity.cross(rel - global_basis * center_of_mass)
+	var vx := v.dot(fwd); var vy := v.dot(side)
+	var k := 0.42 * (mass * 0.2) / dt
+	var eff := inert + k * radius * radius * dt
+	var s := (inert * w.spin + t * dt + k * radius * vx * dt) / eff
+	s = move_toward(s, 0.0, bt * dt / eff)
+	var f := Vector2(k * (s * radius - vx), -k * vy)
+	# standing still: the tread grips one spot instead of creeping downhill
+	if absf(s) < 0.02 and v.length() < 0.35:
+		w.hold += Vector2(vx, vy) * dt
+		f -= w.hold * mass * 22.0
+	else:
+		w.hold = Vector2.ZERO
+	var limit := w.mu * w.load
+	w.slip = absf(s * radius - vx)
+	if f.length() > limit:
+		var bite := 1.0 - 0.18 * clampf(w.slip / 6.0, 0.0, 1.0)
+		f = f.normalized() * limit * bite
+		w.hold = w.hold.limit_length(0.02)
+		s = w.spin + (t - f.x * radius) * dt / inert
+		s = move_toward(s, 0.0, bt * dt / inert)
+	w.spin = clampf(s, -110.0, 110.0)
+	w.angle += w.spin * dt
+	f.x -= clampf(vx, -3.0, 3.0) / 3.0 * w.load * (0.012 + w.drag)
+	apply_force(fwd * f.x + side * f.y, rel)
+
+func winch_attach() -> bool:
+	if level("winch") == 0:
+		return false
+	var from := global_transform * Vector3(0, 0.45, -spec.base * 0.5 - 0.95)
+	var p = world.find_anchor(from, -global_basis.z)
+	if p == null:
+		return false
+	winch_point = p; winch_on = true
+	return true
+
+func _winch(_dt: float) -> void:
+	if not winch_on or hook != 0:      # ropes to friends are worked out in crew.gd
+		return
+	var from := global_transform * Vector3(0, 0.35, -spec.base * 0.5 - 0.7)
+	var d := winch_point - from
+	if d.length() > 45.0:
+		winch_on = false
+		return
+	if winching and d.length() > 2.5:
+		var toward := linear_velocity.dot(d.normalized())
+		var pull := clampf((1.3 - toward) * mass * 14.0, 0.0, mass * 11.5)
+		apply_force(d.normalized() * pull, from - global_position)
+
+func _process(dt: float) -> void:
+	for w in wheels:
+		w.node.position = w.hard - Vector3.UP * w.length
+		w.node.rotation = Vector3(0, w.steer, 0)
+		w.node.get_child(0).rotation.x = -w.angle
+	for k in axles.size():
+		var l := wheels[k * 2].node.position; var r := wheels[k * 2 + 1].node.position
+		axles[k].position = (l + r) * 0.5; axles[k].rotation.z = atan2(r.y - l.y, r.x - l.x)
+	if body_node:
+		var shake := sin(Time.get_ticks_msec() * 0.06) * 0.0012 * (0.0 if stalled() else 1.0)
+		body_node.position.y = shake
+	for l in lamps:
+		l.visible = lights_on and (not l.has_meta("roof") or level("lights") > 0)

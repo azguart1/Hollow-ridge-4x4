@@ -1,0 +1,93 @@
+# Hollow Ridge 4x4 - START HERE
+(Called Backridge 4x4 up to version 0.2.)
+Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
+
+Version: 0.8 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
+
+## What is in here
+| Item | What it is |
+|---|---|
+| HollowRidge4x4.exe | The game. Double-click to play. |
+| project | Full source. Open project/project.godot in Godot 4.7.2. |
+| START_HERE.md | This file. |
+| PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
+
+Desktop shortcut "Hollow Ridge 4x4" points to the exe here. Keep the exe name and place.
+Saves live in %APPDATA%/Godot/app_userdata/Hollow Ridge 4x4/ as save1.json to save5.json, so replacing the exe keeps progress. settings.json there holds the last used save and the rumble switch.
+The first start of 0.4 copies the older single save (hollowridge.json, or Backridge 4x4/backridge.json) into Save 1. The old files are left alone.
+
+## The game
+Explore a big open forest and mountain map, crawl six trails, build up your truck. Driving is between arcade and sim.
+Trucks: 1985 K10 (starter), Homesteader wagon, Old Mule army truck.
+
+## Done
+- 0.1: map, six trails, three trucks, upgrades, winch, damage, water, garage, map screen, saving
+- 0.2: the boxy starter pickup was replaced by the owner's K10 from the Dirt Town mod
+- 0.3: renamed to Hollow Ridge 4x4 (old saves carry over). Full controller support: all menus, map crosshair, button hints that switch between keyboard and controller (PlayStation names too), rumble with an on/off switch in Controls, pause when the controller unplugs
+- 0.4: five save slots (title screen and pause menu). A new game only goes in an empty slot, and Delete takes two presses
+- 0.5: play together, up to 6. Host and join pages, friends' trucks with names, engine sound, lights and winch cable, friends on the compass and map, shared trail runs with a lineup, countdown and checkpoints, "Back to the last checkpoint" in the pause menu (solo too)
+- 0.6: trucks bump, tow straps (every truck has one), winching friends, rolled trucks stay rolled until a friend pulls them over. In a group R asks twice, then goes to the checkpoint. Solo R is unchanged
+- 0.7 and 0.8 (released together as 0.8): trucks die at 100% damage, repair kits (hold V next to a truck), fuel with an on/off switch, jerry cans, a pump at camp, flooded engines dry out on land, a garage page in three columns, and the game updates itself from GitHub
+
+## Direction
+The owner wants everything built to expand, and may go the Steam Workshop route later. Prefer data files over code for anything there will be more of (trucks, parts, maps). Workshop content must be data only, never scripts.
+
+## Decided for multiplayer
+- Each player brings their own truck, money and save. Everyone on the trail gets paid in full into their own save.
+- Everyone starts a trail lined up together. A checkpoint clears when everyone in the run has reached it.
+- Going back to a checkpoint or using a recovery costs the whole group the gold medal.
+- Build and test for 6 players; the limit is a setting and can drop to 4. One player hosts, no paid servers.
+- The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
+
+## To do, in order
+1. Cherokee XJ and Wrangler YJ from the Dirt Town mods (read only: the newest are in the Garage XJ and Garage YJ folders of the installed Dirt Town mods)
+2. A trailer with ramps that vehicles can be driven onto and strapped down
+
+## Code map
+- project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
+- project/scripts/k10.gd: K10 looks, upgrade parts, collision boxes
+- project/scripts/truck_model.gd: the other trucks' looks
+- project/scripts/main.gd: input, trails, money, saving, camera, sound
+- project/scripts/net.gd: playing together. Each PC simulates its own truck and sends its position 25 times a second; friends are "ghosts" (frozen Trucks) rolled forward to where they should be now. The host owns the `run` dictionary (group trail state) and sends it whole after each change. UDP port 7777, player limit is MAX
+- project/scripts/crew.gd: bumping, straps, winching friends, righting rolled trucks. Each PC only pushes its own truck; both sides compute the same forces
+- project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
+- project/scripts/updater.gd: checks GitHub for a newer release and swaps the game file
+- project/scripts/world.gd, places.gd: terrain, trees, rocks, landmarks
+- project/models/k10.glb: made by tools/k10_import.py from the Dirt Town file "Garage A K10/k10.mesh" (that mod is only read, never changed)
+- project/tools/worldgen.py rebuilds the map; tools/assets.py rebuilds textures and sounds
+- The K10's id in code and saves is still "ridgeback", so old saves work. Do not rename it.
+
+## Testing
+- godot --headless --path project --fixed-fps 60 -- --self   (18 rule checks)
+- same with -- --trail=0 to 5, add --upg for a built truck   (a test driver runs the trail)
+- godot --headless --path project --fixed-fps 60 -- --pad   (25 controller checks with a pretend controller; --pad=FOLDER without --headless also saves pictures)
+- godot --headless --path project --fixed-fps 60 -- --saves   (12 save slot checks; does nothing if real saves exist on that computer)
+- Playing together, at normal speed, each copy with its own XDG_DATA_HOME: --net=host --n=6 --run=1, then five of --net=127.0.0.1:7777 --n=6 --run=1 --me=NAME   (test drivers run a trail as a group)
+- Bumping, towing and rescues: --crew=host and --crew=ADDRESS
+- Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
+- The updater: see the top of tools/update_test.py
+- Odd cases (late join, leaving, wrong version): --edge=host and --edge=join
+- Any run with -- options uses slot 0, a test save, so real saves are safe
+- godot --path project -- --look=FOLDER   (pictures of the K10)
+
+Results for 0.5: 18 rule, 25 controller and 12 save checks, 19 odd-case checks, and 84 checks with 6 players through a pretend bad connection (60 to 110 ms each way, 3% lost, one player quitting) all passed. Rule, controller, save and two-player checks were also run on the exported exe's game data, run on Linux.
+Trails were last driven on 0.3 (0.4 and 0.5 did not touch driving). Trails 0, 1, 3, 4, 5 stock and 3, 4, 5 upgraded: finished with no resets. Trail 2 (Muddy Creek) stock: finished with 1 reset.
+Not tested by Claude: running on Windows, sound, a real controller or its rumble, a person driving, playit.gg, two real PCs.
+
+## Putting out a new version
+1. Raise config/version in project/project.godot (and the two version lines in export_presets.cfg), update this file.
+2. Push to main on https://github.com/azguart1/Hollow-ridge-4x4. The repo holds this file and the project folder.
+3. GitHub tests it, builds the exe and publishes a release named after the version (.github/workflows/release.yml). Players see "Get version X" on their title screen.
+If a check fails, nothing is published. The repo is public.
+
+## Building the exe by hand
+1. In Godot 4.7.2 with the 4.7.2 export templates installed, open project/project.godot.
+2. Export with the "Windows" preset (one file, game data inside the exe), over HollowRidge4x4.exe.
+- Command line: godot --headless --path project --export-release "Windows" OUTPUT.exe
+- Large files copied from a cloud chat to the PC can time out. Send the exe on its own.
+
+## Good to know for the next tasks
+- Input is in main.gd and menu.gd. main.say("F", "X") gives the right button name for keyboard or controller: use it for every new hint. Every new menu button must be reachable with the D-pad.
+- Each truck is a RigidBody3D with its own suspension and tire code at 120 physics ticks. Multiplayer has to sync that, and the player's own is simulated, friends' are frozen copies with no collision (layer 0). Menus must not pause the game while net.on is true.
+- Both players need the same version; the game checks and says so.
+- The owner wants short, plain, step-by-step answers and a double-click way to run things.

@@ -1,0 +1,200 @@
+class_name Menu
+extends Control
+## Title, pause, garage and map screens.
+var main
+var page := ""
+var holder: Control
+var map_rect: Control
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT); mouse_filter = MOUSE_FILTER_IGNORE
+	var th := Theme.new(); th.default_font_size = 20
+	for s in [["normal", Color(0.13, 0.16, 0.14, 0.94)], ["hover", Color(0.55, 0.33, 0.1)], ["pressed", Color(0.4, 0.24, 0.08)], ["focus", Color(0.55, 0.33, 0.1)], ["disabled", Color(0.1, 0.12, 0.11, 0.7)]]:
+		var b := StyleBoxFlat.new(); b.bg_color = s[1]; b.set_corner_radius_all(5); b.set_content_margin_all(11); b.content_margin_left = 18; b.content_margin_right = 18; th.set_stylebox(s[0], "Button", b)
+	th.set_color("font_color", "Button", Color(0.96, 0.93, 0.85)); th.set_color("font_disabled_color", "Button", Color(0.6, 0.6, 0.55)); th.set_color("font_color", "Label", Color(0.96, 0.93, 0.85))
+	theme = th
+	var a := InputEventJoypadButton.new(); a.button_index = JOY_BUTTON_A; a.device = -1; InputMap.action_add_event("ui_accept", a)      # Godot leaves this out
+	pad_mode()
+func is_open() -> bool: return page != ""
+## On a controller the mouse pointer hides, and only the focused button lights up.
+func pad_mode() -> void:
+	theme.set_stylebox("hover", "Button", theme.get_stylebox("normal" if main.using_pad else "focus", "Button"))
+	if is_open(): Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if main.using_pad else Input.MOUSE_MODE_VISIBLE
+	if main.using_pad and holder and get_viewport().gui_get_focus_owner() == null and _buttons().size() > 0: _buttons()[-1].grab_focus()
+func pad_button(b: JoyButton) -> void:
+	if b == JOY_BUTTON_B or b == JOY_BUTTON_START or (b == JOY_BUTTON_BACK and page == "map"): back()
+	elif page == "map" and b == JOY_BUTTON_A: map_rect.mark(map_rect.aim)
+	elif page == "map" and b == JOY_BUTTON_X: main.waypoint = null
+func _buttons() -> Array: return holder.find_children("*", "Button", true, false)
+## Buying something redraws the page: stay on the same button.
+func _refocus(i: int) -> void:
+	if i >= 0 and i < _buttons().size(): _buttons()[i].grab_focus()
+func _open(p: String) -> int:
+	var was := _buttons().find(get_viewport().gui_get_focus_owner()) if p == page and holder else -1
+	page = p
+	if holder: holder.queue_free()
+	holder = Control.new(); holder.set_anchors_and_offsets_preset(PRESET_FULL_RECT); add_child(holder); get_tree().paused = p != "title" and not main.net.on; pad_mode()
+	Input.stop_joy_vibration(main.pad)
+	return was
+func back() -> void:
+	if page == "title": return
+	if page == "help" and main.state == "title": show_title(); return
+	if page == "help": show_pause(); return
+	if page == "saves" or page == "together":
+		if page == "together": _keep_fields()
+		if main.state == "title": show_title()
+		else: show_pause()
+		return
+	page = ""; holder.queue_free(); holder = null; get_tree().paused = false; Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+func _shade(a: float) -> void:
+	var c := ColorRect.new(); c.color = Color(0.03, 0.045, 0.04, a); c.set_anchors_and_offsets_preset(PRESET_FULL_RECT); holder.add_child(c)
+func _label(p: Node, s: String, sz := 20, c := Color(0.96, 0.93, 0.85)) -> Label:
+	var l := Label.new(); l.text = s; l.add_theme_font_size_override("font_size", sz); l.add_theme_color_override("font_color", c); p.add_child(l); return l
+func _btn(p: Node, s: String, f: Callable, on := true) -> Button:
+	var b := Button.new(); b.text = s; b.disabled = not on; b.alignment = HORIZONTAL_ALIGNMENT_LEFT; b.pressed.connect(func(): main.snd.click.play(); f.call()); p.add_child(b); return b
+func _col(x: float, y: float, w: float) -> VBoxContainer:
+	var v := VBoxContainer.new(); v.position = Vector2(x, y); v.custom_minimum_size.x = w; v.add_theme_constant_override("separation", 9); holder.add_child(v); return v
+
+func show_title() -> void:
+	_open("title"); main.state = "title"
+	var g := TextureRect.new(); var gt := GradientTexture2D.new(); var gr := Gradient.new(); gr.set_color(0, Color(0.03, 0.05, 0.04, 0.88)); gr.set_color(1, Color(0.03, 0.05, 0.04, 0)); gt.gradient = gr; g.texture = gt; g.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE); g.custom_minimum_size.x = 780; g.stretch_mode = TextureRect.STRETCH_SCALE; holder.add_child(g)
+	var v := _col(90, 170, 360); _label(v, "HOLLOW RIDGE", 82, Color(1, 0.86, 0.6)); _label(v, "4x4", 58, Color(1, 0.6, 0.22)); _label(v, "Find your own way up.", 22)
+	var s := Control.new(); s.custom_minimum_size.y = 24; v.add_child(s)
+	var used: bool = main.used(main.slot)
+	var b := _btn(v, "Keep driving   (Save %d)" % main.slot if used else "Start driving", func(): _go() if used else _play_slot(main.slot)); b.grab_focus()
+	_btn(v, "Play together", show_together); _btn(v, "Saves and new game", show_saves)
+	if main.updater and main.updater.state != "":
+		var u: Updater = main.updater; var ub := _btn(v, "Get version %s" % u.version, func(): u.start(); show_title(), u.state in ["found", "failed"])
+		if u.state == "loading":
+			var tick := Timer.new(); tick.wait_time = 0.2; tick.autostart = true; ub.add_child(tick); tick.timeout.connect(func(): ub.text = "Getting version %s   %d%%" % [u.version, roundi(u.progress() * 100)])
+		if u.note != "": _label(v, u.note, 18, Color(1, 0.75, 0.5))
+	_btn(v, "Controls", show_help); _btn(v, "Quit", func(): get_tree().quit())
+	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
+func _go() -> void:
+	page = ""; holder.queue_free(); holder = null; main.play()
+	if main.save.trails.is_empty(): main.hud.toast("Welcome to Hollow Ridge", "Drive to a trail board, or just pick a direction and explore", 6.0)
+func _play_slot(n: int) -> void:
+	main.open_slot(n); _go()
+## Five saves. A new game only ever goes in an empty one.
+func show_saves() -> void:
+	_open("saves"); _shade(0.82); var v := _col(120, 80, 900); _label(v, "Saves", 44, Color(1, 0.86, 0.6)); _label(v, "Pick a save to drive it, or an empty one to start a new game.", 20)
+	var first: Button = null
+	for n in range(1, main.SLOTS + 1):
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 9); v.add_child(row)
+		var now: bool = main.state == "play" and n == main.slot; var b: Button
+		if main.used(n):
+			var s: Dictionary = main.peek(n); var day := Time.get_datetime_dict_from_unix_time(FileAccess.get_modified_time(main.path(n)) + int(Time.get_time_zone_from_system().bias) * 60)
+			var when: String = "Driving now" if now else "Last played %s %d" % [["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][day.month - 1], day.day]
+			b = _btn(row, "Save %d   %s\n%s   $%d   Trails %d of %d   Places %d of %d" % [n, when, Truck.TRUCKS[s.truck].name, int(s.money), s.trails.size(), main.world.data.trails.size(), s.found.size(), main.world.data.landmarks.size()], back if now else _play_slot.bind(n))
+			if not now: _delete_btn(row, n)
+		else: b = _btn(row, "Save %d   Empty\nStart a new game here" % n, _play_slot.bind(n))
+		b.custom_minimum_size.x = 640; b.add_theme_font_size_override("font_size", 18)
+		if first == null or n == main.slot: first = b
+	_btn(v, "Back", back); first.grab_focus()
+## Takes two presses. Moving off the button calls it off.
+func _delete_btn(p: Node, n: int) -> void:
+	var b := Button.new(); b.text = "Delete"; b.custom_minimum_size.x = 250; p.add_child(b)
+	b.focus_exited.connect(func(): b.text = "Delete")
+	b.pressed.connect(func():
+		main.snd.click.play()
+		if b.text == "Delete": b.text = "Press again to delete"
+		else: main.delete_slot(n); show_saves())
+func show_help() -> void:
+	var was := _open("help"); _shade(0.82); var v := _col(120, 80, 800); _label(v, "Controls", 44, Color(1, 0.86, 0.6))
+	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
+	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Start or leave a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
+		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
+	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
+func _flip_fuel() -> void: main.settings.fuel = not main.settings.fuel; main.keep_settings(); main.net.set_hour(main.hour); show_help()
+func _flip_rumble() -> void:
+	main.settings.rumble = not main.settings.rumble; main.keep_settings(); show_help()
+	if main.settings.rumble and main.using_pad: Input.start_joy_vibration(main.pad, 0.4, 0.4, 0.3)
+func show_pause() -> void:
+	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 150, 380); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
+	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
+	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
+	_btn(v, "Tow me back to camp", func(): main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
+	if not main.net.on: _btn(v, "Change save", show_saves)
+	_btn(v, "Controls", show_help); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
+	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
+	for t in main.world.data.trails:
+		var d: Dictionary = main.save.trails.get(t.name, {}); _label(r, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
+	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
+func _about(s: String) -> String:
+	return s.replace("Press L", "Press " + main.say("L", "Left bumper")).replace("Hold F", "Hold " + main.say("F", "X")).replace("Press H", "Press " + main.say("H", "D-pad up"))
+func show_garage() -> void:
+	var was := _open("garage"); _shade(0.74); var id: String = main.save.truck; var up: Dictionary = main.upgrades(id); var money := int(main.save.money)
+	var v := _col(50, 40, 470); _label(v, "Garage", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); _label(v, "Upgrades for the " + Truck.TRUCKS[id].name, 23, Color(1, 0.7, 0.35))
+	for k in Truck.UPGRADES:
+		var u: Dictionary = Truck.UPGRADES[k]; var lv := int(up.get(k, 0)); var full: bool = lv >= u.costs.size(); var cost: int = 0 if full else u.costs[lv]
+		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]
+		_btn(v, "%s%s   %s\n%s" % [u.name, pips, "Installed" if full else "$%d" % cost, _about(u.about)], func(): main.save.money -= cost; up[k] = lv + 1; main.respawn_truck(true); main.store(); show_garage(), not full and money >= cost).add_theme_font_size_override("font_size", 16)
+	var r := _col(560, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
+	for k in Truck.TRUCKS:
+		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
+		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Owned" if own else "$%d" % t.price, t.about], func():
+			if not own: main.save.money -= t.price; main.save.owned.append(k)
+			main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 17)
+	r = _col(1120, 40, 430); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
+	for i in main.PAINTS.size():
+		var b := Button.new(); b.custom_minimum_size = Vector2(47, 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
+		for s in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, sb)
+		var ring: StyleBoxFlat = sb.duplicate(); ring.set_border_width_all(5); ring.border_color = Color(1, 0.6, 0.22); b.add_theme_stylebox_override("focus", ring)
+		b.pressed.connect(func(): main.save.paint[id] = i; main.respawn_truck(true); main.store(); show_garage()); hb.add_child(b)
+	var hurt := int(main.truck.damage * 100); var fix := hurt * 4
+	_btn(r, "Repair truck   %s" % ("Good as new" if hurt == 0 else "$%d" % mini(fix, money)), func(): main.save.money -= mini(fix, money); main.truck.damage = 0.0; main.respawn_truck(true); main.store(); show_garage(), hurt > 0)
+	var tank := mini(ceili((1.0 - main.truck.fuel) * Upkeep.FULL_TANK_COST), money)
+	if main.upkeep.fuel_on(): _btn(r, "Fill the tank   %s" % ("Full" if main.truck.fuel > 0.98 else "$%d" % tank), func(): main.save.money -= tank; main.truck.fuel = 1.0; main.store(); show_garage(), main.truck.fuel <= 0.98)
+	var packs := r
+	for p in [["kits", "Repair kit", Upkeep.KIT_COST], ["cans", "Jerry can", Upkeep.CAN_COST]]:
+		if p[0] == "cans" and not main.upkeep.fuel_on(): continue
+		var have := int(main.save[p[0]]); _btn(packs, "%s   %d of %d   $%d" % [p[1], have, Upkeep.MOST, p[2]], func(): main.save.money -= p[2]; main.save[p[0]] = have + 1; main.store(); show_garage(), have < Upkeep.MOST and money >= p[2])
+	if not main.net.on or main.net.hosting: _btn(r, "Rest until morning", func(): main.net.set_hour(7.5); main.store(); back())
+	_btn(r, "Back to driving", back).grab_focus(); _refocus(was)
+## Hosting, joining and the list of players.
+var name_box: LineEdit
+var address_box: LineEdit
+func _field(p: Node, title: String, value: String, hint: String, most: int) -> LineEdit:
+	_label(p, title, 20, Color(1, 0.7, 0.35)); var e := LineEdit.new(); e.text = value; e.placeholder_text = hint; e.max_length = most; e.custom_minimum_size = Vector2(0, 46); p.add_child(e); return e
+func _keep_fields() -> void:
+	if is_instance_valid(name_box):
+		var nm := name_box.text.strip_edges(); main.settings.name = nm if nm != "" else "Driver"; main.settings.address = address_box.text.strip_edges(); main.keep_settings()
+func show_together() -> void:
+	var was := _open("together"); _shade(0.82); var net: Net = main.net; var v := _col(120, 80, 640); _label(v, "Play together", 44, Color(1, 0.86, 0.6))
+	if net.on:
+		name_box = null
+		_label(v, "%d of %d players" % [net.players.size(), Net.MAX], 22, Color(1, 0.7, 0.35))
+		for id in net.players: _label(v, "%s%s   %s" % [net.players[id].name, "  (host)" if id == 1 else "", Truck.TRUCKS[net.players[id].truck].name], 22, net.color(id))
+		_btn(v, "Keep driving", _go).grab_focus(); _btn(v, "Stop hosting" if net.hosting else "Leave this game", func(): net.leave(); show_together())
+		if net.hosting:
+			var r := _col(840, 150, 640); _label(r, "How friends join", 30, Color(1, 0.7, 0.35)); _label(r, "Same house: they type  %s" % _home_address(), 20)
+			_label(r, "Over the internet: start playit, with a UDP tunnel\nto local port %d, and send them the playit address." % Net.PORT, 20)
+	else:
+		name_box = _field(v, "Your name", main.settings.name, "Driver", 16); _label(v, "", 8)
+		var h := _btn(v, "Host a game", _host); _label(v, "", 8)
+		address_box = _field(v, "Your friend's address", main.settings.address, "name.ply.gg:12345", 80)
+		_btn(v, "Paste address", func(): address_box.text = DisplayServer.clipboard_get().strip_edges().left(80))
+		_btn(v, "Join", func(): _keep_fields(); net.join(main.settings.address); show_together(), net.joining <= 0.0)
+		if net.note != "": _label(v, net.note, 20, Color(1, 0.75, 0.5))
+		_btn(v, "Back", back); h.grab_focus()
+	_refocus(was)
+func _host() -> void:
+	_keep_fields()
+	if main.net.host(): joined()
+	else: show_together()
+func _home_address() -> String:
+	for a in IP.get_local_addresses():
+		if a.begins_with("192.168.") or a.begins_with("10."): return a
+	return "this PC's local address"
+func net_changed() -> void:
+	if page == "together":
+		if not main.net.on: _keep_fields()
+		show_together()
+	elif page == "title" and main.state == "title": show_title()
+	elif is_open() and page != "title": get_tree().paused = not main.net.on
+## We are in: straight to driving.
+func joined() -> void:
+	name_box = null
+	if is_open(): _go()
+func show_map() -> void:
+	_open("map"); _shade(0.86); map_rect = MapView.new(); map_rect.main = main; map_rect.set_anchors_and_offsets_preset(PRESET_FULL_RECT); holder.add_child(map_rect)
