@@ -38,7 +38,7 @@ func tow(tr: int, a: int, b: int, fast: float) -> Array:
 		if p.distance_to(last) > 2.0: last = p; stuck = 0.0
 		if stuck > 1.5 and t.mode == 1: t.mode = 2
 		elif t.mode == 2 and v > 4.0 and fast > 5.0: t.mode = 1
-		if stuck > 12.0: helps += 1; stuck = 0.0; print("   stuck at ", i, " bend %.0f lean %.0f v %.2f" % [bend(), worst.lean, v], " pitch %.2f " % -t.global_basis.z.y, t.wheels.map(func(w): return "%d/%.1f" % [w.load, w.slip]), " hull hits truck %d trailer %d" % [t.get_contact_count(), haul.mine.get_contact_count()], touching(haul.mine)); on_trail(tr, i)
+		if stuck > 12.0: helps += 1; stuck = 0.0; print("   stuck at ", i, "  damage %.2f fuel %.2f gas %.2f brake %.2f hand %s flooded %s reverse %s gear %d mode %d frozen %s " % [t.damage, t.fuel, t.throttle, t.brake, t.handbrake, t.flooded, t.reverse, t.gear, t.mode, t.freeze], " bend %.0f lean %.0f v %.2f" % [bend(), worst.lean, v], " pitch %.2f " % -t.global_basis.z.y, t.wheels.map(func(w): return "%d/%.1f" % [w.load, w.slip]), " hull hits truck %d trailer %d" % [t.get_contact_count(), haul.mine.get_contact_count()], touching(haul.mine)); on_trail(tr, i)
 	idle(); return [helps, time]
 func touching(m: Trailer) -> Array:
 	var st := PhysicsServer3D.body_get_direct_state(m.get_rid()); var out := []
@@ -128,8 +128,9 @@ func solo() -> void:
 	if haul.parked: haul.put_away()
 	main.save.up = {}; main.save.truck = "ridgeback"; main.respawn_truck(true); haul.bring_back(); await secs(1.0); await back_to_hitch(); haul.press(KEY_G); await secs(1.5)
 	for id in Truck.TRUCKS:
+		if id == "ridgeback": print("   note: %d%% fuel left after all of the above" % (main.truck.fuel * 100)); main.truck.fuel = 1.0
 		haul.pick(id); main.save.truck = id; main.respawn_truck(true); await secs(2.0); t = main.truck; var fits := m.tow == t and gap() < 0.03 and absf(m.global_basis.z.y) < 0.06; var nose := m.global_basis.z.y; on_trail(1, 20); await secs(2.0); t.mode = 1; r = await tow(1, 20, 60, 7.0)
-		ok(id + " tows it up the hill", fits and r[0] <= 2 and worst.gap < 0.08 and worst.bend < 45, "%.0f s, deck tilt %.3f, %s" % [r[1], nose, seen()] + ("  %d resets" % r[0] if r[0] > 0 else ""))      # another processor rounds a little differently, and the test driver is easily stuck
+		ok(id + " tows it up the hill", fits and r[0] <= 1 and worst.gap < 0.08 and worst.bend < 45, "%.0f s, deck tilt %.3f, %s" % [r[1], nose, seen()] + ("  %d resets" % r[0] if r[0] > 0 else ""))      # another processor rounds a little differently, and the test driver is easily stuck
 	# fuel
 	main.settings.fuel = true; main.save.truck = "ridgeback"; main.save.fuel = {}; main.respawn_truck(true); haul.leave_it = true; haul.pick("xj"); main.save.truck = "xj"; main.respawn_truck(true); await secs(1.0); var idle_tank := haul.parked.fuel; haul.parked.throttle = 0.5; await secs(5.0); haul.parked.throttle = 0.0; ok("a parked truck burns no fuel", haul.parked.fuel == idle_tank and main.truck.fuel < 1.0, "driven one %.4f, parked one %.4f" % [main.truck.fuel, haul.parked.fuel])
 	haul.parked.fuel = 0.4; haul.press(KEY_N); haul.press(KEY_N); haul.put_away(); main.save.truck = "ridgeback"; main.respawn_truck(true); ok("each truck keeps its own tank through all that", absf(main.truck.fuel - 0.4) < 0.01, "%.2f" % main.truck.fuel)
