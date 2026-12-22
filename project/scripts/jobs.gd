@@ -479,7 +479,7 @@ func _slide(v: Victim, dt: float) -> void:
 func slot(pid: int, on_trailer: bool, id: int, i: int) -> Array:
 	var host_: Node3D = net.haul.trailer_of(pid) if on_trailer else truck_of(pid)
 	if host_ == null: return []
-	var bed := {"at": Vector3(0, host_.top, 0), "size": Vector2(host_.wide * 2.0 - 0.15, host_.long * 2.0 - 0.3)} if on_trailer else JobArt.bed(host_); var roof := {} if on_trailer else JobArt.roof(host_)
+	var bed := {"at": Vector3(0, host_.top, host_.spec.bed[0]), "size": Vector2(host_.wide * 2.0 - 0.15, host_.spec.bed[1] - 0.3)} if on_trailer else JobArt.bed(host_); var roof := {} if on_trailer else JobArt.roof(host_)
 	var used := {}; var rows := {}; var found := []      # row -> how wide it is filled, to put it in the middle
 	for j in board:
 		if of(j).def.logic != "supply": continue

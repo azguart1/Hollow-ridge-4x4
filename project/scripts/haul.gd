@@ -21,9 +21,14 @@ var _next_hit := 0
 var _told := {}
 var _me := 1                    # our player number; still good for tidying up after the connection is gone
 var _leaving := false
+var seat: Trailer = null        # the trailer we are sitting on, driving it
+var _asked := 0                 # when we asked a friend for their seat
+var _heard := 0                 # when the friend in our seat last said something
+var _say_in := 0.0
 
 # ---------- buying, saving, loading
 func load_rig() -> void:
+	seat = null
 	if mine: mine.free(); mine = null
 	if parked: parked.free(); parked = null
 	_apart.clear(); leave_it = false; _thaw(main.truck)
@@ -32,6 +37,8 @@ func load_rig() -> void:
 		parked = _new_truck(str(p.truck), clampf(float(p.get("damage", 0.0)), 0.0, 1.0)); _to_bay(parked)
 	if t is Dictionary and t.get("own", false):
 		_make_mine(Trailer.known(t.get("kind", "")))
+		if not mine.id in owned(): main.save.trailers.append(mine.id)
+		mine.fuel = clampf(float(t.get("fuel", mine.spec.stock_fuel)), 0.0, mine.spec.stock_fuel); mine.kits = clampi(int(t.get("kits", mine.spec.stock_kits)), 0, mine.spec.stock_kits)
 		if t.get("hitched", false): mine.follow(main.truck)
 		if parked and t.get("loaded", false) and good_spot(t.get("spot")): _strap(mine, -1, to_spot(t.spot))
 	tell()
@@ -39,13 +46,26 @@ func keep(save: Dictionary) -> void:
 	save.parked = {"truck": parked.id, "damage": parked.damage} if parked else {}
 	save.trailer = {}
 	if parked: save.fuel[parked.id] = parked.fuel
-	if mine: save.trailer = {"own": true, "kind": mine.id, "hitched": mine.tow == main.truck, "loaded": mine.load == -1, "spot": from_spot(mine.off)}
-func buy() -> void:
-	if mine or int(main.save.money) < price(): return
-	main.save.money -= price(); _make_mine(Trailer.known("")); tell(); main.hud.toast("You own a trailer", "It is left of the garage. Back up to it to hitch it", 6.0)
+	if mine: save.trailer = {"own": true, "kind": mine.id, "hitched": mine.tow == main.truck, "loaded": mine.load == -1, "spot": from_spot(mine.off), "fuel": mine.fuel, "kits": mine.kits}
+## Trailers bought so far. They stay ours for good; one of them is outside at a time.
+func owned() -> Array: return main.save.trailers
+func buy(kind := "") -> void:
+	var id := Trailer.known(kind)
+	if id in owned() or int(main.save.money) < price(id) or not may_change(): return
+	main.save.money -= price(id); main.save.trailers.append(id); bring_out(id); main.hud.toast("You own " + the(mine), "It is left of the garage. Back up to it to hitch it", 6.0)
+## Not while something or somebody is on it.
+func may_change() -> bool: return mine == null or mine.load == 0 and mine.extra <= 0.0 and mine.driver == 0
+func bring_out(id: String) -> void:
+	if not id in owned() or not may_change(): return
+	if mine: 
+		if mine.id == id: bring_back(); return
+		if mine.tow: mine.unhitch()
+		mine.free(); mine = null
+	_make_mine(id); tell()
 func buy_for_test() -> void: main.save.money += price(); buy()
-## The garage sells one kind for now: the first in the list.
-func price() -> int: return Trailer.TRAILERS[Trailer.known("")].price
+## Without a name: the first in the list.
+func the(tr: Trailer) -> String: return tr.spec.name if tr.spec.name.begins_with("The ") else "the " + tr.spec.name.left(1).to_lower() + tr.spec.name.substr(1) if tr.spec.name.contains(" t") else "the " + tr.spec.name
+func price(id := "") -> int: return Trailer.TRAILERS[Trailer.known(id)].price
 func bring_back() -> void:
 	if mine.tow: mine.unhitch()
 	_to_camp(mine); tell()
@@ -139,6 +159,80 @@ func name_of(tr: Trailer, k: int) -> String:
 	if k == -1: return "the " + parked.spec.name if parked and tr == mine else "the truck"
 	return "your truck" if k == -2 or k == _me and tr != mine else net.who(k)
 
+# ---------- a seat on the trailer
+## Where the seat of this trailer is, in the world.
+func seat_at(tr: Trailer) -> Vector3: return tr.global_transform * tr.spec.seat
+## A trailer next to us with an empty seat, or null.
+func near_seat() -> Trailer:
+	var t: Truck = main.truck
+	if seat or t.freeze or t.linear_velocity.length() > 0.6 or Crew.rolled(t): return null
+	for tr: Trailer in trailers(): if tr.spec.has_seat and tr.driver == 0 and tr.load == 0 and not tr.rolled() and seat_at(tr).distance_to(t.global_position) < 8.0 and tr.speed_at(tr.global_position).length() < 0.6: return tr
+	return null
+## The E button. True when it was used up here.
+func sit_key() -> bool:
+	if seat:
+		if seat.speed_at(seat.global_position).length() > 1.0: _say("Stop first", "Then get off")
+		else: stand()
+		return true
+	var tr := near_seat()
+	if tr == null: return false
+	if main.trail >= 0 or net.in_run(): _say("Not during a trail", "Finish it, or leave it first"); return true
+	if tr == mine and mine.tow == main.truck: _say("Your truck is pulling it", "Unhitch it to drive it by itself. A friend can sit here while you pull"); return true
+	if tr == mine: mine.driver = net.me(); _take(mine); tell()
+	else: _asked = Time.get_ticks_msec(); _ask.rpc_id(tr.owner_id, "sit", 1)
+	return true
+func _take(tr: Trailer) -> void:
+	_asked = 0; seat = tr; _idle(main.truck); net.crew.let_go(main.truck); main.cam_yaw = 0.0; main.snd.click.play()
+	_say("You are on " + the(tr), "You steer the back end. Gas helps push" if tr.tow else "Drive it like a truck. It turns on a dime")
+## Get off. If the truck was left behind, it is brought along.
+func stand(bring := true) -> void:
+	if seat == null: return
+	var tr := seat; seat = null
+	if tr == mine: mine.driver = 0; mine.drv = Vector2.ZERO; tell()
+	elif net.on and net.players.has(tr.owner_id): _ask.rpc_id(tr.owner_id, "sit", 0)
+	var t: Truck = main.truck; t.handbrake = false
+	if not bring or t.global_position.distance_to(tr.global_position) < 22.0: return
+	for r in [5.5, 7.5, 10.0]:      # a clear spot next to it
+		for a in 8:
+			var d := Vector3(r, 0, 0).rotated(Vector3.UP, a * TAU / 8.0 + tr.global_rotation.y); var p: Vector3 = main.jobs.ground.on(tr.global_position.x + d.x, tr.global_position.z + d.z)
+			if absf(p.y - tr.global_position.y) < 2.0 and main.jobs.ground.clear(p, 2.6): t.place(p + Vector3.UP * 0.9, tr.global_rotation.y, main.world.normal(p.x, p.z)); _say("Your truck was brought along"); return
+	var q := tr.global_position + tr.global_basis.z * 8.0; t.place(Vector3(q.x, main.world.height(q.x, q.z) + 1.0, q.z), tr.global_rotation.y, main.world.normal(q.x, q.z)); _say("Your truck was brought along")
+func _lose_seat(tr: Trailer) -> void:
+	if seat == tr: seat = null; main.truck.handbrake = false; stand(false)
+## Steering and gas while we sit there. Called instead of driving the truck.
+func drive(steer_: float, gas: float) -> void:
+	var d := Vector2(steer_, gas)
+	if seat == mine: mine.drv = d
+	elif net.on and net.players.has(seat.owner_id):
+		if Time.get_ticks_msec() > _next_drive: _next_drive = Time.get_ticks_msec() + 45; _drive.rpc_id(seat.owner_id, d)
+var _next_drive := 0
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
+func _drive(d: Vector2) -> void:
+	if mine and mine.driver == multiplayer.get_remote_sender_id() and mine.driver != 0 and d.is_finite(): mine.drv = d.clamp(-Vector2.ONE, Vector2.ONE); _heard = Time.get_ticks_msec()
+func _seat_step(_dt: float) -> void:
+	if _asked > 0 and Time.get_ticks_msec() > _asked + 3000: _asked = 0
+	if seat == mine and mine and seat: mine.driver = net.me()
+	elif mine and mine.driver != 0:
+		if not main.bot.active and (not net.on or not net.players.has(mine.driver)): mine.driver = 0; mine.drv = Vector2.ZERO; tell()
+		elif Time.get_ticks_msec() > _heard + 600: mine.drv = Vector2.ZERO      # lost them for a moment: roll on without gas
+	if seat: main.truck.handbrake = true; main.truck.throttle = 0.0; main.truck.brake = 0.0; main.truck.steer_in = 0.0
+## What the player is in charge of now: their truck, or the trailer they sit on.
+func focus() -> Node3D: return seat if seat else main.truck
+func show_velocity() -> Vector3: return seat.speed_at(seat.global_position) if seat else main.truck.linear_velocity
+func show_speed() -> float: return -seat.global_basis.z.dot(seat.speed_at(seat.global_position)) if seat else main.truck.speed()
+
+# ---------- supplies for the group
+## The service trailer next to us that has some of this left, or null.
+func depot(what: String) -> Trailer:
+	for tr: Trailer in trailers():
+		if (tr.kits > 0 if what == "kits" else tr.fuel > 0.05) and tr.global_position.distance_to(main.truck.global_position) < 9.0 and not tr.rolled(): return tr
+	return null
+func use(tr: Trailer, what: String) -> void:
+	if tr != mine: _ask.rpc_id(tr.owner_id, what, 0); return
+	if what == "kits": mine.kits = maxi(mine.kits - 1, 0)
+	else: mine.fuel = maxf(mine.fuel - Upkeep.CAN, 0.0)
+	tell()
+
 # ---------- straps
 static func good_spot(a) -> bool:
 	if not (a is Array or a is PackedFloat32Array) or a.size() != 7: return false
@@ -176,6 +270,7 @@ func _owner_straps(asked_by := 0) -> void:
 	_strap(mine, k, mine.global_transform.affine_inverse() * t.global_transform); tell(); main.snd.click.play(); var nm := name_of(mine, k); _say("Strapped down", nm.left(1).to_upper() + nm.substr(1) + " is not going anywhere")
 ## A truck was just put somewhere else (R, camp, checkpoint, garage): straps come off it, and a hitched trailer comes along.
 func placed(t: Truck) -> void:
+	if seat and t == main.truck: stand(false)
 	var tr := held_by(t)
 	if tr == mine and tr: _release(mine); tell()
 	elif tr: refused[tr.owner_id] = tr.serial; tr.show_straps(null); _ask.rpc_id(tr.owner_id, "off", tr.serial)
@@ -234,6 +329,13 @@ func lost(vic: int) -> void:
 # for cargo that needs a trailer
 func trailer_of(pid: int) -> Trailer: return mine if pid == net.me() else rigs[pid].trailer if rigs.has(pid) else null
 func has_trailer(pid: int) -> bool: return trailer_of(pid) != null
+## May this cargo go on that trailer? Things too big for a truck fit every open deck that is long enough. The rest goes by its trailer.json.
+func takes(tr: Trailer, c: Dictionary) -> bool:
+	if c.size.z > tr.spec.bed[1] + 0.5 or c.size.x > tr.wide * 2.0 + 0.1: return false
+	return tr.spec.any or c.id in tr.spec.carries or c.trailer and tr.spec.ramps
+## The trailer a load would go on, or null for the truck itself.
+func onto(pid: int, c: Dictionary) -> Trailer: var tr := empty_trailer(pid); return tr if tr and takes(tr, c) else null
+func can_take(pid: int, c: Dictionary) -> bool: var tr := trailer_of(pid); return tr != null and takes(tr, c)
 func empty_trailer(pid: int) -> Trailer:
 	var tr := trailer_of(pid); return tr if tr and tr.load == 0 and (tr.tow == main.truck if tr == mine else rigs[pid].d.tow == 1) else null
 
@@ -262,7 +364,7 @@ func press(k: Key) -> void:
 			else: press(_short())
 func _short() -> Key:
 	var t: Truck = main.truck
-	if mine and mine.tow == t: return KEY_K if loose(mine) != 0 or _to_board() else KEY_J
+	if mine and mine.tow == t: return KEY_K if loose(mine) != 0 or _to_board() else KEY_J if mine.spec.ramps else KEY_NONE
 	if _can_hitch(t) or mine and mine.rolled() and mine.tow == null: return KEY_G
 	return KEY_K if riding() or on_deck(t)[1] == 4 else KEY_J
 ## With the ramps down somebody is loading, so switching trucks is more useful than unhitching.
@@ -283,6 +385,7 @@ func _hitch_key() -> void:
 func _ramp_key() -> void:
 	var t: Truck = main.truck; var tr: Trailer = mine if mine and mine.tow == t else _near_tail(t)
 	if tr == null: _say("No trailer here", "Drive up behind one, or hitch yours"); return
+	if not tr.spec.ramps: _say("This trailer has no ramps", ""); return
 	if tr != mine: _ask.rpc_id(tr.owner_id, "ramps", int(not tr.ramps_down)); main.snd.click.play(); return
 	_ramps(not mine.ramps_down)
 func _ramps(down: bool) -> void:
@@ -313,6 +416,7 @@ func guide(steer: float) -> float:
 	return steer
 ## The hint at the bottom of the screen.
 func _hint() -> String:
+	if seat: return "%s to get off" % main.say("E", "B") if seat.linear_velocity.length() < 0.6 and (seat.last_vel.length() < 0.6) else ""
 	var t: Truck = main.truck; var h := func(k: String, b := "D-pad right") -> String: return main.say(k, b)
 	var tr := held_by(t); var other: String = parked.spec.name if parked else ""; var swap_: String = "%s to drive the %s" % [h.call("N", "hold D-pad right"), other] if can_swap() else ""
 	if tr == mine and tr: return "Strapped down. %s to let go%s" % [h.call("K"), ", " + swap_ if swap_ != "" else ""]
@@ -326,12 +430,14 @@ func _hint() -> String:
 		if k != 0: return "Press %s to strap down %s" % [h.call("K"), name_of(mine, k)]
 		if _to_board(): return "Press %s to winch %s aboard" % [h.call("K"), name_of(mine, _to_board().vic)]
 		if mine.ramps_down: return "Ramps are down. Press %s to raise them%s" % [h.call("J"), ", " + swap_ if swap_ != "" and mine.load == 0 else ""]
+		if not mine.spec.ramps: return ("Hold D-pad right to unhitch" if main.using_pad else "Press G to unhitch") if _still > 0.5 and _still < 7.0 else ""
 		if _still > 0.5 and _still < 7.0: return "D-pad right for the ramps. Hold it to unhitch" if main.using_pad else "Press J for the ramps, G to unhitch"
 		return ""
 	if _can_hitch(t): return "Press %s to hitch the trailer" % h.call("G")
 	if mine and mine.tow == null and mine.rolled() and mine.global_position.distance_to(t.global_position) < 12.0: return "Press %s to put the trailer back on its wheels" % h.call("G")
+	if _still > 0.3 and near_seat(): return "Press %s to sit on %s" % [main.say("E", "B"), the(mine) if near_seat() == mine else net.who(near_seat().owner_id) + "'s trailer"]
 	var tail := _near_tail(t)
-	if tail and t.linear_velocity.length() < 4.0: return "Drive up the ramps, or press %s to raise them" % h.call("J") if tail.ramps_down else "Press %s to lower the ramps" % h.call("J")
+	if tail and tail.spec.ramps and t.linear_velocity.length() < 4.0: return "Drive up the ramps, or press %s to raise them" % h.call("J") if tail.ramps_down else "Press %s to lower the ramps" % h.call("J")
 	if swap_ != "" and _still > 0.5 and _still < 7.0: return swap_.left(1).to_upper() + swap_.substr(1) if main.using_pad else "Press " + swap_
 	return ""
 func _process(dt: float) -> void:
@@ -344,10 +450,13 @@ func _process(dt: float) -> void:
 			_held = 0.0; press(_short())
 	if not main.menu.is_open(): var s := _hint(); if s != "": main.hud.hint = s
 	if mine and mine.global_position.y < -20.0: bring_back()
+	if mine and mine.spec.stock_kits > 0 and (mine.fuel < mine.spec.stock_fuel or mine.kits < mine.spec.stock_kits) and Vector2(mine.global_position.x - main.world.data.camp[0], mine.global_position.z - main.world.data.camp[2]).length() < 24.0:
+		mine.fuel = mine.spec.stock_fuel; mine.kits = mine.spec.stock_kits; tell(); _say("Service trailer restocked", "Fuel and parts from the camp")
 
 # ---------- every step
 func _physics_process(dt: float) -> void:
 	if net.on: _me = net.me()
+	_seat_step(dt)
 	for id in rigs: _slide(id, dt)
 	_carry(dt)
 	if mine and net.on:      # friends standing on our deck push down on it, straps or not
@@ -390,9 +499,9 @@ func row() -> int:
 
 # ---------- messages
 func _about() -> Dictionary:
-	var d := {"own": mine != null, "kind": mine.id if mine else "", "ramps": false, "tow": 0, "load": 0, "serial": 0, "spot": PackedFloat32Array(), "truck": {}, "off": false}
+	var d := {"own": mine != null, "kind": mine.id if mine else "", "ramps": false, "tow": 0, "load": 0, "serial": 0, "spot": PackedFloat32Array(), "truck": {}, "off": false, "driver": 0, "fuel": 0.0, "kits": 0}
 	if parked: d.truck = {"name": "Parked", "truck": parked.id, "up": main.upgrades(parked.id).duplicate(), "paint": main.paint_of(parked.id)}
-	if mine: d.ramps = mine.ramps_down; d.tow = 0 if mine.tow == null else 1 if mine.tow == main.truck else 2; d.load = mine.load; d.serial = mine.serial; d.spot = PackedFloat32Array(from_spot(mine.off)); d.off = mine.rolling_off
+	if mine: d.ramps = mine.ramps_down; d.tow = 0 if mine.tow == null else 1 if mine.tow == main.truck else 2; d.load = mine.load; d.serial = mine.serial; d.spot = PackedFloat32Array(from_spot(mine.off)); d.off = mine.rolling_off; d.driver = mine.driver; d.fuel = mine.fuel; d.kits = mine.kits
 	return d
 ## Something changed: tell everyone.
 func tell() -> void:
@@ -404,20 +513,24 @@ func _rig(d: Dictionary) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not net.on or not net.players.has(id): return
 	for k in ["own", "ramps", "off"]: if not (d.get(k) is bool): return
-	for k in ["tow", "load", "serial"]: if not (d.get(k) is int): return
+	for k in ["tow", "load", "serial", "driver", "kits"]: if not (d.get(k) is int): return
+	if not (d.get("fuel") is float) or not is_finite(d.fuel) or d.driver != 0 and not net.players.has(d.driver): return
 	if d.tow < 0 or d.tow > 2 or d.load < -2 and (d.load > Jobs.VIC or d.load < Jobs.LAST_VIC) or d.load == id or d.load > 0 and not net.players.has(d.load) or not (d.get("truck") is Dictionary): return
 	if d.load != 0 and not good_spot(d.get("spot")): return
 	var had: bool = rigs.has(id)
 	if not had: rigs[id] = {"d": {}, "trailer": null, "truck": null, "ms": -1, "f": PackedFloat32Array(), "flags": 0}
 	var r: Dictionary = rigs[id]; var info: Dictionary = Net.clean(d.truck) if not d.truck.is_empty() else {}
+	if r.trailer and d.own and r.trailer.id != Trailer.known(d.get("kind")): _lose_seat(r.trailer); r.trailer.free(); r.trailer = null; r.f = PackedFloat32Array()      # they brought out another one
 	if d.own and r.trailer == null: r.trailer = Trailer.new(); add_child(r.trailer); r.trailer.setup(main, Trailer.known(d.get("kind")), true); r.trailer.owner_id = id; r.trailer.visible = false
-	elif not d.own and r.trailer: r.trailer.free(); r.trailer = null
+	elif not d.own and r.trailer: _lose_seat(r.trailer); r.trailer.free(); r.trailer = null
 	if r.truck and (info.is_empty() or r.truck.get_meta("info") != info): r.truck.free(); r.truck = null
 	if not info.is_empty() and r.truck == null:
 		var g := Truck.new(); g.freeze = true; g.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC; add_child(g); g.setup(main, info.truck, info.up, main.PAINTS[clampi(info.paint, 0, main.PAINTS.size() - 1)], 0.0); g.collision_layer = 0; g.collision_mask = 0; g.visible = false; g.set_meta("info", info); r.truck = g
 	r.d = {"tow": d.tow, "truck": info}
 	if r.trailer:
-		var tr: Trailer = r.trailer; tr.ramps_down = d.ramps
+		var tr: Trailer = r.trailer; tr.ramps_down = d.ramps and tr.spec.ramps; tr.driver = d.driver; tr.fuel = clampf(d.fuel, 0.0, tr.spec.stock_fuel); tr.kits = clampi(d.kits, 0, tr.spec.stock_kits)
+		if d.driver == net.me() and seat == null and _asked > 0: _take(tr)
+		elif seat == tr and d.driver != net.me(): stand(false)
 		if tr.load != d.load or tr.serial != d.serial:
 			var was_me: bool = rider(tr) == main.truck; tr.load = d.load; tr.serial = d.serial
 			if d.off: tr.off = to_spot(d.spot); tr.rolling_off = true; tr.ease_in = 0.0; return      # same truck, on its way down
@@ -435,6 +548,11 @@ func _ask(what: String, n: int) -> void:
 		"off": if mine.load == id and n == mine.serial: _release(mine); tell()
 		"straps": if n == mine.serial and (mine.load == id or loose(mine) == id): _owner_straps(id)
 		"ramps": if g.global_position.distance_to(mine.global_position) < 20.0: _ramps(n == 1)
+		"sit":
+			if n == 0:
+				if mine.driver == id: mine.driver = 0; mine.drv = Vector2.ZERO; tell(); _say("%s got off your trailer" % net.who(id))
+			elif mine.spec.has_seat and mine.driver == 0 and not mine.rolled() and g.global_position.distance_to(mine.global_position) < 14.0: mine.driver = id; mine.drv = Vector2.ZERO; _heard = Time.get_ticks_msec(); tell(); _say("%s is on your trailer" % net.who(id), "They steer the back and can push")
+		"fuel", "kits": if g.global_position.distance_to(mine.global_position) < 16.0: use(mine, what)
 ## Where our trailer and parked truck are, sent along with our own position.
 func send() -> void:
 	if mine == null and parked == null: return
@@ -443,12 +561,13 @@ func send() -> void:
 		if o == null: continue
 		var q: Quaternion = o.global_basis.get_rotation_quaternion(); var p: Vector3 = o.global_position; var v: Vector3 = Vector3.ZERO if o.freeze else o.linear_velocity; var a: Vector3 = Vector3.ZERO if o.freeze else o.angular_velocity
 		f.append_array([p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, a.x, a.y, a.z])
-		for w in o.wheels: f.append(w.length)
+		for w in 4: f.append(o.wheels[mini(w, o.wheels.size() - 1)].length)      # always four numbers: one axle says it twice, a third copies the second
+		f.append(o.steer if o is Trailer else 0.0)
 	_move.rpc(Time.get_ticks_msec(), f, int(mine != null) | int(parked != null) << 1 | int(mine != null and mine.braking) << 2)
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func _move(ms: int, f: PackedFloat32Array, flags: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if not net.on or not rigs.has(id) or f.size() != 17 * ((flags & 1) + (flags >> 1 & 1)) or f.is_empty(): return
+	if not net.on or not rigs.has(id) or f.size() != 18 * ((flags & 1) + (flags >> 1 & 1)) or f.is_empty(): return
 	for x in f:
 		if not is_finite(x): return
 	if ms > rigs[id].ms: rigs[id].ms = ms; rigs[id].f = f; rigs[id].flags = flags
@@ -459,7 +578,7 @@ func _slide(id: int, dt: float) -> void:
 	var age := clampf((Time.get_ticks_usec() / 1000.0 - net.lag[id] - r.ms + net.trip.get(id, 40.0)) / 1000.0, 0.0, 0.35); var i := 0
 	for part in 2:
 		if not (r.flags >> part & 1): continue
-		var o = [r.trailer, r.truck][part]; var j := i; i += 17
+		var o = [r.trailer, r.truck][part]; var j := i; i += 18
 		if o == null: continue
 		var vel := Vector3(f[j + 7], f[j + 8], f[j + 9]).limit_length(60.0); var turn := Vector3(f[j + 10], f[j + 11], f[j + 12]).limit_length(8.0); var pos := Vector3(f[j], f[j + 1], f[j + 2]) + vel * age; var rot := Quaternion(f[j + 3], f[j + 4], f[j + 5], f[j + 6])
 		if rot.length() < 0.5: continue
@@ -470,9 +589,12 @@ func _slide(id: int, dt: float) -> void:
 			for key in _apart.keys():
 				if str(o.get_instance_id()) in key: _apart[key] = false
 		var k := 1.0 - exp(-dt * 11.0); o.global_transform = Transform3D(Basis(now_rot.slerp(rot, k).normalized()), now_pos.lerp(pos, k)); o.last_vel = vel; o.turn = turn
-		for w in 4:
-			o.wheels[w].length = lerpf(o.wheels[w].length, clampf(f[j + 13 + w], -0.1, 1.2), k)
+		for w in o.wheels.size():
+			o.wheels[w].length = lerpf(o.wheels[w].length, clampf(f[j + 13 + (w if w < 4 else w - 2)], -0.1, 1.2), k)
 			if part == 0: o.wheels[w].angle += vel.dot(-o.global_basis.z) / o.radius * dt
+		if part == 0 and o.spec.steer > 0.0:
+			o.steer = clampf(f[j + 17], -0.9, 0.9)
+			for w in o.wheels: w.steer = o.steer if w.at.z > 0.0 else 0.0 if o.tow else -o.steer
 	if r.trailer:
 		var tr: Trailer = r.trailer; tr.braking = r.flags >> 2 & 1; tr.tow = null if r.d.tow == 0 else net.ghosts.get(id) if r.d.tow == 1 else r.truck
 		if tr.tow and tr.tow.visible:      # both are guesses, so close the last centimetres at the hitch
@@ -483,10 +605,11 @@ func _slide(id: int, dt: float) -> void:
 ## A player left. Whatever they had goes with them.
 func gone(id: int) -> void:
 	_told.erase(id); refused.erase(id)
+	if mine and mine.driver == id: mine.driver = 0; mine.drv = Vector2.ZERO; tell()
 	if mine and mine.load == id: _release(mine); tell()
 	if not rigs.has(id): return
 	var r: Dictionary = rigs[id]; var on: bool = r.trailer != null and rider(r.trailer) == main.truck; rigs.erase(id)
-	if r.trailer: r.trailer.free()
+	if r.trailer: _lose_seat(r.trailer); r.trailer.free()
 	if r.truck: r.truck.free()
 	if on: _step_down()
 ## The trailer under us is gone: set down gently where we are.
@@ -494,7 +617,9 @@ func _step_down() -> void:
 	var t: Truck = main.truck; var p := t.global_position; t.place(Vector3(p.x, main.world.height(p.x, p.z) + 0.7, p.z), t.global_rotation.y, main.world.normal(p.x, p.z)); _say("The trailer is gone", "You are back on your own wheels")
 ## We stopped playing together.
 func alone() -> void:
+	if seat and seat != mine: stand(false)
 	_leaving = true
 	for id in rigs.keys(): gone(id)
 	if mine and mine.load > 0: _release(mine)
+	if mine and mine.driver > 0 and seat != mine: mine.driver = 0; mine.drv = Vector2.ZERO
 	_told.clear(); refused.clear(); _apart.clear(); _leaving = false

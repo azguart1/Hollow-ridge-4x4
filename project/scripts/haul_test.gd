@@ -66,6 +66,7 @@ func back_to_hitch() -> bool:
 	idle(); await secs(0.5); return haul._can_hitch(t)
 
 func solo() -> void:
+	if bot.arg("only") == "fleet": await fleet(); get_tree().quit(); return
 	main.menu._go(); bot.active = true; haul = main.net.haul; main.save.money = 9000; main.save.owned = Truck.TRUCKS.keys(); idle(); await secs(1.0)
 	haul.buy(); var m := haul.mine; m.contact_monitor = true; m.max_contacts_reported = 8; main.truck.contact_monitor = true; main.truck.max_contacts_reported = 8; ok("buying it", m != null and int(main.save.money) == 5500); await secs(3.0); var p := m.global_position; await secs(5.0)
 	ok("stands still on its jack", p.distance_to(m.global_position) < 0.02 and m.global_basis.y.y > 0.99, "moved %.3f m, level %.3f, deck %.2f m up" % [p.distance_to(m.global_position), m.global_basis.y.y, m.global_position.y + m.top - main.world.height(p.x, p.z)])
@@ -245,6 +246,7 @@ func gap_of(m: Trailer) -> float: return (m.tow.global_transform * Trailer.ball(
 
 ## Pictures for checking the look: -- --haulpics=FOLDER
 func pictures(dir: String) -> void:
+	if bot.arg("only") == "fleet": await fleet_pictures(dir); return
 	main.menu._go(); bot.active = true; haul = main.net.haul; main.save.owned = Truck.TRUCKS.keys(); main.save.money = 9000; main.hour = 10.5; main.hud._left = 0.0
 	haul.buy(); var m := haul.mine; main.hud._left = 0.0; RenderingServer.render_loop_enabled = false      # drawing is slow on a computer without a graphics card
 	var snap := func(nm: String, at := Vector3.INF, look := Vector3.ZERO, fov := 45.0) -> void:      # `at` and `look` are in the trailer's space. Without them: the player's own view
@@ -265,3 +267,122 @@ func pictures(dir: String) -> void:
 	await snap.call("strapped", Vector3(-6.5, 2.4, 5.0), Vector3(0, 0.5, 0.0)); await snap.call("strap_close", Vector3(-3.0, 1.2, -2.8), Vector3(-0.8, 0.5, -1.2)); await snap.call("top", Vector3(-3.5, 6.5, -1.0), Vector3(0, 0, -0.9)); await snap.call("player_loaded")
 	on_trail(1, 60); await secs(2.0); await tow(1, 60, 72, 7.0); await secs(0.5); await snap.call("trail", Vector3(-8.0, 3.0, -6.0), Vector3(0, 0.6, -2.0))
 	main.save.money = 5000; main.to_camp(); main.menu.show_garage(); await snap.call("garage"); main.menu.show_help(); await snap.call("help"); main.menu.back(); main.menu.back(); haul.put_away(); on_trail(1, 60); haul.pick("yj"); main.save.truck = "yj"; main.respawn_truck(false); await secs(2.0); on_trail(1, 60); await secs(2.0); await snap.call("yj_tows", Vector3(-7.0, 2.6, -7.5), Vector3(0, 0.3, -2.5)); await snap.call("yj_ball", Vector3(-1.9, 0.5, -3.7), Vector3(0, 0.1, -4.3)); get_tree().quit()
+
+## The other trailers: -- --haul --only=fleet
+func side_ride(i: int, secs_: float, fast: float) -> Dictionary:      # pull it up a narrow side trail
+	var S: SideTrails = main.side; var t: Truck = main.truck; var n: int = S.list[i].pts.size(); var a := S.point(i, 8); var b := S.point(i, 11); idle(); t.place(a + Vector3.UP * 1.0, atan2(-(b.x - a.x), -(b.z - a.z)), main.world.normal(a.x, a.z)); await secs(1.5); t.mode = 2; var k := 9; var time := 0.0; worst = {}
+	while k < n - 3 and time < secs_:
+		await get_tree().physics_frame; time += 1.0 / 120.0; watch(); var p := t.global_position
+		while k < n - 1 and Vector2(S.point(i, k).x - p.x, S.point(i, k).z - p.z).length() < 4.6: k += 1
+		var loc := t.global_transform.affine_inverse() * S.point(i, k); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.3, -1, 1); var v := t.speed(); t.throttle = clampf((fast - v) * 0.7 + 0.25, 0, 1) if v < fast else 0.0
+	idle(); return {"far": k * 2.0, "of": n * 2.0, "time": time}
+func fleet() -> void:
+	main.menu._go(); bot.active = true; haul = main.net.haul; main.jobs.quiet = true; main.jobs.wipe(); main.settings.fuel = false; main.save.money = 100000; main.save.up["ridgeback"] = {"engine": 2, "tires": 2, "lift": 1, "lockers": 1}; main.respawn_truck(true); idle(); await secs(1.0); var t: Truck = main.truck
+	ok("six trailers", Trailer.TRAILERS.size() == 6, str(Trailer.TRAILERS.keys())); var spent := 0
+	for id in Trailer.TRAILERS:
+		main.to_camp(); await secs(0.5); haul.buy(id); spent += haul.price(id); var m := haul.mine; ok("%s: bought and outside" % id, m != null and m.id == id and id in haul.owned())
+		await secs(4.0); var up := rad_to_deg(acos(clampf(m.global_basis.y.y, -1, 1))); var low: float = m.global_position.y - main.world.height(m.global_position.x, m.global_position.z); ok("%s: stands still and level by itself" % id, up < 7.0 and m.linear_velocity.length() < 0.05, "%.1f degrees, frame %.2f m up, %s" % [up, low, m.global_basis.get_euler().snapped(Vector3.ONE * 0.01)])
+		on_trail(1, 16); m.follow(t); await secs(2.0); var ground: float = (t.global_transform * Trailer.ball(t)).y - main.world.height(t.global_position.x, t.global_position.z); print("   ball %.2f m up, nose %.1f degrees" % [ground, rad_to_deg(asin(-m.global_basis.z.y)) - rad_to_deg(asin(-t.global_basis.z.y))])
+		var r: Array = await tow(1, 16, 90, 7.0); ok("%s: pulled along Timber Run" % id, r[0] == 0 and worst.lean < 40.0 and worst.gap < 0.25, "%d resets, %.0f s, %s" % [r[0], r[1], seen()])
+		var c: Dictionary = await side_ride(main.side.find("Tight Squeeze"), 260.0, 2.4); ok("%s: up a blue side trail" % id, c.far > c.of * 0.9 or id in ["lowboy", "log_trailer", "car_hauler"], "%d of %d m in %d s, %s" % [c.far, c.of, c.time, seen()])
+	ok("all six are ours", haul.owned().size() == 6 and int(main.save.money) == 100000 - spent)
+	# which one takes what
+	for q in [["eggs", "trail_runner", true], ["eggs", "car_hauler", false], ["timber", "log_trailer", true], ["timber", "trail_runner", false], ["sawlogs", "log_trailer", true], ["sawlogs", "tiller", false], ["mill_engine", "lowboy", true], ["mill_engine", "car_hauler", true], ["boiler", "service", false]]:
+		haul.bring_out(q[1]); ok("%s on the %s: %s" % [q[0], q[1], "yes" if q[2] else "no"], haul.takes(haul.mine, JobLibrary.CARGO[q[0]]) == q[2])
+	await tiller()
+	# supplies
+	haul.bring_out("service"); main.to_camp(); await secs(1.0); on_trail(1, 20); haul.mine.follow(t); await secs(1.5); var m := haul.mine; main.save.kits = 0; main.save.cans = 0; main.settings.fuel = true; t.damage = 0.7; t.fuel = 0.2; var k0 := m.kits; var f0 := m.fuel
+	ok("service trailer: can fix without a kit of our own", main.upkeep.can_do("repair") and main.upkeep.can_do("pour")); main.upkeep.job = "repair"; main.upkeep._for = 0; main.upkeep._finish(); main.upkeep.job = "pour"; main.upkeep._for = 0; main.upkeep._finish()
+	ok("and it uses up its stock", m.kits == k0 - 1 and m.fuel < f0 and t.damage < 0.3 and t.fuel > 0.55, "kits %d, fuel %.1f, damage %.2f, tank %.2f" % [m.kits, m.fuel, t.damage, t.fuel])
+	main.settings.fuel = false; bot.active = false; main.store(); main._load(); haul.load_rig(); bot.active = true; ok("saved and loaded with its stock", haul.mine.id == "service" and haul.mine.kits == k0 - 1 and haul.owned().size() == 6)
+	main.save.trailers = []; main.save.trailer = {"own": true, "kind": "car_hauler"}; haul.load_rig(); ok("an old save keeps its trailer", haul.mine.id == "car_hauler" and haul.owned() == ["car_hauler"])
+func tiller() -> void:
+	var t: Truck = main.truck; haul.bring_out("tiller"); var m := haul.mine; var p := Vector3(108, 0, -52) + Vector3(-60, 0, -8); p = Vector3(main.world.data.camp[0], 0, main.world.data.camp[2] + 14.0); m.put_on_ground(p.x, p.z, PI * 0.5); await secs(1.0); put(p.x + 1.0, p.z + 4.5, PI * 0.5); await secs(1.0)
+	ok("The Tiller: a seat to sit on", haul.near_seat() == m); haul.sit_key(); ok("sitting on it", haul.seat == m and m.driver == main.net.me() and m.rider_node != null); var a := m.global_position; var h := m.global_rotation.y; var time := 0.0
+	while time < 6.0: haul.drive(0.0, 1.0); await get_tree().physics_frame; time += 1.0 / 120.0
+	ok("it drives by itself", m.global_position.distance_to(a) > 12.0 and absf(wrapf(m.global_rotation.y - h, -PI, PI)) < 0.5, "%.1f m, %.1f m/s, turned %.2f" % [m.global_position.distance_to(a), haul.show_speed(), m.global_rotation.y - h]); h = m.global_rotation.y; a = m.global_position; time = 0.0
+	var turned := 0.0
+	while time < 5.0: haul.drive(1.0, 0.4); await get_tree().physics_frame; time += 1.0 / 120.0; turned += m.angular_velocity.y / 120.0
+	ok("left is left, and it turns tight", turned > 1.5, "%.2f rad in 5 s, %.1f m/s" % [turned, haul.show_speed()]); time = 0.0
+	while time < 3.0: haul.drive(0.0, 0.0); await get_tree().physics_frame; time += 1.0 / 120.0
+	ok("lets go and it stops", m.linear_velocity.length() < 0.15, "%.2f m/s" % m.linear_velocity.length()); time = 0.0
+	while time < 3.0: haul.drive(0.0, -1.0); await get_tree().physics_frame; time += 1.0 / 120.0
+	ok("backwards too", haul.show_speed() < -0.8, "%.1f m/s" % haul.show_speed()); haul.drive(0, 0); await secs(2.5); haul.sit_key(); ok("getting off brings the truck", haul.seat == null and m.driver == 0 and t.global_position.distance_to(m.global_position) < 23.0 and not t.handbrake, "%.1f m" % t.global_position.distance_to(m.global_position))
+	# hill
+	var S: SideTrails = main.side; var best := 0; for i in S.list.size(): if S.list[i].kind == "climb" and int(S.list[i].stars) == 2: best = i; break
+	var n: int = S.list[best].pts.size(); var up := S.point(best, n - 1).y > S.point(best, 0).y; var at := func(e: int) -> Vector3: return S.point(best, e if up else n - 1 - e)
+	var q0: Vector3 = at.call(6); var q1: Vector3 = at.call(9); m.put_on_ground(q0.x, q0.z, atan2(-(q1.x - q0.x), -(q1.z - q0.z))); await secs(1.0); t.place(q0 + Vector3(3, 1.5, 0), 0.0); await secs(1.0); m.driver = main.net.me(); haul._take(m); var k := 8; time = 0.0
+	while k < n - 4 and time < 150.0:
+		await get_tree().physics_frame; time += 1.0 / 120.0
+		while k < n - 1 and Vector2(at.call(k).x - m.global_position.x, at.call(k).z - m.global_position.z).length() < 4.0: k += 1
+		var loc: Vector3 = m.global_transform.affine_inverse() * (at.call(k) as Vector3); haul.drive(clampf(atan2(-loc.x, -loc.z) * 2.0, -1, 1), 0.75)
+	ok("it climbs %s" % S.list[best].name, k * 2 > n * 1.7, "%d of %d m in %d s" % [k * 2, n * 2, time]); haul.stand(false)
+	# behind the truck: tail in its tracks, and a driver can swing it
+	var off := []
+	for mode in ["alone", "left", "right"]:
+		main.to_camp(); await secs(0.3); on_trail(0, 30); m.follow(t); await secs(1.5); t.mode = 1; time = 0.0; var gone := 0.0
+		if mode != "alone": m.driver = 99
+		while time < 5.0:
+			await get_tree().physics_frame; time += 1.0 / 120.0; haul._heard = Time.get_ticks_msec(); m.driver = 0 if mode == "alone" else main.net.me(); m.drv = Vector2({"alone": 0.0, "left": 1.0, "right": -1.0}[mode], 0.3); t.steer_in = 0.0; t.throttle = clampf((3.0 - t.speed()) * 0.7, 0, 1)
+		var l := t.global_transform.affine_inverse() * (m.global_transform * Vector3(0, 0, m.long)); off.append(l.x); m.driver = 0
+	idle(); ok("a driver swings the tail left and right", off[1] < off[0] - 0.35 and off[2] > off[0] + 0.35, "tail at %.1f, %.1f, %.1f m" % off)
+
+## Two players and The Tiller: -- --seat2=host and -- --seat2=ADDRESS
+func seat_duo() -> void:
+	var host := bot.arg("seat2") == "host"; who = "Host: " if host else "Ben:  "; var net: Net = main.net; var t: Truck = main.truck; haul = net.haul; bot.active = true; main.jobs.quiet = true; main.jobs.wipe(); main.settings.name = "Aram" if host else "Ben"; main.settings.fuel = false
+	var wait := func(s: float) -> void: await get_tree().create_timer(s).timeout
+	var sync := func(n: int) -> void:
+		net.rpc("_test_step", n); await bot.until(func(): return net.test_step >= n, 90.0); await wait.call(0.5)
+	if host: main.save.money = 90000; main.respawn_truck(true); haul.buy("tiller"); main.menu._host()
+	else: main.menu._go(); net.join(bot.arg("seat2"))
+	ok("connected", await bot.until(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 60.0)); await bot.until(func(): return haul.trailers().size() == 1, 15.0); var m: Trailer = haul.trailers()[0]; ok("both see The Tiller", m.id == "tiller", m.id)
+	if host: on_trail(1, 20); m.follow(t); await wait.call(2.0)
+	await sync.call(1); await wait.call(1.5)
+	if not host: var p := m.global_transform * Vector3(5.0, 0, 1.5); put(p.x, p.z, m.global_rotation.y); await wait.call(1.5); ok("friend is offered the seat", haul.near_seat() == m, haul._hint()); haul.sit_key()
+	ok("friend sits on it, on both screens", await bot.until(func(): return m.driver != 0 and (host or haul.seat == m), 8.0) and m.rider_node != null, "driver %d" % m.driver); await wait.call(0.5); ok("and is seen there", m.rider_node.visible); await sync.call(2)
+	var worst_ := [0.0, 0.0]; var t0 := Time.get_ticks_msec(); var a := m.global_position
+	while Time.get_ticks_msec() < t0 + 7000:
+		await get_tree().physics_frame
+		if host: t.steer_in = 0.0; t.mode = 1; t.throttle = clampf((2.5 - t.speed()) * 0.7, 0, 1)
+		else: haul.drive(1.0 if Time.get_ticks_msec() < t0 + 3500 else -1.0, 0.5)
+		worst_[0] = maxf(worst_[0], m.steer); worst_[1] = minf(worst_[1], m.steer)
+	idle(); ok("the friend's steering reaches the wheels, both ways, on both screens", worst_[0] > 0.3 and worst_[1] < -0.3, "%.2f to %.2f rad" % [worst_[1], worst_[0]]); ok("and it went along", a.distance_to(m.global_position) > 6.0, "%.1f m" % a.distance_to(m.global_position)); await sync.call(3)
+	# by itself, with the friend driving
+	if host: await wait.call(1.0); haul._hitch_key(); await wait.call(0.5); ok("unhitched with the friend still on it", m.tow == null and m.driver != 0); m.put_on_ground(main.pt(0, 40).x, main.pt(0, 40).z, atan2(-(main.pt(0, 42).x - main.pt(0, 40).x), -(main.pt(0, 42).z - main.pt(0, 40).z))); put(main.pt(1, 60).x, main.pt(1, 60).z, 0.0)
+	await sync.call(4); a = m.global_position; t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() < t0 + 5000:
+		await get_tree().physics_frame
+		if not host: haul.drive(0.0, 0.8)
+	ok("the friend drives it away", a.distance_to(m.global_position) > 8.0, "%.1f m" % a.distance_to(m.global_position)); await sync.call(5); t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() < t0 + 3500:
+		await get_tree().physics_frame
+		if not host: haul.drive(0.0, 0.0)
+	if not host: haul.sit_key(); ok("gets off, with the truck next to it", haul.seat == null and t.global_position.distance_to(m.global_position) < 23.0, "%.1f m" % t.global_position.distance_to(m.global_position))
+	ok("the seat is empty again on both screens", await bot.until(func(): return m.driver == 0, 6.0)); await sync.call(6)
+	# another trailer comes out, and somebody leaves while sitting
+	if host: haul.buy("service")
+	ok("another trailer comes out for both", await bot.until(func(): return haul.trailers().size() == 1 and haul.trailers()[0].id == "service", 8.0)); await sync.call(7)
+	if host: haul.bring_out("tiller"); haul.mine.put_on_ground(main.pt(1, 20).x, main.pt(1, 20).z, 0.0)
+	await bot.until(func(): return haul.trailers().size() == 1 and haul.trailers()[0].id == "tiller", 8.0); m = haul.trailers()[0]; await wait.call(1.5)
+	if not host: var p := m.global_transform * Vector3(4.5, 0, 1.5); put(p.x, p.z, 0.0); await wait.call(1.5); haul.sit_key(); await bot.until(func(): return haul.seat == m, 6.0)
+	await bot.until(func(): return m.driver != 0, 8.0); await sync.call(8)
+	if not host: net.leave(); await wait.call(1.0); ok("leaving puts us back in our truck", haul.seat == null and not t.handbrake)
+	else: ok("the seat empties when they leave", await bot.until(func(): return haul.mine.driver == 0, 15.0))
+	await wait.call(1.0); get_tree().quit()
+
+func fleet_pictures(dir: String) -> void:
+	main.menu._go(); bot.active = true; haul = main.net.haul; main.jobs.quiet = true; main.jobs.wipe(); main.save.money = 100000; main.hour = 10.0; main.save.up["ridgeback"] = {"tires": 2, "lift": 1}; main.respawn_truck(true); var t: Truck = main.truck; main.hud.visible = false
+	var snap := func(nm: String) -> void:
+		await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png(dir + "/" + nm + ".png")
+	var n := 0
+	for id in Trailer.TRAILERS:
+		if bot.arg("list") != "" and not id in bot.arg("list").split(","): continue
+		haul.buy(id); haul.bring_out(id); var m := haul.mine; on_trail(0, 24); m.follow(t); await secs(1.5); t.handbrake = true
+		var c: String = {"car_hauler": "", "trail_runner": "eggs", "tiller": "drums", "log_trailer": "sawlogs", "service": "", "lowboy": "mill_engine"}[id]
+		if c != "": var cg: Dictionary = JobLibrary.CARGO[c]; for k in cg.pieces: var o := JobArt.cargo(cg); m.add_child(o); o.position = Vector3((k - (cg.pieces - 1) * 0.5) * (cg.size.x + 0.05), m.top, m.spec.bed[0])
+		if id == "tiller": m.driver = main.net.me()
+		await secs(0.5); main.set_process(false); var cm: Camera3D = main.cam; var q := m.global_transform * Vector3(5.6 + m.long * 0.4, 2.2, m.long + 1.2); q.y = maxf(q.y, main.world.height(q.x, q.z) + 1.3); cm.global_position = q; cm.look_at(m.global_transform * Vector3(0, 0.45, -0.6)); await secs(0.2); await snap.call("%d_%s" % [n, id]); n += 1; main.set_process(true); m.driver = 0
+	haul.buy("tiller"); haul.bring_out("tiller"); main.hud.visible = true; await secs(0.2); var m := haul.mine; on_trail(1, 20); await secs(0.5); var p := S_at(); m.put_on_ground(p.x, p.z, 0.4); await secs(1.0); t.place(p + Vector3(5, 1.5, 0), 0.4); await secs(1.0); m.driver = main.net.me(); haul._take(m); var time := 0.0
+	while time < 3.0: haul.drive(0.4, 0.8); await get_tree().physics_frame; time += 1.0 / 120.0
+	await snap.call("8_drive"); haul.drive(0, 0); await secs(2.0); haul.stand(false); main.to_camp(); main.menu.show_trailers(); await secs(0.3); await snap.call("9_garage"); get_tree().quit()
+func S_at() -> Vector3: return main.world.height(118, -100) * Vector3.UP + Vector3(118, 0, -100)

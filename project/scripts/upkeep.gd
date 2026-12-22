@@ -37,9 +37,9 @@ func who_needs(kind: String) -> int:
 func can_do(kind: String) -> bool:
 	var t: Truck = main.truck
 	if t.linear_velocity.length() > 0.8 or main.net.held(): return false
-	if kind == "repair": return main.save.kits > 0 and who_needs(kind) != -1
+	if kind == "repair": return (main.save.kits > 0 or main.net.haul.depot("kits")) and who_needs(kind) != -1
 	if kind == "pump": return fuel_on() and at_pump() and t.fuel < 0.98
-	return fuel_on() and main.save.cans > 0 and who_needs(kind) != -1
+	return fuel_on() and (main.save.cans > 0 or main.net.haul.depot("fuel")) and who_needs(kind) != -1
 func step(dt: float, fix: bool, pour: bool) -> void:
 	if not fix and not pour: job = ""; done = 0.0; _locked = false; return
 	if _locked: return
@@ -64,13 +64,17 @@ func _finish() -> void:
 		"pump":
 			var cost := mini(ceili((1.0 - t.fuel) * FULL_TANK_COST), int(main.save.money)); main.save.money -= cost; t.fuel = 1.0; main.hud.toast("Tank is full", "-$%d" % cost)
 		"repair":
-			main.save.kits -= 1
+			var d: Trailer = main.net.haul.depot("kits")      # the service trailer first
+			if d: main.net.haul.use(d, "kits")
+			else: main.save.kits -= 1
 			if _for == 0: patch(t); main.hud.toast("Patched up", "Good enough to limp out")
-			else: main.jobs.lent.kits += 1; main.net.lend(_for, "repair"); main.hud.toast("You patched up %s" % main.net.who(_for), "")
+			else: main.jobs.lent.kits += int(d == null); main.net.lend(_for, "repair"); main.hud.toast("You patched up %s" % main.net.who(_for), "")
 		"pour":
-			main.save.cans -= 1
+			var d: Trailer = main.net.haul.depot("fuel")
+			if d: main.net.haul.use(d, "fuel")
+			else: main.save.cans -= 1
 			if _for == 0: t.fuel = minf(1.0, t.fuel + CAN); main.hud.toast("Fuel added", "")
-			else: main.jobs.lent.cans += 1; main.net.lend(_for, "pour"); main.hud.toast("You gave %s fuel" % main.net.who(_for), "")
+			else: main.jobs.lent.cans += int(d == null); main.net.lend(_for, "pour"); main.hud.toast("You gave %s fuel" % main.net.who(_for), "")
 	main.store()
 static func patch(t: Truck) -> void: t.damage = maxf(minf(t.damage, PATCHED), t.damage - PATCH); TruckModel.dent(t.body_node, t.damage)
 ## A friend helped us.

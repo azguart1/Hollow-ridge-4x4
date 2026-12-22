@@ -4,6 +4,7 @@ extends Control
 var main
 var hint := ""
 var _t := ""; var _s := ""; var _left := 0.0
+var _slide := 0.0
 var flash := 0.0                # a picture was just taken
 const INK := Color(0.96, 0.93, 0.85)
 const AMB := Color(1.0, 0.68, 0.25)
@@ -33,28 +34,41 @@ func dial(c: Vector2, r: float, v: float, top: float, step: float, red: float, l
 func _draw() -> void:
 	var t: Truck = main.truck; var w := size.x; var h := size.y
 	if t.wheels.is_empty(): return
-	dial(Vector2(w - 118, h - 118), 98, absf(t.speed()) * 2.237, 80, 10, 999, "MPH"); dial(Vector2(w - 296, h - 92), 72, t.rpm, 5000, 1000, 4400, "RPM x1000", 1000)
+	dial(Vector2(w - 118, h - 118), 98, absf(main.net.haul.show_speed()) * 2.237, 80, 10, 999, "MPH"); dial(Vector2(w - 296, h - 92), 72, t.rpm, 5000, 1000, 4400, "RPM x1000", 1000)
 	var g := "R" if t.reverse else str(t.gear + 1)
 	txt(Vector2(w - 296, h - 178), "%s   gear %s" % [["2H", "4H", "4L"][t.mode], g], 22, AMB if t.mode == 2 else INK)
 	if t.locked: txt(Vector2(w - 296, h - 206), "LOCKED", 18, AMB)
 	# tilt meter
-	var up := t.global_basis.inverse() * Vector3.UP; var roll := atan2(up.x, up.y); var pitch := asin(clampf(-t.global_basis.z.y, -1, 1))
-	for i in 2:
-		var c := Vector2(76 + i * 122, h - 76); var a: float = [-roll, -pitch][i]; var bad := absf(a) > 0.6
+	var fb: Basis = main.net.haul.focus().global_basis; var up := fb.inverse() * Vector3.UP; var roll := atan2(up.x, up.y); var pitch := asin(clampf(-fb.z.y, -1, 1))
+	var go: Vector3 = main.net.haul.show_velocity(); var flat := Vector3(go.x, 0, go.z); var slide := 0.0      # yaw: how far the nose points away from where it is really going
+	if flat.length() > 1.2:
+		var nose := Vector3(-fb.z.x, 0, -fb.z.z)
+		if nose.dot(flat) < 0.0: nose = -nose
+		slide = flat.signed_angle_to(nose, Vector3.UP)
+	_slide = lerp_angle(_slide, slide, 0.15); var head := posmod(roundi(rad_to_deg(atan2(-fb.z.x, fb.z.z))), 360)
+	for i in 3:
+		var c := Vector2(76 + i * 122, h - 88); var a: float = [-roll, -pitch, -_slide][i]; var bad: bool = absf(a) > [0.6, 0.6, 0.45][i]
 		draw_circle(c, 54, Color(0.04, 0.05, 0.05, 0.66)); draw_arc(c, 54, 0, TAU, 48, Color(0.9, 0.3, 0.15) if bad else Color(0.75, 0.72, 0.64, 0.9), 2.5, true)
+		for q in [-0.52, 0.0, 0.52]:      # marks at 0 and 30 degrees
+			for s in ([-1.0, 1.0] if i < 2 else [0.0]): var d: Vector2 = Vector2(cos(q), sin(q)) * s if i < 2 else Vector2(sin(q), -cos(q)); draw_line(c + d * 53, c + d * (44 if q == 0.0 else 48), INK, 2.0, true)
 		draw_set_transform(c, a, Vector2.ONE); var col := AMB
 		if i == 0:
 			draw_rect(Rect2(-17, -20, 34, 16), col); draw_rect(Rect2(-24, -6, 48, 14), col); draw_rect(Rect2(-24, 8, 10, 12), Color(0.7, 0.7, 0.7)); draw_rect(Rect2(14, 8, 10, 12), Color(0.7, 0.7, 0.7))
-		else:
+		elif i == 1:
 			draw_rect(Rect2(-32, -6, 64, 13), col); draw_rect(Rect2(-12, -18, 22, 13), col); draw_circle(Vector2(-20, 10), 8, Color(0.7, 0.7, 0.7)); draw_circle(Vector2(20, 10), 8, Color(0.7, 0.7, 0.7))
-		draw_set_transform(Vector2.ZERO); txt(c + Vector2(0, 44), "%d°" % roundi(absf(rad_to_deg(a))), 16)
+		else:      # seen from above, and the way it is really moving stays straight up
+			for p in [Vector2(-17, -18), Vector2(12, -18), Vector2(-17, 9), Vector2(12, 9)]: draw_rect(Rect2(p, Vector2(5, 11)), Color(0.7, 0.7, 0.7))
+			draw_rect(Rect2(-12, -26, 24, 50), col); draw_rect(Rect2(-9, -12, 18, 12), Color(0.12, 0.14, 0.15))
+		draw_set_transform(Vector2.ZERO)
+		if i == 2 and flat.length() > 1.2: draw_line(c + Vector2(0, -33), c + Vector2(0, -43), Color(0.75, 0.9, 0.6), 3.0, true)
+		txt(c + Vector2(0, 45), "%d°" % roundi(absf(rad_to_deg(a))) if i < 2 else "%03d°" % head, 16); txt(c + Vector2(0, 74), ["Roll", "Pitch", "Yaw"][i], 16, Color(INK, 0.85))
 	# damage
-	var dc := Color(0.45, 0.75, 0.4).lerp(Color(0.9, 0.2, 0.1), clampf(t.damage * 1.4, 0, 1)); draw_rect(Rect2(24, h - 158, 220, 12), Color(0, 0, 0, 0.55)); draw_rect(Rect2(24, h - 158, 220 * (1.0 - t.damage), 12), dc); txt(Vector2(24, h - 166), "Truck condition %d%%" % roundi((1 - t.damage) * 100), 17, INK, HORIZONTAL_ALIGNMENT_LEFT)
+	var dc := Color(0.45, 0.75, 0.4).lerp(Color(0.9, 0.2, 0.1), clampf(t.damage * 1.4, 0, 1)); draw_rect(Rect2(24, h - 170, 220, 12), Color(0, 0, 0, 0.55)); draw_rect(Rect2(24, h - 170, 220 * (1.0 - t.damage), 12), dc); txt(Vector2(24, h - 166), "Truck condition %d%%" % roundi((1 - t.damage) * 100), 17, INK, HORIZONTAL_ALIGNMENT_LEFT)
 	# fuel and what is in the bed
-	var fy := h - 196
+	var fy := h - 208
 	if main.upkeep.fuel_on():
 		draw_rect(Rect2(24, fy, 220, 9), Color(0, 0, 0, 0.55)); draw_rect(Rect2(24, fy, 220 * t.fuel, 9), Color(0.9, 0.2, 0.1) if t.fuel < 0.2 else AMB); txt(Vector2(24, fy - 7), "Fuel %d%%" % ceili(t.fuel * 100), 17, INK, HORIZONTAL_ALIGNMENT_LEFT)
-	txt(Vector2(252, h - 147), "Kits %d%s" % [int(main.save.kits), "   Cans %d" % int(main.save.cans) if main.upkeep.fuel_on() else ""], 17, INK, HORIZONTAL_ALIGNMENT_LEFT)
+	txt(Vector2(252, h - 159), "Kits %d%s" % [int(main.save.kits), "   Cans %d" % int(main.save.cans) if main.upkeep.fuel_on() else ""], 17, INK, HORIZONTAL_ALIGNMENT_LEFT)
 	if main.upkeep.job != "":
 		draw_rect(Rect2(w * 0.5 - 130, h - 48, 260, 10), Color(0, 0, 0, 0.6)); draw_rect(Rect2(w * 0.5 - 130, h - 48, 260 * main.upkeep.done, 10), AMB)
 	# compass

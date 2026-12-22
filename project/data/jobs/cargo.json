@@ -10,6 +10,8 @@
     {"id": "pipes", "name": "long pipes", "piece": "bundle of pipes", "look": "pipes", "color": [0.66, 0.67, 0.66], "size": [0.6, 0.3, 3.0], "pieces": 1, "kg": 190, "fragile": 0.15, "stars": 2, "note": "They stick out the back. Watch your turns"},
     {"id": "canoe", "name": "a canoe", "piece": "canoe", "look": "canoe", "color": [0.62, 0.16, 0.1], "size": [0.78, 0.4, 3.7], "pieces": 1, "kg": 38, "fragile": 0.8, "stars": 2, "note": "Mind the branches"},
     {"id": "timber", "name": "a stack of milled timber", "piece": "timber stack", "look": "timber", "color": [0.72, 0.55, 0.33], "size": [1.7, 0.75, 3.6], "pieces": 1, "kg": 900, "fragile": 0.1, "stars": 3, "trailer": true, "note": "Too big for a truck. Bring your trailer"},
-    {"id": "boiler", "name": "an old steam boiler", "piece": "boiler", "look": "boiler", "color": [0.2, 0.2, 0.21], "size": [1.3, 1.3, 2.6], "pieces": 1, "kg": 1200, "fragile": 0.2, "stars": 3, "trailer": true, "note": "Too heavy for a truck. Bring your trailer"}
+    {"id": "boiler", "name": "an old steam boiler", "piece": "boiler", "look": "boiler", "color": [0.2, 0.2, 0.21], "size": [1.3, 1.3, 2.6], "pieces": 1, "kg": 1200, "fragile": 0.2, "stars": 3, "trailer": true, "note": "Too heavy for a truck. Bring your trailer"},
+    {"id": "sawlogs", "name": "saw logs for the mill", "piece": "log bundle", "look": "logs", "color": [0.4, 0.28, 0.17], "size": [1.7, 0.9, 5.2], "pieces": 1, "kg": 1700, "fragile": 0.0, "stars": 3, "trailer": true, "note": "Long and heavy. A log trailer pays best"},
+    {"id": "mill_engine", "name": "the old mill engine", "piece": "mill engine", "look": "boiler", "color": [0.28, 0.2, 0.13], "size": [2.0, 1.6, 3.8], "pieces": 1, "kg": 2600, "fragile": 0.2, "stars": 4, "trailer": true, "note": "It weighs more than your truck. Take the lowboy"}
   ]
 }

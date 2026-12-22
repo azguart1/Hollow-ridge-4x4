@@ -21,9 +21,7 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 	for id in jobs.stops:
 		var d := Jobs.flat(jobs.stops[id].at, from)
 		if d >= lo * 0.4 and d <= hi and jobs.away().all(func(a): return a[1] < 100.0 or jobs.stops[id].at.distance_to(a[0]) > a[1] * 0.6): near.append(id)
-	var trailers := false
-	for pid in jobs.crew(): trailers = trailers or main.net.haul.has_trailer(pid)
-	var bag := JobLibrary.CARGO.values().filter(func(c): return not c.trailer or trailers)
+	var bag := JobLibrary.CARGO.values().filter(func(c): return not c.trailer or jobs.crew().keys().any(func(pid): return main.net.haul.can_take(pid, c)))
 	for k in 4:
 		if near.is_empty(): return {}
 		var a: String = near[rng.randi() % near.size()]; near.erase(a); var far := []
@@ -106,14 +104,14 @@ func ready_here(j: Dictionary) -> bool:
 func hint(j: Dictionary) -> String:
 	if mine_(j) > 0 and here(Jobs.vec(j.to), DROP): return "Press %s to unload" % key() if still() else "Stop here to unload"
 	if loose(j).any(func(b): return here(Vector3(b[1], b[2], b[3]), Jobs.NEAR + 1.0)):
-		if cargo(j).trailer and main.net.haul.empty_trailer(main.net.me()) == null: return "This one needs your trailer, hitched and empty.  Pays $%d" % pays(j)
+		if cargo(j).trailer and main.net.haul.onto(main.net.me(), cargo(j)) == null: return "This one needs a bigger trailer, hitched and empty.  Pays $%d" % pays(j) if main.net.haul.empty_trailer(main.net.me()) else "This one needs your trailer, hitched and empty.  Pays $%d" % pays(j)
 		return "Press %s to load %s.  Pays $%d" % [key(), cargo(j).name if loose(j).size() == j.data.bits.size() else "what fell off", pays(j)] if still() else "Stop here to load %s.  Pays $%d" % [_short(j), pays(j)]
 	return "Go back for the rest, or press %s to hand in what is here" % key()
 func press(j: Dictionary) -> bool:
 	if not still(): return true
 	if mine_(j) > 0 and here(Jobs.vec(j.to), DROP): main.snd.click.play(); jobs.tell(j.id, "drop")
 	elif loose(j).any(func(b): return here(Vector3(b[1], b[2], b[3]), Jobs.NEAR + 1.0)):
-		if cargo(j).trailer and main.net.haul.empty_trailer(main.net.me()) == null: return true
+		if cargo(j).trailer and main.net.haul.onto(main.net.me(), cargo(j)) == null: return true
 		main.snd.click.play(); jobs.tell(j.id, "load"); jobs.track(j.id)
 		if cargo(j).note != "": main.hud.toast("Loaded", cargo(j).note)
 	else: jobs.tell(j.id, "settle")
@@ -122,8 +120,9 @@ func act(j: Dictionary, pid: int, what: String, arg: Array) -> bool:
 	var t := jobs.truck_of(pid); var p := t.global_position
 	match what:
 		"load":
-			var tr: bool = cargo(j).trailer; var any := false
-			if tr and main.net.haul.empty_trailer(pid) == null: return false
+			var on: Trailer = main.net.haul.onto(pid, cargo(j)); var tr := on != null; var any := false      # a trailer that can take it is used before the truck's own bed
+			if cargo(j).trailer and not tr: return false
+			if tr and cargo(j).id in on.spec.best_for and not j.conds.has("right_trailer"): j.conds.append("right_trailer")
 			for b in j.data.bits: if b[0] == 0 and not at_drop(j, b) and Jobs.flat(p, Vector3(b[1], b[2], b[3])) < Jobs.NEAR + 8.0: b[0] = -pid if tr else pid; any = true
 			return any
 		"drop":
@@ -157,6 +156,7 @@ func _scatter(j: Dictionary, pid: int, n: int) -> void:
 		j.data.bits[i] = [0] + Jobs.arr(jobs.ground.on(p.x, p.z)); k += 1
 func hit(j: Dictionary, s: float) -> void:
 	if mine_(j) == 0: return
+	if main.net.haul.mine and j.data.bits.any(func(b): return b[0] == -main.net.me()): s *= lerpf(0.4, 1.0, main.net.haul.mine.spec.gentle)      # soft springs
 	if s > 6.0 and j.data.bits.size() > 1: jobs.tell(j.id, "spill", [1 if s < 8.0 else 2, 0.15]); main.hud.toast("Something fell off", "Stop next to it to load it again")
 	elif s > 2.0 and cargo(j).fragile > 0.0:
 		jobs.tell(j.id, "hit", [(s - 1.7) * 0.11 * cargo(j).fragile])

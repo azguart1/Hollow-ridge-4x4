@@ -16,6 +16,7 @@ class Foot:                     # anything that stands on the ground: a wheel, t
 	var node: Node3D
 	var rest := 0.5             # jack and legs: how far they are wound down
 	var down := false
+	var steer := 0.0            # which way this wheel points, radians. Left is more
 
 var world                       # the main script
 var id := ""
@@ -64,6 +65,15 @@ var braking := false
 var extra := 0.0                # kg of cargo from an objective
 var rolling_off := false        # a stranded truck is on its way down the ramps
 var calm := 1.0                 # seconds left of settling after being put somewhere
+# trailers that somebody can sit on, steer and drive
+var driver := 0                 # the player in the seat, or 0
+var drv := Vector2.ZERO         # what they do: steer and gas, -1 to 1
+var steer := 0.0                # where the back wheels point now
+var _lead := 0.0                # which way the hitch is moving, seen from the trailer
+var rider_node: Node3D
+# trailers with supplies for the group
+var fuel := 0.0; var kits := 0
+var stands := false             # its axles are far enough apart to stand by itself
 var _pin := RID()
 var _pull := Vector3.ZERO           # eases to the coupler, so hitching slides the last bit instead of snapping
 
@@ -71,7 +81,7 @@ func setup(w, trailer_id: String, is_ghost := false) -> void:
 	id = known(trailer_id); spec = TRAILERS[id]; empty = spec.mass; mid = 0.0
 	for k in ["wide", "long", "top", "coupler", "axles", "side", "radius", "travel", "hard", "spring", "ramp_long", "ramp_x", "ramp_wide"]: set(k, spec[k])
 	for z in axles: mid += z / axles.size()
-	_pull = coupler
+	_pull = coupler; stands = axles.size() > 1 and absf(axles[-1] - axles[0]) > 2.0; fuel = spec.stock_fuel; kits = spec.stock_kits
 	world = w; ghost = is_ghost; can_sleep = false; continuous_cd = true
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	var pm := PhysicsMaterial.new(); pm.friction = 0.1; pm.bounce = 0.0; physics_material_override = pm
@@ -84,15 +94,17 @@ func setup(w, trailer_id: String, is_ghost := false) -> void:
 	# what truck tires feel. It is separate from the hull so friends' trailers can carry us too
 	deck = _floor(self, Vector3(wide * 2.0, 0.1, long * 2.0), Vector3(0, top - 0.05, 0))
 	for s in [-1.0, 1.0]:
-		_floor(self, Vector3(0.26, 0.1, fender() * 2.0 - 0.3), Vector3(s * side, 0.41, mid))
+		if not stands: _floor(self, Vector3(0.26, 0.1, fender() * 2.0 - 0.3), Vector3(s * side, hard + 0.255 + (radius - 0.36), mid))
+		if not spec.ramps: continue
 		var n := TrailerModel.ramp(ramp_wide, ramp_long); n.position = Vector3(s * ramp_x, top, long + 0.02); add_child(n); ramp_nodes.append(n)
 		var f := _floor(n, Vector3(ramp_wide, 0.06, ramp_long), Vector3(0, -0.03, ramp_long * 0.5)); ramp_shapes.append(f.get_child(0)); f.get_child(0).disabled = true
 	for z in axles:
 		for s in [-1.0, 1.0]:
-			var f := Foot.new(); f.at = Vector3(s * side, hard, z); f.node = TruckModel.wheel(radius, s, 0, false); f.node.scale.x = 0.72; add_child(f.node); wheels.append(f)
+			var f := Foot.new(); f.at = Vector3(s * side, hard, z); f.node = TruckModel.wheel(radius, s, 2 if spec.style in ["runner", "tiller"] else 0, false); f.node.scale.x = 0.72; add_child(f.node); wheels.append(f)
 	for p in [Vector3(0.0, 0.1, coupler.z + 0.53), Vector3(-0.42, top - 0.2, long - 0.18), Vector3(0.42, top - 0.2, long - 0.18)]:
-		var f := Foot.new(); f.at = p; f.node = TrailerModel.leg(self, p, p.z < 0.0); feet.append(f)
+		var f := Foot.new(); f.at = p; f.node = TrailerModel.leg(self, p, p.z < 0.0); f.node.visible = not (stands if p.z < 0.0 else not spec.ramps); feet.append(f)
 	ball_node = TrailerModel.ball(); ball_node.top_level = true; ball_node.visible = false; add_child(ball_node)
+	if spec.has_seat: rider_node = TrailerModel.person(); rider_node.position = spec.seat; rider_node.visible = false; add_child(rider_node)
 	weigh(null)
 
 static func known(trailer_id) -> String: return trailer_id if trailer_id is String and TRAILERS.has(trailer_id) else TRAILERS.keys()[0]
@@ -102,8 +114,13 @@ func _floor(p: Node3D, size: Vector3, at: Vector3) -> StaticBody3D:
 ## Solid parts as [middle, half size]: deck, tongue, and low walls that keep a truck on the ground from driving through the side.
 func fender() -> float: return (absf(axles[-1] - axles[0]) * 0.5 + radius + 0.12)      # half its length
 func hull() -> Array:
-	return [[Vector3(0, top - 0.085, 0), Vector3(wide, 0.055, long)], [Vector3(0, coupler.y + 0.03, (coupler.z + 0.3 - long) * 0.5), Vector3(0.16, 0.04, (-long - coupler.z - 0.3) * 0.5)], [Vector3(-side, 0.32, mid), Vector3(0.14, 0.14, fender())], [Vector3(side, 0.32, mid), Vector3(0.14, 0.14, fender())],
-		[Vector3(-wide, top + 0.18, 0), Vector3(0.03, 0.21, long)], [Vector3(wide, top + 0.18, 0), Vector3(0.03, 0.21, long)], [Vector3(0, top + 0.12, -long), Vector3(wide, 0.15, 0.03)], [Vector3(0, top + 0.18, long), Vector3(wide, 0.21, 0.03), "gate"]]
+	var out := [[Vector3(0, top - 0.085, 0), Vector3(wide, 0.055, long)], [Vector3(0, coupler.y + 0.03, (coupler.z + 0.3 - long) * 0.5), Vector3(0.16, 0.04, (-long - coupler.z - 0.3) * 0.5)]]
+	if not stands:      # wheels that steer have no fenders to stand on
+		for s in [-1.0, 1.0]: out.append([Vector3(s * side, hard + 0.165 + radius - 0.36, mid), Vector3(0.14, 0.14, fender())])
+	var wall: float = {"runner": 0.3, "tiller": 0.12, "logs": 0.4, "service": 0.45}.get(spec.style, 0.21)
+	for s in [-1.0, 1.0]: out.append([Vector3(s * wide, top - 0.03 + wall, 0), Vector3(0.03, wall, long)])
+	out.append([Vector3(0, top - 0.03 + wall * 0.72, -long), Vector3(wide, wall * 0.72, 0.03)])
+	out.append([Vector3(0, top - 0.03 + wall, long), Vector3(wide, wall, 0.03), "gate"]); return out
 func boxes() -> Array: return hull().filter(func(b): return b.size() < 3 or gate and not gate.disabled)
 
 ## Where a truck carries its ball: at the rear hitch point from its truck.json, on a bar just long enough to clear the bumper.
@@ -121,7 +138,7 @@ func ground_speed() -> float: return last_vel.length() if ghost else linear_velo
 func weigh(t: Truck) -> void:
 	for c in get_children():
 		if c is CollisionShape3D and c.has_meta("cargo"): c.free()
-	var com := Vector3(0, 0.02, mid - 0.45); var inert := Vector3(3.55, 3.9, 0.73) * empty; var m := empty + extra; com += Vector3(0, 0.45, 0) * extra / m
+	var com := Vector3(0, 0.02, mid - 0.45); var inert := Vector3(3.55 * pow(long / 2.8, 2.0), 3.9 * pow(long / 2.8, 2.0), 0.73 * pow(wide / 1.13, 2.0)) * empty; var m := empty + extra; com += Vector3(0, 0.45, 0) * extra / m
 	if t:
 		var c2 := off * t.center_of_mass; var total := m + t.mass; var both := (com * m + c2 * t.mass) / total
 		inert += t.inertia + _far(com - both) * m + _far(c2 - both) * t.mass; m = total; com = both
@@ -148,7 +165,7 @@ func _unpin() -> void:
 	if _pin.is_valid(): PhysicsServer3D.free_rid(_pin); _pin = RID()
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE: _unpin()
-func _stand(f: Foot) -> void: f.down = true; f.rest = _reach(f); f.length = f.rest; f.hold = Vector2.ZERO
+func _stand(f: Foot) -> void: f.down = not (stands and f == feet[0]); f.rest = _reach(f); f.length = f.rest; f.hold = Vector2.ZERO
 func _reach(f: Foot) -> float:
 	var q := PhysicsRayQueryParameters3D.create(global_transform * f.at, global_transform * f.at - global_basis.y * 1.6, 1); var r := get_world_3d().direct_space_state.intersect_ray(q)
 	return (q.from - r.position).length() if r else 1.6
@@ -157,7 +174,8 @@ func _reach(f: Foot) -> float:
 func put(xf: Transform3D) -> void:
 	move_to = xf; global_transform = xf; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; calm = 1.0
 	for f in wheels + feet: f.hold = Vector2.ZERO; f.speed = 0.0
-	if tow == null: feet[0].down = true; feet[0].rest = 0.55
+	if tow == null and not stands: feet[0].down = true; feet[0].rest = 0.55 + tall()
+	drv = Vector2.ZERO; steer = 0.0
 func put_on_ground(x: float, z: float, yaw: float) -> void:
 	var n: Vector3 = world.world.normal(x, z); put(Transform3D(Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, yaw), Vector3(x, world.world.height(x, z), z) + n * 0.5))
 ## Straight out behind a truck that was just put somewhere, with the coupler on the ball. `way` keeps the old direction where that makes sense.
@@ -167,9 +185,11 @@ func follow(t: Truck, way := Vector3.ZERO) -> void:
 	a.y = w.height(a.x, a.z) + 0.46 + lift; var z := (a - p).normalized(); var x := up.cross(z).normalized(); var b := Basis(x, z.cross(x), z)
 	put(Transform3D(b, p - b * coupler)); join(t)
 
+## How much higher it stands than the first trailer.
+func tall() -> float: return radius - 0.36 + 0.155 - hard
 func rolled() -> bool: return global_basis.y.y < 0.4
 func lower(down: bool) -> void:
-	ramps_down = down
+	ramps_down = down and spec.ramps
 	if not ghost: feet[1].down = false; feet[2].down = false
 
 # ---------- every step
@@ -186,6 +206,9 @@ func _physics_process(dt: float) -> void:
 		brake = clampf(pedal * 0.8, 0.0, 0.8)
 		if tow.handbrake or gas < 0.05 and v < 0.7 and not tow.towed: brake = 1.0
 		if _pull != coupler: brake = 0.0
+	var push_ := _tiller(dt, b)
+	if tow == null and driver != 0: brake = 0.0 if absf(push_) > 0.0 else 1.0 if v < 0.4 else 0.35
+	elif tow and spec.force > 0.0 and driver != 0 and absf(push_) > 0.0: brake = 0.0
 	braking = tow != null and brake > 0.1
 	var depth: float = world.water_depth(global_position - b.y * (radius + 0.3))
 	if depth > 0.0:      # river.gd: lift, drag and current at each wheel
@@ -210,7 +233,7 @@ func _physics_process(dt: float) -> void:
 		var push := spring * (travel - f.length) + damper * clampf((old - f.length) / dt, -4.0, 4.0)
 		if f.length < 0.05: push += (0.05 - f.length) * spring * 8.0
 		f.load = clampf(push, 0.0, mass * 38.0); apply_force(n * f.load, hit - global_position)
-		var g: Array = world.ground_at(hit); _grip(f, hit, n, g[0] * 1.05, 0.015 + g[1] + soft[1], brake, dt)
+		var g: Array = world.ground_at(hit); _grip(f, hit, n, g[0] * 1.05, 0.015 + g[1] + soft[1], brake, dt, push_ / wheels.size())
 	for a in range(0, wheels.size(), 2):      # keeps a tall load from leaning over too easily
 		var lean := (wheels[a + 1].length - wheels[a].length) * spring * 0.5
 		if wheels[a].load > 0.0 and wheels[a + 1].load > 0.0: apply_force(b.y * lean, b * wheels[a].at); apply_force(-b.y * lean, b * wheels[a + 1].at)
@@ -221,7 +244,7 @@ func _physics_process(dt: float) -> void:
 		if k > 0:
 			if not ramps_down or ramp < 0.95: f.down = false; continue
 			if not f.down or v > 0.5: _stand(f); f.load = 0.0; continue
-		else: f.rest = move_toward(f.rest, 0.58, dt * 0.12)      # wind the jack until the deck is level
+		else: f.rest = move_toward(f.rest, 0.58 + tall(), dt * 0.12)      # wind the jack until the deck is level
 		var from_ := global_transform * f.at; q.from = from_ + b.y * 0.2; q.to = from_ - b.y * f.rest; var r := space.intersect_ray(q)
 		if not r: f.length = f.rest; f.load = 0.0; f.hold = Vector2.ZERO; continue
 		var old := f.length; f.length = (q.from - r.position).length() - 0.2
@@ -232,10 +255,10 @@ func _physics_process(dt: float) -> void:
 	if tow: apply_torque(b.y * -(angular_velocity - tow.angular_velocity).dot(b.y) * mass * 0.25)      # the hitch rubs a little, which stops it snaking
 
 ## Sideways the tread always holds. Along the trailer it rolls freely, unless braked.
-func _grip(f: Foot, hit: Vector3, n: Vector3, mu: float, drag: float, brake: float, dt: float) -> void:
-	var fwd := -global_basis.z; fwd = (fwd - n * fwd.dot(n)).normalized(); var across := fwd.cross(n); var v := speed_at(hit); var vx := v.dot(fwd); var vy := v.dot(across)
+func _grip(f: Foot, hit: Vector3, n: Vector3, mu: float, drag: float, brake: float, dt: float, push := 0.0) -> void:
+	var fwd := -global_basis.z.rotated(global_basis.y, f.steer); fwd = (fwd - n * fwd.dot(n)).normalized(); var across := fwd.cross(n); var v := speed_at(hit); var vx := v.dot(fwd); var vy := v.dot(across)
 	var k := 0.336 / wheels.size() * mass / dt; var limit := mu * f.load; var p := Vector2(-k * vx, -k * vy)
-	p.x = clampf(p.x, -limit * brake, limit * brake)
+	p.x = clampf(p.x, -limit * brake, limit * brake) + clampf(push, -limit * 0.95, limit * 0.95)
 	if brake > 0.9 and v.length() < 0.35: f.hold += Vector2(vx, vy) * dt; p -= f.hold * mass * 22.0
 	else: f.hold = Vector2.ZERO
 	if p.length() > limit: p = p.normalized() * limit; f.hold = f.hold.limit_length(0.02)
@@ -243,12 +266,29 @@ func _grip(f: Foot, hit: Vector3, n: Vector3, mu: float, drag: float, brake: flo
 	f.speed = 0.0 if brake > 0.9 else vx / radius; f.angle += f.speed * dt
 	apply_force(fwd * p.x + across * p.y, hit - global_position)
 
+## Steering and the engine of a trailer that has them. Gives back the push along the wheels, in newtons.
+## Behind a truck the back wheels go where the driver points them, and the front ones follow the hitch so nothing scrubs. With nobody in the seat they keep the tail in the truck's tracks.
+## By itself it is a small four wheel steer crawler.
+func _tiller(dt: float, b: Basis) -> float:
+	if spec.steer <= 0.0: return 0.0
+	var want := 0.0; var gas := drv.y if driver != 0 else 0.0; var local := b.inverse() * linear_velocity; var back: float = axles[-1]
+	if tow:
+		var at := b.inverse() * speed_at(global_transform * coupler); if Vector2(at.x, at.z).length() > 0.4: _lead = lerpf(_lead, clampf(atan2(-at.x * -signf(at.z), absf(at.z)), -0.6, 0.6), 1.0 - exp(-dt * 8.0))
+		want = drv.x * spec.steer if driver != 0 else -0.55 * _lead if local.z < 0.3 else 0.0
+		if driver == 0 and tow.mode == 2 and not tow.dead(): gas = (-tow.brake if tow.reverse else tow.throttle) * 0.7      # in low range it pushes along by itself
+	else: want = -drv.x * spec.steer * 0.7 / (1.0 + absf(local.z) * 0.16)      # gentler when it goes fast
+	steer = move_toward(steer, want, dt * 1.4)
+	for f in wheels:
+		if tow: f.steer = lerpf(_lead, steer, clampf((f.at.z - coupler.z) / (back - coupler.z), 0.0, 1.0))
+		else: f.steer = lerpf(-steer / 0.7, steer, clampf((f.at.z - axles[0]) / maxf(back - axles[0], 0.1), 0.0, 1.0))
+	var v := -local.z * signf(gas); var most: float = spec.speed * (1.0 if gas > 0.0 or tow else 0.45); return spec.force * gas * clampf((most - v) / (most * 0.4), 0.0, 1.0)
+
 ## Each ramp swings down until its own end finds the ground.
 func _move_ramps(dt: float) -> void:
 	ramp = move_toward(ramp, float(ramps_down), dt / 1.1)
 	var flat := ramp > 0.97
 	if gate and gate.disabled != (ramp > 0.5): gate.disabled = ramp > 0.5
-	for k in 2:
+	for k in ramp_nodes.size():
 		if ramp_shapes[k].disabled == flat: ramp_shapes[k].disabled = not flat
 		var want := 0.45
 		if ramp > 0.0:
@@ -259,7 +299,8 @@ func _move_ramps(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	for f in wheels:
-		f.node.position = f.at - Vector3.UP * f.length; f.node.get_child(0).rotation.x = -f.angle
+		f.node.rotation.y = f.steer; f.node.position = f.at - Vector3.UP * f.length; f.node.get_child(0).rotation.x = -f.angle
+	if rider_node: rider_node.visible = driver != 0; (rider_node.get_node("Wheel") as Node3D).basis = Basis(Vector3.RIGHT, -0.9) * Basis(Vector3.UP, steer * 3.0)
 	for k in 3:
 		var f := feet[k]; var out: float = f.length if f.down and (k == 0 or ramp > 0.9) else 0.2
 		if k > 0 and ramps_down and ramp > 0.9 and ghost: out = _reach(f)

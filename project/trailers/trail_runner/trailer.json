@@ -1,0 +1,31 @@
+{
+  "id": "trail_runner",
+  "name": "Trail Runner",
+  "about": "Short and lifted. Takes deliveries where the truck goes, softly",
+  "order": 10,
+  "price": 1800,
+  "style": "runner",
+  "mass": 420,
+  "deck": {
+    "width": 1.7,
+    "length": 3.0,
+    "height": 0.24
+  },
+  "coupler": [
+    0,
+    -0.12,
+    -2.75
+  ],
+  "axles": [
+    0.12
+  ],
+  "wheels": {
+    "side": 0.98,
+    "radius": 0.47,
+    "height": 0.07,
+    "travel": 0.34,
+    "spring": 26000
+  },
+  "carries": "any",
+  "gentle": 0.35
+}

@@ -40,6 +40,7 @@ func back() -> void:
 	if page == "title": return
 	if page == "help" and main.state == "title": show_title(); return
 	if page in ["help", "log"]: show_pause(); return
+	if page == "trailers": show_garage(); return
 	if page == "saves" or page == "together":
 		if page == "together": _keep_fields()
 		if main.state == "title": show_title()
@@ -165,12 +166,25 @@ func show_garage() -> void:
 	_btn(r, "Back to driving", back).grab_focus(); _refocus(was)
 ## The trailer and the second truck, under the list of trucks.
 func _haul_row(p: Node) -> void:
-	var haul: Haul = main.net.haul; var t: Dictionary = Trailer.TRAILERS[haul.mine.id if haul.mine else Trailer.known("")]; var a: Button; var b: Button
-	if haul.mine == null: a = _btn(p, "%s   $%d\n%s" % [t.name, haul.price(), t.about], func(): haul.buy(); main.store(); show_garage(), int(main.save.money) >= haul.price())
-	else: a = _btn(p, "%s   Yours\nPress to put it back at camp" % t.name, func(): haul.bring_back(); main.store(); show_garage())
+	var haul: Haul = main.net.haul; var a: Button; var b: Button
+	a = _btn(p, "Trailers   %s\n%s" % ["%d of %d" % [haul.owned().size(), Trailer.TRAILERS.size()], "%s is outside" % haul.mine.spec.name if haul.mine else "One for every kind of job"], show_trailers)
 	if haul.parked: b = _btn(p, "Put the %s away\nIt is parked outside" % haul.parked.spec.name, func(): haul.put_away(); main.store(); show_garage())
 	else: b = _btn(p, "Leave this truck outside: %s\nThen pick another truck to drive" % ("yes" if haul.leave_it else "no"), func(): haul.leave_it = not haul.leave_it; show_garage())
 	for x in [a, b]: x.add_theme_font_size_override("font_size", 16)
+## All the trailers: buy one, or choose which one stands outside.
+func show_trailers() -> void:
+	var was := _open("trailers"); _shade(0.82); var haul: Haul = main.net.haul; var money := int(main.save.money); var v := _col(90, 50, 640); _label(v, "Trailers", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6))
+	if not haul.may_change(): _label(v, "Unload yours first, then you can bring out another", 18, Color(1, 0.7, 0.35))
+	for id in Trailer.TRAILERS:
+		var t: Dictionary = Trailer.TRAILERS[id]; var own: bool = id in haul.owned(); var out: bool = haul.mine != null and haul.mine.id == id
+		_btn(v, "%s   %s\n%s" % [t.name, "Outside now. Press to put it back at camp" if out else "Yours. Press to bring it out" if own else "$%d" % t.price, t.about], func():
+			if own: haul.bring_out(id)
+			else: haul.buy(id)
+			main.store(); show_trailers(), haul.may_change() and (own or money >= t.price)).add_theme_font_size_override("font_size", 18)
+	_btn(v, "Back", show_garage).grab_focus(); _refocus(was)
+	var r := _col(800, 118, 640); _label(r, "How they work", 26, Color(1, 0.7, 0.35))
+	for l in ["What you buy stays yours. One stands outside at a time.", "With a trailer that can take it, a load goes there instead of in your truck.", "Timber, pipes and saw logs pay 25% more on the log trailer. The boiler, the generator and the mill engine do on the lowboy.", "On soft springs, eggs and glass survive a lot more.", "The Tiller: stop next to it and press %s to sit down. By itself it is a little crawler with four wheel steering. Behind a friend's truck you steer the tail and help push." % main.say("E", "B"), "Nobody on The Tiller? It follows in your tracks by itself, and pushes in 4L.", "Park next to the service trailer and hold %s to repair or %s to fill up, for everybody. It restocks at camp." % [main.say("V", "the right stick"), main.say("B", "the left stick")]]:
+		var x := _label(r, l, 20); x.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; x.custom_minimum_size.x = 640
 ## Hosting, joining and the list of players.
 var name_box: LineEdit
 var address_box: LineEdit

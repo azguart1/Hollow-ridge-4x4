@@ -82,7 +82,7 @@ static func cargo() -> Dictionary:
 	for root in ROOTS:
 		var list := TruckLibrary.Reader.new().things(read(root + "/cargo.json"), "cargo", 64)
 		for c in list:
-			var r := TruckLibrary.Reader.new(); var o := {"id": r.word(c, "id"), "name": r.text(c, "name", 48), "piece": r.text(c, "piece", 32), "look": r.word(c, "look"), "color": colour(r, c), "size": r.vec(c, "size", 0.05, 4.0), "pieces": int(r.num(c, "pieces", 1, 8, 1)), "kg": r.num(c, "kg", 1, 3000), "fragile": r.num(c, "fragile", 0.0, 3.0, 0.2), "stars": int(r.num(c, "stars", 1, 4, 1)), "trailer": c.get("trailer", false) == true, "note": r.text(c, "note", 80, "")}
+			var r := TruckLibrary.Reader.new(); var o := {"id": r.word(c, "id"), "name": r.text(c, "name", 48), "piece": r.text(c, "piece", 32), "look": r.word(c, "look"), "color": colour(r, c), "size": r.vec(c, "size", 0.05, 6.5), "pieces": int(r.num(c, "pieces", 1, 8, 1)), "kg": r.num(c, "kg", 1, 3000), "fragile": r.num(c, "fragile", 0.0, 3.0, 0.2), "stars": int(r.num(c, "stars", 1, 4, 1)), "trailer": c.get("trailer", false) == true, "note": r.text(c, "note", 80, "")}
 			if r.wrong == "" and out.has(o.id): r.no("the id is already used")
 			if r.wrong != "": print("Cargo skipped: ", r.wrong)
 			else: out[o.id] = o

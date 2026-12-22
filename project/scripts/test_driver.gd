@@ -29,9 +29,10 @@ func _ready() -> void:
 	if arg("saves") != "": savetest.call_deferred(arg("saves")); set_physics_process(false)
 	if arg("pad") != "": padtest.call_deferred(arg("pad")); set_physics_process(false)
 	if arg("shots") != "": shoot.call_deferred(arg("shots")); set_physics_process(false)
-	if arg("haul") != "" or arg("haul2") != "" or arg("haulpics") != "":      # the trailer has its own test file
+	if arg("haul") + arg("haul2") + arg("haulpics") + arg("seat2") != "":      # the trailer has its own test file
 		var h := HaulTest.new(); h.main = main; h.bot = self; add_child(h); set_physics_process(false)
 		if arg("haul") != "": h.solo.call_deferred()
+		elif arg("seat2") != "": h.seat_duo.call_deferred()
 		elif arg("haulpics") != "": h.pictures.call_deferred(arg("haulpics"))
 		else: h.duo.call_deferred()
 	if arg("rocks") != "" or arg("logs2") != "" or arg("rockpics") != "" or arg("sweep") != "":      # rocks and logs have their own test file

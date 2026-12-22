@@ -2,7 +2,7 @@
   "multiplier": 1.0,
   "round": 50,
   "rate": [120, 135, 150, 170],
-  "conditions": {"night": 0.15, "rain": 0.15, "high_water": 0.15, "reverse": 0.10, "no_winch": 0.20, "trailer": 0.30, "heavy_load": 0.15},
+  "conditions": {"night": 0.15, "rain": 0.15, "high_water": 0.15, "reverse": 0.10, "no_winch": 0.20, "trailer": 0.30, "heavy_load": 0.15, "right_trailer": 0.25},
   "condition_cap": 0.5,
   "grades": [0.6, 0.8, 1.0],
   "fresh": 1.25,

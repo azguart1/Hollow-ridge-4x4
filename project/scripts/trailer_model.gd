@@ -13,6 +13,92 @@ static func merge(n: Node3D) -> void:
 		by[m].set_material(m); var i := MeshInstance3D.new(); i.mesh = by[m].commit(); n.add_child(i)
 
 static func build(tr) -> Node3D:
+	match tr.spec.style:
+		"runner", "tiller", "logs", "service": return _light(tr)
+	return _flat(tr)
+
+const PAINT := {"runner": Color(0.13, 0.3, 0.2), "tiller": Color(0.78, 0.4, 0.07), "logs": Color(0.32, 0.07, 0.05), "service": Color(0.82, 0.66, 0.1)}
+## The trailers that are not a flat deck: they share a frame, a tongue, axles, fenders and lamps, and each gets its own top.
+static func _light(tr) -> Node3D:
+	var n := Node3D.new(); n.name = "Body"; var W: float = tr.wide; var L: float = tr.long; var T: float = tr.top; var C: Vector3 = tr.coupler; var style: String = tr.spec.style
+	var frame := TruckModel.mat(Color(0.075, 0.08, 0.085), 0.45, 0.35); var steel := TruckModel.mat(Color(0.55, 0.56, 0.58), 0.4, 0.75); var dark := TruckModel.mat(Color(0.05, 0.05, 0.055), 0.8); var paint := TruckModel.mat(PAINT[style], 0.5, 0.15)
+	var amber := TruckModel.mat(Color(0.95, 0.5, 0.08), 0.3); amber.emission_enabled = true; amber.emission = Color(0.35, 0.13, 0)
+	var red := TruckModel.mat(Color(0.6, 0.03, 0.03), 0.3); red.emission_enabled = true; red.emission = Color(0.9, 0.04, 0.02); red.emission_energy_multiplier = 0.4; tr.tail = red
+	var wood := TruckModel.mat(Color(0.42, 0.3, 0.19), 0.95); var box := func(size: Vector3, at: Vector3, m: Material, turn := Vector3.ZERO) -> void: TruckModel.box(n, size, at, m, turn)
+	var rod := func(from: Vector3, to: Vector3, r: float, m: Material) -> void: TruckModel.rod(n, from, to, r, m)
+	# frame, tongue, coupler, chains
+	for s in [-1.0, 1.0]:
+		box.call(Vector3(0.08, 0.14, L * 2.0), Vector3(s * (W - 0.05), T - 0.12, 0), frame); rod.call(Vector3(s * minf(0.7, W - 0.12), T - 0.14, -L + 0.1), Vector3(s * 0.05, C.y - 0.01, C.z + 0.23), 0.05, frame)
+		for k in 4: box.call(Vector3(0.018, 0.04, 0.026), Vector3(s * (0.09 + 0.012 * k), C.y - 0.08 - 0.03 * sin(k * 0.9), C.z + 0.3 - k * 0.055), steel, Vector3(0, 0, PI * 0.5 * (k % 2)))
+		box.call(Vector3(0.18, 0.09, 0.03), Vector3(s * (W - 0.14), T - 0.1, L + 0.014), red); box.call(Vector3(0.03, 0.05, 0.09), Vector3(s * (W + 0.005), T - 0.1, -L + 0.14), amber)
+	for k in 5: box.call(Vector3(W * 2.0 - 0.1, 0.08, 0.06), Vector3(0, T - 0.12, -L + 0.05 + k * (L * 2.0 - 0.1) / 4.0), frame)
+	box.call(Vector3(0.11, 0.1, 0.36), C + Vector3(0, 0, 0.17), steel); box.call(Vector3(0.14, 0.09, 0.16), C + Vector3(0, 0.03, 0.01), steel); box.call(Vector3(0.1, 0.06, absf(C.z) - L), Vector3(0, C.y * 0.6 + (T - 0.14) * 0.4, (C.z - L) * 0.5 + 0.1), frame)
+	for z in tr.axles:
+		rod.call(Vector3(-tr.side + 0.1, tr.hard - 0.2, z), Vector3(tr.side - 0.1, tr.hard - 0.2, z), 0.045, dark)
+		for s in [-1.0, 1.0]:
+			for q in [-1.0, 1.0]: rod.call(Vector3(s * (W - 0.1), T - 0.14, z + q * 0.42), Vector3(s * (tr.side - 0.16), tr.hard - 0.2, z), 0.028, steel)      # links and a spring
+			rod.call(Vector3(s * (W - 0.02), tr.hard - 0.18, z + 0.1), Vector3(s * (W - 0.04), T + 0.1, z + 0.02), 0.05, paint)
+	if not tr.stands:      # a flat topped fender over the wheels
+		var F: float = tr.fender(); var y: float = tr.hard + 0.3 + tr.radius - 0.36
+		for s in [-1.0, 1.0]:
+			var x: float = s * (W + tr.side + 0.14) * 0.5; var fw: float = tr.side + 0.14 - W
+			for q in [[Vector3(fw, 0.025, F * 1.25), Vector3(0, y, 0), 0.0], [Vector3(fw, 0.025, F * 0.5), Vector3(0, y - 0.11, F * 0.8), 0.6], [Vector3(fw, 0.025, F * 0.5), Vector3(0, y - 0.11, -F * 0.8), -0.6]]: box.call(q[0], Vector3(x, 0, tr.mid) + q[1], paint, Vector3(q[2], 0, 0))
+	match style:
+		"runner":      # a small tub with a rail, a spare and a can
+			box.call(Vector3(W * 2.0 - 0.06, 0.04, L * 2.0 - 0.06), Vector3(0, T - 0.02, 0), dark)
+			for s in [-1.0, 1.0]:
+				box.call(Vector3(0.04, 0.46, L * 2.0), Vector3(s * W, T + 0.2, 0), paint); rod.call(Vector3(s * W, T + 0.56, -L), Vector3(s * W, T + 0.56, L), 0.022, frame)
+				for z in [-L + 0.03, 0.0, L - 0.03]: rod.call(Vector3(s * W, T + 0.4, z), Vector3(s * W, T + 0.56, z), 0.02, frame)
+				box.call(Vector3(0.05, 0.05, L * 2.0), Vector3(s * W, T + 0.43, 0), frame)
+			for z in [-L, L]: box.call(Vector3(W * 2.0, 0.46 if z < 0 else 0.4, 0.04), Vector3(0, T + 0.2, z), paint)
+			rod.call(Vector3(-W, T + 0.56, -L), Vector3(W, T + 0.56, -L), 0.022, frame); box.call(Vector3(0.3, 0.1, 0.02), Vector3(0, T + 0.22, L + 0.02), steel)
+			box.call(Vector3(0.34, 0.44, 0.17), Vector3(-0.28, T + 0.16, -L - 0.16), TruckModel.mat(Color(0.5, 0.1, 0.06), 0.6)); _spare(n, Vector3(0.3, T + 0.24, -L - 0.18), tr.radius * 0.8, dark, steel)
+		"tiller":      # a wooden deck in front, an engine, and the seat at the back under a roll bar
+			for k in 8: box.call(Vector3(W * 2.0 / 8.0 - 0.014, 0.045, 2.9), Vector3(-W + W * 2.0 / 8.0 * (k + 0.5), T - 0.0225, -L + 1.5), wood)
+			for s in [-1.0, 1.0]:
+				box.call(Vector3(0.05, 0.12, 2.9), Vector3(s * W, T + 0.04, -L + 1.5), paint)
+				for z in [-L + 0.3, -L + 1.5, -L + 2.7]: box.call(Vector3(0.06, 0.2, 0.08), Vector3(s * (W + 0.01), T, z), frame)
+				rod.call(Vector3(s * (W - 0.06), T, 0.98), Vector3(s * (W - 0.2), T + 1.5, 1.2), 0.035, paint); rod.call(Vector3(s * (W - 0.2), T + 1.5, 1.2), Vector3(s * (W - 0.06), T, L - 0.05), 0.035, paint); rod.call(Vector3(s * (W - 0.13), T + 0.75, 1.1), Vector3(s * (W - 0.15), T + 0.75, 1.9), 0.025, paint)
+			rod.call(Vector3(-W + 0.2, T + 1.5, 1.2), Vector3(W - 0.2, T + 1.5, 1.2), 0.035, paint); box.call(Vector3(W * 2.0 - 0.1, 0.05, L - 0.75), Vector3(0, T - 0.03, (L + 0.75) * 0.5), dark)
+			var S: Vector3 = tr.spec.seat; box.call(Vector3(0.5, 0.12, 0.46), S + Vector3(0, 0.02, 0.05), dark); box.call(Vector3(0.5, 0.56, 0.1), S + Vector3(0, 0.34, 0.31), dark, Vector3(-0.14, 0, 0)); box.call(Vector3(0.44, S.y - T, 0.4), Vector3(0, (S.y + T) * 0.5 - 0.02, S.z + 0.05), frame)
+			box.call(Vector3(0.62, 0.42, 0.34), Vector3(0, T + 0.2, 0.82), paint); box.call(Vector3(0.4, 0.2, 0.26), Vector3(-0.52, T + 0.12, 1.3), steel); rod.call(Vector3(0.5, T + 0.1, 1.9), Vector3(0.5, T + 0.75, 1.95), 0.035, steel)      # dash, battery box, exhaust
+			box.call(Vector3(0.5, 0.36, 0.42), Vector3(0.52, T + 0.17, 1.9), dark); for k in 4: box.call(Vector3(0.52, 0.02, 0.44), Vector3(0.52, T + 0.08 + k * 0.08, 1.9), steel)
+			rod.call(Vector3(0, T + 0.4, 0.95), Vector3(0, T + 0.52, 1.08), 0.02, dark)
+			for s in [-1.0, 1.0]: box.call(Vector3(0.14, 0.1, 0.05), Vector3(s * 0.4, T + 1.5, 1.15), TruckModel.mat(Color(0.9, 0.9, 0.85), 0.2))
+		"logs":      # open spine, bunks and tall stakes
+			box.call(Vector3(0.24, 0.16, L * 2.0), Vector3(0, T - 0.12, 0), paint)
+			for z in [-L + 0.5, -L * 0.33, L * 0.33, L - 0.5]:
+				box.call(Vector3(W * 2.0, 0.12, 0.16), Vector3(0, T - 0.05, z), paint); box.call(Vector3(W * 2.0 - 0.1, 0.012, 0.05), Vector3(0, T + 0.012, z), steel)
+				for s in [-1.0, 1.0]: rod.call(Vector3(s * (W - 0.02), T - 0.05, z), Vector3(s * (W + 0.02), T + 1.05, z), 0.045, frame); box.call(Vector3(0.13, 0.05, 0.13), Vector3(s * (W + 0.02), T + 1.06, z), paint)
+			for k in 7: rod.call(Vector3(-W + 0.05 + k * (W * 2.0 - 0.1) / 6.0, T, -L + 0.05), Vector3(-W + 0.05 + k * (W * 2.0 - 0.1) / 6.0, T + 0.85, -L + 0.05), 0.02, frame)      # headboard
+			for y in [0.1, 0.85]: rod.call(Vector3(-W, T + y, -L + 0.05), Vector3(W, T + y, -L + 0.05), 0.035, paint)
+			_spare(n, Vector3(0, T + 0.1, -L - 0.4), tr.radius, dark, steel)
+		"service":      # tank in front, tool boxes, a hose and a light
+			box.call(Vector3(W * 2.0 - 0.04, 0.04, L * 2.0 - 0.04), Vector3(0, T - 0.02, 0), dark)
+			var tank := CylinderMesh.new(); tank.top_radius = 0.52; tank.bottom_radius = 0.52; tank.height = W * 2.0 - 0.16; tank.radial_segments = 24; tank.material = TruckModel.mat(Color(0.75, 0.13, 0.08), 0.35, 0.3); var ti := MeshInstance3D.new(); ti.mesh = tank; ti.rotation.z = PI / 2; ti.position = Vector3(0, T + 0.58, -L + 0.72); n.add_child(ti)
+			for x in [-0.55, 0.55]: box.call(Vector3(0.07, 0.5, 0.9), Vector3(x, T + 0.2, -L + 0.72), frame)
+			rod.call(Vector3(0, T + 1.08, -L + 0.72), Vector3(0, T + 1.18, -L + 0.72), 0.1, steel)
+			for s in [-1.0, 1.0]:
+				box.call(Vector3(0.52, 0.85, 1.75), Vector3(s * (W - 0.27), T + 0.44, L - 0.95), paint); box.call(Vector3(0.54, 0.04, 1.79), Vector3(s * (W - 0.27), T + 0.88, L - 0.95), steel)
+				for k in 3: box.call(Vector3(0.012, 0.6, 0.5), Vector3(s * (W - 0.005), T + 0.42, L - 1.53 + k * 0.57), steel); box.call(Vector3(0.03, 0.05, 0.12), Vector3(s * (W + 0.005), T + 0.55, L - 1.53 + k * 0.57), dark)
+			for k in 5: var t := TorusMesh.new(); t.inner_radius = 0.17; t.outer_radius = 0.23; t.rings = 18; t.ring_segments = 6; t.material = dark; var i := MeshInstance3D.new(); i.mesh = t; i.rotation.z = PI / 2; i.position = Vector3(-0.12 + k * 0.05, T + 0.42, L - 0.35); n.add_child(i)      # hose reel
+			rod.call(Vector3(0, T, -0.05), Vector3(0, T + 1.7, -0.05), 0.03, frame); box.call(Vector3(0.5, 0.16, 0.1), Vector3(0, T + 1.75, -0.05), steel); box.call(Vector3(0.44, 0.11, 0.02), Vector3(0, T + 1.75, 0.01), TruckModel.mat(Color(0.95, 0.93, 0.8), 0.2))
+	merge(n); return n
+static func _spare(n: Node3D, at: Vector3, r: float, dark: Material, steel: Material) -> void:
+	for q in [[r, 0.2, dark], [r * 0.55, 0.21, steel]]: var c := CylinderMesh.new(); c.top_radius = q[0]; c.bottom_radius = q[0]; c.height = q[1]; c.radial_segments = 20; c.material = q[2]; var i := MeshInstance3D.new(); i.mesh = c; i.rotation.x = PI / 2; i.position = at; n.add_child(i)
+## Somebody in the seat: boots, jeans, jacket, gloves and a helmet, hands on the wheel. 0, 0, 0 is the seat.
+static func person() -> Node3D:
+	var n := Node3D.new(); var jeans := TruckModel.mat(Color(0.16, 0.22, 0.34), 0.9); var coat := TruckModel.mat(Color(0.5, 0.33, 0.14), 0.9); var boot := TruckModel.mat(Color(0.12, 0.09, 0.07), 0.8); var hat := TruckModel.mat(Color(0.8, 0.8, 0.78), 0.3); var glass := TruckModel.mat(Color(0.05, 0.06, 0.08), 0.1, 0.4)
+	TruckModel.box(n, Vector3(0.4, 0.54, 0.25), Vector3(0, 0.4, 0.14), coat, Vector3(-0.1, 0, 0))
+	for s in [-1.0, 1.0]:
+		TruckModel.rod(n, Vector3(s * 0.11, 0.14, 0.1), Vector3(s * 0.15, 0.2, -0.36), 0.085, jeans); TruckModel.rod(n, Vector3(s * 0.15, 0.2, -0.36), Vector3(s * 0.15, -0.2, -0.46), 0.065, jeans); TruckModel.box(n, Vector3(0.11, 0.09, 0.27), Vector3(s * 0.15, -0.24, -0.52), boot)
+		TruckModel.rod(n, Vector3(s * 0.23, 0.6, 0.14), Vector3(s * 0.27, 0.38, -0.1), 0.055, coat); TruckModel.rod(n, Vector3(s * 0.27, 0.38, -0.1), Vector3(s * 0.15, 0.42, -0.36), 0.045, coat)
+	var head := SphereMesh.new(); head.radius = 0.155; head.height = 0.31; head.radial_segments = 16; head.rings = 8; head.material = hat; var i := MeshInstance3D.new(); i.mesh = head; i.position = Vector3(0, 0.84, 0.1); n.add_child(i); TruckModel.box(n, Vector3(0.23, 0.11, 0.08), Vector3(0, 0.84, -0.03), glass)
+	merge(n); var w := Node3D.new(); w.name = "Wheel"; w.position = Vector3(0, 0.42, -0.38); w.rotation.x = -0.9; n.add_child(w)
+	var t := TorusMesh.new(); t.inner_radius = 0.15; t.outer_radius = 0.18; t.rings = 20; t.ring_segments = 6; t.material = glass; var ti := MeshInstance3D.new(); ti.mesh = t; w.add_child(ti); TruckModel.box(w, Vector3(0.32, 0.02, 0.035), Vector3.ZERO, glass)
+	return n
+
+static func _flat(tr) -> Node3D:
 	var n := Node3D.new(); n.name = "Body"
 	var W: float = tr.wide; var L: float = tr.long; var T: float = tr.top; var C: Vector3 = tr.coupler
 	var frame := TruckModel.mat(Color(0.075, 0.08, 0.085), 0.45, 0.35); var steel := TruckModel.mat(Color(0.55, 0.56, 0.58), 0.4, 0.75); var dark := TruckModel.mat(Color(0.05, 0.05, 0.055), 0.8)

@@ -1,0 +1,41 @@
+{
+  "id": "log_trailer",
+  "name": "Log trailer",
+  "about": "Long, with tall stakes. Timber and pipes pay better on it",
+  "order": 30,
+  "price": 4200,
+  "style": "logs",
+  "mass": 900,
+  "deck": {
+    "width": 2.1,
+    "length": 6.4,
+    "height": 0.26
+  },
+  "coupler": [
+    0,
+    -0.02,
+    -4.9
+  ],
+  "axles": [
+    0.55,
+    1.6
+  ],
+  "wheels": {
+    "side": 1.2,
+    "radius": 0.42,
+    "height": 0.1,
+    "travel": 0.28,
+    "spring": 62000
+  },
+  "best_for": [
+    "timber",
+    "pipes",
+    "sawlogs"
+  ],
+  "carries": [
+    "timber",
+    "pipes",
+    "firewood",
+    "sawlogs"
+  ]
+}

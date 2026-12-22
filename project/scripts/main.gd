@@ -81,7 +81,7 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {},
+	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
 		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
 func path(n: int) -> String: return "user://save%d.json" % n
 func used(n: int) -> bool: return FileAccess.file_exists(path(n))
@@ -338,7 +338,7 @@ func trail_pay(t: int, medal: int, conds: Array, share: float, id: int, assist: 
 	hud.toast("%s complete: %s" % [info.name, ["", "Bronze", "Silver", "Gold"][medal]], small + note, 6.0); jobs.paid_up()
 
 func _discover() -> void:
-	var p := truck.global_position
+	var p: Vector3 = net.haul.focus().global_position
 	for i in world.data.landmarks.size():
 		var l: Dictionary = world.data.landmarks[i]
 		if not save.found.has(l.name) and Vector2(l.pos[0] - p.x, l.pos[2] - p.z).length() < 24.0:
@@ -382,6 +382,9 @@ func key(k: Key) -> bool: return Input.is_physical_key_pressed(k)
 func _drive_input() -> void:
 	if net.held() or menu.is_open():      # lined up, or in a menu while friends keep playing
 		truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; return
+	if net.haul.seat:      # on a trailer: these are its controls now
+		if bot.active: return
+		var sx := axis(JOY_AXIS_LEFT_X, 0.12); net.haul.drive(clampf(float(key(KEY_A) or key(KEY_LEFT)) - float(key(KEY_D) or key(KEY_RIGHT)) - sx, -1, 1), clampf(maxf(float(key(KEY_W) or key(KEY_UP)), axis(JOY_AXIS_TRIGGER_RIGHT, 0.06)) - maxf(float(key(KEY_S) or key(KEY_DOWN)), axis(JOY_AXIS_TRIGGER_LEFT, 0.06)), -1, 1)); return
 	if bot.active: return
 	var x := axis(JOY_AXIS_LEFT_X, 0.12)
 	truck.steer_in = clampf(float(key(KEY_A) or key(KEY_LEFT)) - float(key(KEY_D) or key(KEY_RIGHT)) - x * absf(x) * 0.5 - x * 0.5, -1, 1)
@@ -431,21 +434,20 @@ func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
 	im.surface_end()
 
 func _camera(dt: float) -> void:
-	var p := truck.global_position
+	var who: Node3D = net.haul.focus(); var p := who.global_position; var on: Trailer = net.haul.seat
 	if state == "title":
 		var a := Time.get_ticks_msec() * 0.00006 + 2.6
 		cam.global_position = p + Vector3(sin(a) * 9.0, 2.6, cos(a) * 9.0); cam.global_position.y = maxf(cam.global_position.y, world.height(cam.global_position.x, cam.global_position.z) + 1.0); cam.look_at(p + Vector3.UP * 0.9); return
 	var jx := axis(JOY_AXIS_RIGHT_X, 0.15); var jy := axis(JOY_AXIS_RIGHT_Y, 0.15)
 	if jx != 0.0 or jy != 0.0: cam_yaw -= jx * dt * 2.5; cam_pitch = clampf(cam_pitch + jy * dt * 1.6, -0.35, 1.0); cam_idle = 0.0
 	cam_idle += dt
-	if cam_idle > 1.6 and truck.linear_velocity.length() > 2.0:
+	if cam_idle > 1.6 and absf(net.haul.show_speed()) > (1.0 if on else 2.0):
 		cam_yaw = lerp_angle(cam_yaw, 0.0, 1.0 - exp(-dt * 2.0)); cam_pitch = lerpf(cam_pitch, 0.0, 1.0 - exp(-dt * 2.0))
 	if cam_mode == 2:
-		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), truck.spec.eye); cam.fov = 74; world.tree_mat.set_shader_parameter("target", Vector3(0, -9999, 0)); return
+		cam.global_transform = who.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), on.spec.seat + Vector3(0, 0.95, -0.12) if on else truck.spec.eye); cam.fov = 74; world.tree_mat.set_shader_parameter("target", Vector3(0, -9999, 0)); return
 	cam.fov = 68
-	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" else 1.0) + net.haul.cam_back()
-	var f := -truck.global_basis.z; f.y = 0; f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
-	if truck.speed() < -2.5 and cam_idle > 1.6: f = f
+	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" and not on else 1.0) + (net.haul.cam_back() if not on else 0.0)
+	var f := -who.global_basis.z; f.y = 0; f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
 	var dir := f.rotated(Vector3.UP, cam_yaw)
 	var tilt := 0.27 + cam_pitch
 	var want := p - dir * dist * cos(tilt) + Vector3.UP * (0.8 + dist * sin(tilt))
@@ -492,6 +494,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		if k == KEY_ESCAPE or (k == KEY_M and menu.page == "map") or (k == KEY_TAB and menu.page == "garage"): menu.back()
 		return
 	if state != "play": return
+	if net.haul.seat and k in [KEY_TAB, KEY_T, KEY_L, KEY_X, KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0, KEY_F]: hud.toast("You are on the trailer", "Get off first with %s" % say("E", "B")); return
+	if net.haul.seat and k == KEY_R:
+		var tr: Trailer = net.haul.seat
+		if tr == net.haul.mine and tr.rolled(): tr.put_on_ground(tr.global_position.x, tr.global_position.z, atan2(tr.global_basis.z.x, tr.global_basis.z.z)); snd.click.play()
+		return
 	match k:
 		KEY_ESCAPE: menu.show_pause()
 		KEY_M: menu.show_map()
@@ -522,7 +529,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				else: hud.toast("Nothing to hook onto", "Point the truck at a tree or a slope")
 		KEY_E:
 			var t := near_start()
-			if jobs.press(): pass
+			if net.haul.seat and net.haul.sit_key(): pass
+			elif jobs.press(): pass
+			elif t < 0 and net.haul.sit_key(): pass
 			elif net.press(t): pass
 			elif t >= 0: begin_trail(t, jobs.twist_for(t, jobs.me()))
 			elif trail >= 0: end_trail(); hud.toast("Trail left", "Come back to the board to try again")
