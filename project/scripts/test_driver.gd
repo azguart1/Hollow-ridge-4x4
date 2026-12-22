@@ -46,9 +46,10 @@ func _ready() -> void:
 		elif arg("jobs") != "": j.solo.call_deferred()
 		elif arg("jobpics") != "": j.pictures.call_deferred(arg("jobpics"))
 		else: j.duo.call_deferred()
-	if arg("side") + arg("sidepics") != "":      # side trails
+	if arg("side") + arg("sidepics") + arg("film") != "":      # side trails
 		var sd := SideTest.new(); sd.main = main; sd.bot = self; add_child(sd); set_physics_process(false)
 		if arg("side") != "": sd.solo.call_deferred()
+		elif arg("film") != "": sd.film.call_deferred()
 		else: sd.pictures.call_deferred(arg("sidepics"))
 	if arg("wet") != "" or arg("wetpics") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)

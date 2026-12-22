@@ -16,6 +16,7 @@ func solo() -> void:
 	var only: String = bot.arg("only")
 	if only == "steep": await steep()
 	elif only == "drive": await drive_all()
+	elif only == "pits": await pits()
 	else: await rules()
 	print("SIDE DONE ", fails, " failed"); get_tree().quit(int(fails > 0))
 func steep() -> void:
@@ -97,10 +98,74 @@ func pictures(dir: String) -> void:
 		for k in range(8, S.list[i].pts.size() - 8): var g := absf(S.point(i, k + 4).y - S.point(i, k - 4).y); if g > top and S.list[i].kind == "climb": top = g; steep = [i, k]
 		for m in S.list[i].mud: if not want.has("mud") or m[2] > want.mud[2]: want["mud"] = [i, int((m[0] + m[1]) / 4.0), m[2]]
 	want["steep"] = steep
+	if bot.arg("only") == "yard":
+		var Y: Dictionary = main.world.data.yard; var way := Vector3(Y.way[0], 0, Y.way[1]); var sd := Vector3(Y.side[0], 0, Y.side[1]); var c := Vector3(Y.pos[0], Y.pos[1], Y.pos[2]); main.set_process(false); var cm: Camera3D = main.cam; main.hud.visible = false
+		var see := func(nm: String, from: Vector3, to: Vector3) -> void: from.y = maxf(from.y, main.world.height(from.x, from.z) + 0.8); cm.global_position = from; cm.look_at(to); main.world.tree_mat.set_shader_parameter("target", Vector3(0, -9999, 0)); await wait(8); await snap.call(nm)
+		await see.call("yard_all", c - way * 27 + Vector3.UP * 12 + sd * 6, c)
+		for k in Y.lanes.size():
+			var m: Vector3 = c + sd * ((k - (Y.lanes.size() - 1) / 2.0) * float(Y.apart)); var p: Vector3 = m - way * 7.0; t.place(Vector3(p.x, main.world.height(p.x, p.z) + 1.3, p.z), atan2(-way.x, -way.z)); await wait(60); t.mode = 2; t.locked = true; var n := 0
+			while (t.global_position - m).dot(way) < -0.6 and n < 1400: t.throttle = clampf((1.6 - t.speed()) * 0.7 + 0.25, 0, 1); await get_tree().physics_frame; n += 1
+			await see.call("yard_%d" % k, t.global_position + way * 5.6 - sd * 4.2 + Vector3.UP * 1.9, t.global_position - Vector3.UP * 0.5); await see.call("yard_%d_low" % k, t.global_position + way * 2.4 - sd * 2.9 + Vector3.UP * 0.4, t.global_position + way * 1.4 - Vector3.UP * 0.6); t.throttle = 0.0
+		get_tree().quit(); return
 	for nm in want:
 		if bot.arg("only") != "" and not nm in bot.arg("only").split(","): continue
 		var i: int = want[nm][0]; var k: int = maxi(want[nm][1] - 3, 1); var up := 1 if S.point(i, k + 6).y >= S.point(i, k).y or nm == "sign" else -1; k = want[nm][1] - 3 * up if nm != "sign" else 1; var p := S.point(i, k); var q := S.point(i, k + 2 * up) - p
 		t.place(p + Vector3.UP * 1.0, atan2(-q.x, -q.z), main.world.normal(p.x, p.z)); t.handbrake = true; main.cam_yaw = 0.0; main.cam_pitch = 0.0; await wait(170); await snap.call(nm + "_play")
 		var b := q.normalized(); main.set_process(false); var c: Camera3D = main.cam; var o := t.global_position - b * 9.0 + b.cross(Vector3.UP) * 5.0; o.y = maxf(o.y, main.world.height(o.x, o.z)) + 6.0; c.global_position = o; c.look_at(t.global_position + b * 6.0); main.hud.visible = false; await wait(6); await snap.call(nm + "_wide"); main.set_process(true); print(nm, " ", S.list[i].name)
 	if bot.arg("only") == "" or "map" in bot.arg("only"): main.save.sides = {S.list[0].name: 1, S.list[9].name: 3, S.list[30].name: 1}; main.menu.show_map() if main.menu.has_method("show_map") else null; await wait(20); await snap.call("map"); main.menu.back(); main.menu.log_page = 4; main.menu.show_log(); await wait(20); await snap.call("logbook")
+	get_tree().quit()
+
+## The proving ground, lane by lane, and what soft tires do: -- --side --only=pits
+func lane(k: int, up: Dictionary, id := "ridgeback") -> Dictionary:
+	var Y: Dictionary = main.world.data.yard; var way := Vector3(Y.way[0], 0, Y.way[1]); var c: Vector3 = Vector3(Y.pos[0], Y.pos[1], Y.pos[2]) + Vector3(Y.side[0], 0, Y.side[1]) * ((k - (Y.lanes.size() - 1) / 2.0) * float(Y.apart))
+	use(id, up); var t: Truck = main.truck; var a: Vector3 = c - way * 14.5; t.place(Vector3(a.x, main.world.height(a.x, a.z) + 1.1, a.z), atan2(-way.x, -way.z)); await wait(100); t.mode = 2; t.locked = not up.is_empty(); var time := 0.0; var deep := 0.0; var lean := 1.0; var hop := 0.0; var bad := 0.0; var back := 0.0; var push := 0.0; var last := -99.0; var stuck := 0.0; var tries := 0; var side_ := 0.0
+	while time < 60.0 and (t.global_position - c).dot(way) < 13.5:
+		var at: float = (t.global_position - c).dot(way); var g: Vector3 = c + way * (at + 5.0); var loc: Vector3 = t.global_transform.affine_inverse() * g; var want := 2.0 + push; var v := t.speed()
+		if back > 0.0: back -= 1.0 / 120.0; t.throttle = 0.0; t.brake = 0.7; t.steer_in = 0.0
+		else:
+			t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1); t.brake = 0.0; t.throttle = clampf((want - v) * 0.7 + 0.2, 0.0, 1.0) if v < want else 0.0; stuck += 1.0 / 120.0
+			if at > last + 0.6: last = at; stuck = 0.0
+			if stuck > 3.5: stuck = 0.0; tries += 1; push += 1.2; back = 1.3; last = at - 1.5
+		await get_tree().physics_frame; time += 1.0 / 120.0; lean = minf(lean, t.global_basis.y.y); hop = maxf(hop, t.linear_velocity.y); bad = maxf(bad, t.linear_velocity.length()); side_ = maxf(side_, absf((t.global_position - c).dot(Vector3(Y.side[0], 0, Y.side[1]))))
+		for w in t.wheels: deep = maxf(deep, w.give)
+	idle(); return {"done": time < 60.0, "time": time, "deep": deep, "lean": lean, "hop": hop, "fast": bad, "tries": tries, "hurt": t.damage, "off": side_}
+func pits() -> void:
+	var t: Truck = main.truck; var S: SoftTires = main.obstacles.tires; ok("tires are out there", S.tires.size() > 300, "%d" % S.tires.size())
+	# squash one: sinks, holds still, springs back
+	var floor_ := StaticBody3D.new(); var c := CollisionShape3D.new(); var b := BoxShape3D.new(); b.size = Vector3(60, 2, 60); c.shape = b; c.position.y = SKY - 1; floor_.add_child(c); add_child(floor_)
+	for kd in S.kinds:
+		if kd in ["car", "mudder"]: continue      # too small to park on: a truck rolls off
+		use("ridgeback", {}); t = main.truck; var lying := []
+		for q in t.wheels: lying.append(S.add(kd, Transform3D(Basis(Vector3.BACK, PI / 2), Vector3(q.hard.x + 0.5 * S.kinds[kd].radius * signf(q.hard.x), SKY + S.kinds[kd].width * 0.5, q.hard.z))))
+		t.place(Vector3(0, SKY + S.kinds[kd].width + 0.9, 0), 0.0); t.handbrake = true; await wait(360); var sum := 0.0; var on := 0
+		for w in t.wheels: sum += w.give / 4.0; on += int(w.soft != null)
+		var p := t.global_position; await wait(240); ok("%s tires squash under a parked truck, and it sits still" % kd, on == 4 and sum > 0.04 and sum < S.kinds[kd].width and p.distance_to(t.global_position) < 0.06, "%d wheels on, %.2f m in, crept %.3f m, truck at %.2f" % [on, sum, p.distance_to(t.global_position), t.global_position.y - SKY])
+		for l in lying: l.at.origin.y -= 500.0; l.node.visible = false
+		for l in S.get_children(): if l is StaticBody3D and l.position.y > SKY - 10 and l.position.y < SKY + 10: l.queue_free()
+		await wait(3)
+	var Y: Dictionary = main.world.data.yard
+	for k in Y.lanes.size():
+		for who in [["ridgeback", {}], ["ridgeback", BUILT], ["yj", BUILT]]:
+			var r := await lane(k, who[1], who[0]); print("LANE %-8s %-10s %s  %s %4.1f s  tries %d  sank %.2f  lean %.2f  hop %.1f  fastest %.1f  damage %.2f  off %.1f" % [Y.lanes[k], who[0], "stock" if who[1].is_empty() else "built", "through" if r.done else "STUCK  ", r.time, r.tries, r.deep, r.lean, r.hop, r.fast, r.hurt, r.off])
+			if not who[1].is_empty() and who[0] == "ridgeback": ok("a built K10 gets through: %s" % Y.lanes[k], r.done and r.lean > 0.3)
+			ok("nothing throws the truck", r.fast < 9.0 and r.hop < 4.5, "%.1f m/s" % r.fast)
+
+## A short film of the game: -- --film (needs a window, use it with --write-movie)
+func film() -> void:
+	await wait(5); main.menu._go(); bot.active = true; main.jobs.quiet = true; main.jobs.board.clear(); main.hour = 10.0; main.hud.visible = false; main.hud.modulate.a = 0.0; main.settings.fuel = false; main.world.weather.rain(0.0, true)
+	var S: SideTrails = main.side; var Y: Dictionary = main.world.data.yard; var way := Vector3(Y.way[0], 0, Y.way[1]); var sd := Vector3(Y.side[0], 0, Y.side[1]); var c := Vector3(Y.pos[0], Y.pos[1], Y.pos[2]); var shots := []
+	for k in [0, 1, 2]: var m: Vector3 = c + sd * ((k - 2.0) * float(Y.apart)); shots.append({"truck": ["ridgeback", "xj", "yj"][k], "path": range(-9, 16).map(func(q): return m + way * float(q)), "from": 6, "secs": 4.5, "side": 1.0 if k != 1 else -1.0, "low": k == 0, "speed": 1.9})
+	for q in [["Pucker Hill", "ridgeback", 0.06, 5.0, 2.6], ["Heartbreak Hill", "yj", 0.42, 4.5, 3.4], ["Sky Ladder", "xj", 0.5, 4.5, 2.8], ["Knuckle Buster", "ridgeback", 0.3, 4.5, 3.0]]:
+		var i := S.find(q[0]); var n: int = S.list[i].pts.size(); var up := S.point(i, n - 1).y > S.point(i, 0).y; var pts := range(n).map(func(k): return S.point(i, k if up else n - 1 - k)); shots.append({"truck": q[1], "path": pts, "from": int(n * q[2]) + 6, "secs": q[3], "side": 1.0, "low": false, "speed": q[4]})
+	for s in shots:
+		use(s.truck, BUILT); var t: Truck = main.truck; var P: Array = s.path; var k: int = s.from - 4; var a: Vector3 = P[maxi(k - 1, 0)]; var b: Vector3 = P[k + 2]; t.place(Vector3(a.x, main.world.height(a.x, a.z) + 1.1, a.z), atan2(-(b.x - a.x), -(b.z - a.z)), main.world.normal(a.x, a.z)); t.mode = 2; t.locked = true
+		main.set_process(false); var cam: Camera3D = main.cam; var eye := Vector3.INF; var time := 0.0
+		while time < s.secs + 0.9:
+			var p := t.global_position
+			while k < P.size() - 2 and Vector2(P[k].x - p.x, P[k].z - p.z).length() < 4.4: k += 1
+			var loc := t.global_transform.affine_inverse() * (P[k] as Vector3); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.4, -1, 1); var v := t.speed(); t.throttle = clampf((s.speed - v) * 0.7 + 0.25, 0, 1) if v < s.speed else 0.0
+			var f := -t.global_basis.z; f.y = 0; f = f.normalized(); var r := f.cross(Vector3.UP); var turn: float = (time / s.secs - 0.5) * 1.3; var off: Vector3 = (r * s.side * cos(turn) + f * (0.75 + sin(turn))) * (5.2 if s.low else 6.8) + Vector3.UP * (0.9 if s.low else 2.3)
+			var want := p + off; want.y = maxf(want.y, main.world.height(want.x, want.z) + 0.7); eye = want if eye == Vector3.INF else eye.lerp(want, 0.06); cam.global_position = eye; cam.look_at(p + Vector3.UP * 0.25); main.world.tree_mat.set_shader_parameter("target", p + Vector3.UP * 0.9); main.sun.position = main.sun.position
+			await get_tree().physics_frame; time += 1.0 / 120.0
+		main.set_process(true)
 	get_tree().quit()

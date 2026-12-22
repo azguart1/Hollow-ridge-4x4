@@ -275,5 +275,5 @@ if __name__=='__main__':
                 if lay(c,yaw,L,rad,.2,look=look,moss=moss,stubs=6,bend=.1,ends=[str(R.choice(['root','broken'],p=[.75,.25])),'broken']): break
     sys.path.insert(0,'tools'); import sideobs; sideobs.put(globals())      # the side trails, if the map has any
     for e in fixed: e['ends']=[str(k) for k in e['ends']]
-    json.dump(dict(about='Made by tools/obstacles.py. Rocks: shape number, place, turn, size.',rocks=rocks,fixed=fixed,spots=spots,places=places,clear=clear,gardens=gardens),open('data/obstacles.json','w'),separators=(',',':'))
+    json.dump(dict(about='Made by tools/obstacles.py. Rocks: shape number, place, turn, size.',rocks=rocks,fixed=fixed,spots=spots,places=places,clear=clear,gardens=gardens,tires=globals().get('tires',[])),open('data/obstacles.json','w'),separators=(',',':'))
     print(len(rocks),'rocks',len(fixed),'fixed logs',len(spots),'loose log places')

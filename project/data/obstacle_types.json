@@ -2,7 +2,14 @@
   "about": "Rocks and logs: every type and number lives here. tools/obstacles.py reads this to place them, scripts/obstacles.gd reads it to build them. Metres and kilograms.",
   "kinds": {
     "rock": {"grip": 1.15, "slide": 0.9, "wet": 0.85, "friction": 0.22, "chips": [0.55, 0.52, 0.47]},
-    "log": {"grip": 0.95, "slide": 0.75, "wet": 0.6, "friction": 0.3, "chips": [0.42, 0.29, 0.17]}
+    "log": {"grip": 0.95, "slide": 0.75, "wet": 0.6, "friction": 0.3, "chips": [0.42, 0.29, 0.17]},
+    "tire": {"grip": 0.98, "slide": 0.72, "wet": 0.55, "friction": 0.4, "chips": [0.06, 0.06, 0.07]}
+  },
+  "tires": {
+    "car": {"radius": 0.36, "width": 0.26, "hole": 0.55, "stiff": 19000, "lugs": 34},
+    "mudder": {"radius": 0.48, "width": 0.36, "hole": 0.48, "stiff": 23000, "lugs": 20},
+    "tractor": {"radius": 0.74, "width": 0.46, "hole": 0.55, "stiff": 26000, "lugs": 18},
+    "loader": {"radius": 0.92, "width": 0.62, "hole": 0.5, "stiff": 32000, "lugs": 14}
   },
   "rocks": [
     {"id": "boulder_a", "seed": 3, "size": [1.0, 0.82, 0.9], "cuts": 11, "cut": [0.72, 0.92], "round": 16},

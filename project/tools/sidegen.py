@@ -152,6 +152,18 @@ add_loops(A['near_camp'],[1,2,1,2,1,2,1,3,1,2],430); add_loops(A['loops']//2); a
 # how hard one really is comes from its steepest part, not from what we asked for
 for p in paths:
     q=steepest(p['P'],p['y'],6); k=next((i for i in (1,2,3,4) if q<=GR[i]*1.085),4); p['steep']=q; p['stars']=max(k,p['stars']-1)
+# ---------- the proving ground: one flat place close to camp with a lane for every kind of trap
+Y=A['yard']; hw=len(Y['lanes'])*Y['apart']/2; hl=Y['long']/2+4; best=None; pl=np.vstack([p['P'] for p in paths]); pt_=cKDTree(pl); ga=np.array([(a,b) for a in np.linspace(-hw-2,hw+2,9) for b in np.linspace(-hl-2,hl+2,9)])
+for x in np.arange(-420,421,8.):
+    for z in np.arange(-420,421,8.):
+        q=np.hypot(x-W['camp'][0],z-W['camp'][2]); d=mt.query((x,z))[0]
+        if not Y['from_camp'][0]<q<Y['from_camp'][1] or not hl+7<d<hl+34 or pt_.query((x,z))[0]<np.hypot(hw,hl)+5 or hat(dspot,x,z)[0]<22 or hat(dcreek,x,z)[0]<30: continue
+        b=mainp[mt.query((x,z))[1]]; v=(np.array([x,z])-b)/d; u=np.array([-v[1],v[0]]); g=hat(H0,x+ga[:,0]*u[0]+ga[:,1]*v[0],z+ga[:,0]*u[1]+ga[:,1]*v[1]); 
+        if g.min()<LAKE+2: continue
+        w_=np.linspace(0,1,12)[:,None]; way=np.abs(np.diff(hat(H0,*(b+(np.array([x,z])-b)*w_).T))).max()/(d/11); c=np.ptp(g)+way*8+q*.006
+        if best is None or c<best[0]: best=(c,x,z,v,u,float(np.median(g)),b)
+c,x,z,v,u,hy,b=best; yard=dict(name=Y['name'],pos=[x,hy,z],way=[round(float(k),4) for k in v],side=[round(float(k),4) for k in u],lanes=Y['lanes'],apart=Y['apart'],long=Y['long'],half=[hw,hl],road=[round(float(k),1) for k in b]); print('proving ground at',x,z,'height',round(hy,1),'worst slope %.2f'%c)
+ys=(X-x)*u[0]+(Z-z)*u[1]; yl=(X-x)*v[0]+(Z-z)*v[1]; out_=np.hypot(np.clip(np.abs(ys)-hw-1.5,0,None),np.clip(np.abs(yl)-hl-1.5,0,None)); w=(1-sm(out_/9))*hold; H=H*(1-w)+hy*w; inyard=out_<2.5; H1=H.copy()
 # ---------- cut them into the ground
 deep=np.zeros((N,N)); core=np.full((N,N),99.); names={k:list(v) for k,v in A['names'].items()}; low=noise(430,21)*.045+noise(210,22)*.05
 def near_line(P,reach):
@@ -184,13 +196,32 @@ for q,p in enumerate(paths):
         if (b-a)*2<6: score[max(0,k-2):k+3]=-9; continue
         dp=[0,.10,.2,.3,.36][p['stars']]*R.uniform(.7,1.15); seg=P[a:b+1]; c,d,i,f=near_line(seg,6.0); e=np.minimum(i,len(f)-1-i)*.5; v=dp*sm((TREAD+1.6-d+rag[c]*.35)/1.5)*sm(e/3.5+.12)*hold[c]; mud[c]=np.maximum(mud[c],v)
         p['mud'].append([round(a*2.0,1),round(b*2.0,1),round(float(dp),2)]); left-=(b-a)*2; score[max(0,a-16):b+17]=-9
-mud=np.round(np.clip(mud/FULL,0,1)*255)/255; mud[mud<.02]=0; H-=mud*FULL*(SP[...,1]<.02); SP[...,1]=np.maximum(SP[...,1],mud)
+# pits: deep, with a flat bottom and steep ends. What lies in them comes from sideobs.py
+PT=A['pits']; RP=np.random.default_rng(99); deepmud=np.zeros((N,N))
+def dig(P,dp,half=1.75):
+    c,d,i,f=near_line(P,6.0); ln=(len(f)-1)*.5; s=i*.5; f=f[:, :2]; t=(np.c_[X[c],Z[c]]-f[i]); g=np.gradient(f,axis=0)[i]; g/=np.hypot(*g.T)[:,None]; along=(t*g).sum(1); s=s+along; v=dp*sm((half+1.1-d)/1.5)*sm((np.minimum(s,ln-s)+.9)/1.5); deepmud[c]=np.maximum(deepmud[c],v*hold[c]); return v
+total=0
+for q,p in enumerate(paths):
+    p['pits']=[]; k=str(p['stars'])
+    if k not in PT['kinds']: continue
+    P=p['P']; y=hat(H,*P.T); g=np.abs(np.gradient(nd.gaussian_filter1d(y,1.0),2.0)); L=PT['long'][p['stars']]; n2=int(np.ceil(L/2/2))+1; bend=np.abs(np.gradient(np.unwrap(np.arctan2(*np.gradient(P,axis=0).T[::-1]))))/2; score=-g*5-bend*8+RP.uniform(0,.4,len(P)); worst=nd.maximum_filter1d(g,2*n2+1); wb=nd.maximum_filter1d(bend,2*n2+1)
+    others=np.vstack([o['P'] for o in paths if o is not p]); near=cKDTree(others).query(P)[0]; bad=(worst>PT['flat'])|(wb>.06)|(hat(hold,*P.T)<.99)|(near<11); bad[:11]=bad[-11:]=True; score[bad]=-99; left=max(1,int(round(len(P)*2/PT['apart'])))
+    kinds=PT['kinds'][k]
+    while left>0 and score.max()>-50:
+        j=int(score.argmax()); a,b=max(0,j-n2+1),min(len(P)-1,j+n2-1); mid=P[j]; way=P[b]-P[a]; way/=np.hypot(*way); seg=np.array([mid-way*L/2,mid,mid+way*L/2]); dp=PT['deep'][p['stars']]*RP.uniform(.92,1.0); dig(np.array([mid+way*e for e in np.arange(-L/2,L/2+.1,1.0)]),dp); kind=kinds[(q+len(p['pits']))%len(kinds)]
+        p['pits'].append([kind,round(j*2.0,1),L,round(float(dp),3)]); left-=1; total+=1; score[max(0,j-30):j+31]=-99
+        c,d,i,f=near_line(np.array([mid+way*e for e in np.arange(-L/2-3,L/2+3.1,1.0)]),3.2); mud[c]=0      # no ordinary mud right at its ends
+print(total,'pits')
+for k,kind in enumerate(yard['lanes']):
+    yw,yu=np.array(yard['way']),np.array(yard['side']); m0=np.array([yard['pos'][0],yard['pos'][2]])+yu*(k-(len(yard['lanes'])-1)/2)*yard['apart']
+    if kind in('tirepit','logtrap','bridge'): dig(np.array([m0+yw*e for e in np.arange(-5,5.1,1.0)]),.5)
+mud=np.maximum(mud,deepmud); mud=np.round(np.clip(mud/FULL,0,1)*255)/255; mud[mud<.02]=0; H-=mud*FULL*(SP[...,1]<.02); SP[...,1]=np.maximum(SP[...,1],mud)
 hf=H.astype('<f4').astype(float); dH=np.where(np.abs(H-H0)<1e-6,0,H-H0); top=H+mud*FULL-H0      # what things stand on
 # ---------- trees, stones and grass along them
 at=lambda F,x,z: hat(F,x,z); L2=np.vstack([resample(p['P'],.5) for p in paths]); lt=cKDTree(L2)
-T=np.fromfile(src+'/trees.bin','<f4').reshape(-1,5); d=lt.query(T[:,[0,2]])[0]; room=1.72+.24*T[:,3]; T2=T[d>room].copy(); T2[:,1]+=at(H-H0,T2[:,0],T2[:,2]).astype('f4')
+T=np.fromfile(src+'/trees.bin','<f4').reshape(-1,5); d=lt.query(T[:,[0,2]])[0]; room=1.72+.24*T[:,3]; yt=hat(inyard.astype(float),T[:,0],T[:,2])>.1; T2=T[(d>room)&~yt].copy(); T2[:,1]+=at(H-H0,T2[:,0],T2[:,2]).astype('f4')
 # more trees close beside them where there is forest already, so it really is tight
-tt=cKDTree(T[:,[0,2]]); new=[]; every=[]
+tt=cKDTree(T2[:,[0,2]]); new=[]; every=[]
 for p in paths:
     P=p['P']; t=np.gradient(P,axis=0); t/=np.hypot(*t.T)[:,None]
     for k in range(6,len(P)-6):
@@ -202,10 +233,10 @@ for p in paths:
             if lt.query(q)[0]<1.86+.24*z or hat(dmain,*q)[0]<6 or hat(dspot,*q)[0]<2 or hat(mud,*q)[0]>.02 or h>262 or h<LAKE+1.6 or hat(dcreek,*q)[0]<9: continue
             if every and min(np.hypot(e[0]-q[0],e[1]-q[1]) for e in every[-60:])<2.2: continue
             if tt.query(q)[0]<1.6: continue
-            every.append(q); new.append([q[0],h-.25,q[1],z,T[tt.query(q)[1],4]])
+            every.append(q); new.append([q[0],h-.25,q[1],z,T2[tt.query(q)[1],4]])
 T2=np.vstack([T2,np.array(new,'<f4').reshape(-1,5)]).astype('<f4')
-K=np.fromfile(src+'/rocks.bin','<f4').reshape(-1,4); d=lt.query(K[:,[0,2]])[0]; K2=K[d>1.7+K[:,3]*.8].copy(); K2[:,1]+=at(H-H0,K2[:,0],K2[:,2]).astype('f4')
-G=np.fromfile(src+'/grass.bin','<f4').reshape(-1,4); d=lt.query(G[:,[0,2]])[0]; keep=((d>1.45)|((d<.28)&(at(mud,G[:,0],G[:,2])<.02)))&~(at(mud,G[:,0],G[:,2])>.06); G2=G[keep].copy(); G2[:,1]+=at(H-H0,G2[:,0],G2[:,2]).astype('f4')
+K=np.fromfile(src+'/rocks.bin','<f4').reshape(-1,4); d=lt.query(K[:,[0,2]])[0]; K2=K[(d>1.7+K[:,3]*.8)&~(hat(inyard.astype(float),K[:,0],K[:,2])>.1)].copy(); K2[:,1]+=at(H-H0,K2[:,0],K2[:,2]).astype('f4')
+G=np.fromfile(src+'/grass.bin','<f4').reshape(-1,4); d=lt.query(G[:,[0,2]])[0]; keep=((d>1.45)|((d<.28)&(at(mud,G[:,0],G[:,2])<.02)))&~(at(mud,G[:,0],G[:,2])>.06); keep&=~(hat(inyard.astype(float),G[:,0],G[:,2])>.4); G2=G[keep].copy(); G2[:,1]+=at(H-H0,G2[:,0],G2[:,2]).astype('f4')
 crates=W['crates']
 for c in crates: c[1]+=float(at(H-H0,c[0],c[2])[0])
 # ---------- the picture the ground is painted with: how far from the middle of a side trail, 1 m to a pixel
@@ -216,8 +247,8 @@ out=[]; used_n=set()
 paths.sort(key=lambda p:(p['stars'],np.hypot(*(p['P'][len(p['P'])//2]-[W['camp'][0],W['camp'][2]]))))
 for p in paths:
     k=str(p['stars']); pool=next(names[j] for j in sorted(names,key=lambda j:abs(int(j)-p['stars'])) if names[j]); nm=pool.pop(0); P=p['P']; y=hat(hf,*P.T)
-    out.append(dict(name=nm,stars=p['stars'],kind=p['kind'],to=sorted(set(p['ends'])),steep=round(float(np.degrees(np.arctan(p['steep'])))),mud=p['mud'],pts=[[round(float(a),2),round(float(b),2),round(float(c),2)] for a,b,c in zip(P[:,0],y,P[:,1])]))
-W['paths']=out; W['crates']=[[round(float(v),3) for v in c] for c in crates]
+    out.append(dict(name=nm,stars=p['stars'],kind=p['kind'],to=sorted(set(p['ends'])),steep=round(float(np.degrees(np.arctan(p['steep'])))),mud=p['mud'],pits=p['pits'],pts=[[round(float(a),2),round(float(b),2),round(float(c),2)] for a,b,c in zip(P[:,0],y,P[:,1])]))
+W['paths']=out; W['yard']=yard; W['crates']=[[round(float(v),3) for v in c] for c in crates]
 gm=SP[...,1]; mb=nd.maximum_filter(gm,3)>0; W['mud_blocks']=[[int(bx),int(bz)] for bz in range(N//8) for bx in range(N//8) if mb[bz*8:bz*8+9,bx*8:bx*8+9].any()]
 # ---------- the check
 def report(nm,v): print('  %-14s moved at most %.3f m'%(nm,np.abs(v).max()))

@@ -38,6 +38,7 @@ var _trail := -1
 var _skip := 0                  # a log that was just let go: the next hook picks something else
 var _skip_until := 0
 var _fx: ObstacleFx
+var tires: SoftTires              # the squishy ones in the pits
 
 # ---------- building
 func read() -> void:
@@ -57,7 +58,7 @@ func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:
 		if gone: out.append_array(a.slice(from, i)); from = i + step
 	out.append_array(a.slice(from)); return out
 func build() -> void:
-	_rocks(); _fixed(); _signs()
+	_rocks(); _fixed(); _signs(); tires = SoftTires.new(); tires.o = self; add_child(tires); tires.build()
 	_fx = ObstacleFx.new(); _fx.o = self; add_child(_fx)
 	scatter_logs(new_seed())
 func _solid_body(kind: String, at := Vector3.ZERO) -> StaticBody3D:
@@ -149,6 +150,7 @@ func rough(t: Truck) -> bool:
 func grip(w: Truck.Wheel, wet: bool) -> Array:
 	var k: Dictionary = types.kinds.get(w.kind, {})
 	if k.is_empty(): return [1.05, 0.0]
+	wet = wet or w.soft != null and main.world.mud.thick(w.hit.x, w.hit.z) > 0.15
 	var g := lerpf(k.grip, k.slide, clampf((w.slip - 1.0) / 3.0, 0.0, 1.0)); return [minf(g, k.wet) if wet else g, 0.01]
 
 # ---------- loose logs: where they lie

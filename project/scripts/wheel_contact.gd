@@ -17,7 +17,7 @@ static func feel(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryP
 		q.from = top + out + up * 0.35; q.to = top + out - up * (t.travel + rise)
 		var r := space.intersect_ray(q)
 		if r.is_empty(): continue
-		var inside: bool = r.normal == Vector3.ZERO; var high: float = (r.position - hub).dot(up)
+		var inside: bool = r.normal == Vector3.ZERO; var soft: bool = r.collider.has_meta("soft"); var high: float = (r.position - hub).dot(up) - (w.give + 0.14 if soft else 0.0)      # a wheel presses its way onto rubber
 		if inside or high > FACE * R:
 			if high > wall: wall = high; wall_top = high; wall_way = out if k > 0 else fwd * signf(w.spin + 0.001)
 			if inside or high > 0.12 * R or absf(FEEL[k][0]) > 0.4: continue      # right under the hub it still holds us up; ahead of it, it is a wall
@@ -33,12 +33,12 @@ static func feel(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryP
 	w.hit = hit / sum; w.normal = nrm.normalized() if nrm.length() > 0.001 else up; w.grounded = true
 	# truck.gd leans the push halfway between this and the line to the hub. On an edge the line to the hub counts for more, so tall edges take real grip
 	w.normal *= lerpf(0.3, 1.0, smoothstep(0.55, 0.95, (hub - w.hit).normalized().dot(w.normal)))
-	w.length = maxf(best, w.length - maxf(RISE, 2.0 * t.linear_velocity.length()) * dt)
+	w.length = maxf(best, w.length - w.give - maxf(RISE, 2.0 * t.linear_velocity.length()) * dt)
 	return true
 ## What is under the wheel: a loose log pushes back, rock and wood have their own grip.
 static func _touch(w: Truck.Wheel, c: Object) -> void:
 	w.on = c if c is DownedLog else c.get_meta("deck") if c.has_meta("deck") else null
-	w.kind = c.get_meta("kind") if c.has_meta("kind") else ""
+	w.kind = c.get_meta("kind") if c.has_meta("kind") else ""; w.soft = c.get_meta("soft") if c.has_meta("soft") else null
 ## A face too tall to roll onto: find how deep the tire is pressed into it. truck.gd pushes it back out.
 static func _wall(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D, w: Truck.Wheel, hub: Vector3, way: Vector3, up: Vector3, high: float) -> void:
 	var from := hub + up * minf(high - 0.04, 0.0); var reach := lerpf(0.17, t.radius * 0.97, absf(way.dot(w.fwd)))

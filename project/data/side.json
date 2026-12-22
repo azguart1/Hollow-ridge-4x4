@@ -84,6 +84,57 @@
     "Buzzard Roost",
     "Iron Gut"
    ]
+  },
+  "pits": {
+   "about": "Basins dug into side trails and filled with mud. sideobs.py lays the logs or tires in them",
+   "apart": 120,
+   "flat": 0.13,
+   "deep": [
+    0,
+    0,
+    0.38,
+    0.5,
+    0.6
+   ],
+   "long": [
+    0,
+    0,
+    7.5,
+    9.0,
+    11.0
+   ],
+   "kinds": {
+    "2": [
+     "logtrap",
+     "tirepit"
+    ],
+    "3": [
+     "logtrap",
+     "tirepit",
+     "bridge"
+    ],
+    "4": [
+     "tirepit",
+     "logtrap",
+     "bridge"
+    ]
+   }
+  },
+  "yard": {
+   "name": "The Proving Ground",
+   "from_camp": [
+    90,
+    360
+   ],
+   "lanes": [
+    "tires",
+    "tirepit",
+    "logtrap",
+    "bridge",
+    "twister"
+   ],
+   "apart": 6.4,
+   "long": 22
   }
  },
  "pay": {
@@ -109,24 +160,28 @@
    "1": [
     "pebbles",
     "log",
-    "pebbles",
+    "tires",
     "poles"
    ],
    "2": [
     "garden",
     "squeeze",
     "log",
+    "tires",
     "ledge",
     "garden",
     "poles",
-    "gully"
+    "gully",
+    "twister"
    ],
    "3": [
     "garden",
     "ledge",
+    "twister",
     "squeeze",
     "gully",
     "garden",
+    "tires",
     "log",
     "ledge",
     "garden",
@@ -135,9 +190,11 @@
    "4": [
     "garden",
     "jumble",
+    "tires",
     "ledge",
     "squeeze",
     "garden",
+    "twister",
     "gully",
     "log",
     "ledges",

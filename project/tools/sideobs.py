@@ -70,9 +70,66 @@ def put(G):
             if G['tree_free'](t.spot(s,0),yaw,L,.5) and lay(t.spot(s,R.uniform(-.4,.4)),yaw,L,O['log'][t.stars]*R.uniform(.9,1.05),.2,look=str(look),moss=moss,ends=[str(R.choice(['root','broken','cut'])),'broken'],stubs=2): return True
     def poles(t,s,k):
         for q in np.arange(-3,3.1,.68): lay(t.spot(s+q,R.uniform(-.15,.15)),across(t,s+q)+R.uniform(-.05,.05),R.uniform(3.2,3.9),R.uniform(.09,.13),.34,look=str(R.choice(['pine','dead','birch'])),moss=.4,bend=.02,stubs=0,ends=['cut','cut'])
-    HALF={'pebbles':5,'garden':0,'ledge':2.6,'ledges':7,'gully':5,'squeeze':3.5,'jumble':6,'log':1.6,'poles':3.8}; notes=[]; total={}
+    # ---------- soft tires, and the pits that sidegen.py dug
+    import json as _j; TT=_j.load(open('data/obstacle_types.json'))['tires']; tires=G['tires']=[]; quat,about,unit=G['quat'],G['about'],G['unit']; FULL=W['mud_full']
+    def tire(kind,x,y,z,M): tires.append([kind]+[round(float(v),3) for v in (x,y,z)]+[round(float(v),4) for v in quat(M)])
+    def frame(t,s,tilt=0.0):      # x across the trail, y up, z along it
+        w=t.way(s); z=np.array([w[0],0,w[1]]); x=np.cross([0,1,0],z); M=np.c_[x,[0,1,0],z]; return M@about([0,1,0],R.uniform(-tilt,tilt))@about([0,0,1],R.uniform(-tilt,tilt)*.7)
+    def tires_(t,s,k):      # rows of big tires standing half in the ground
+        n=t.stars; hi=[0,.22,.34,.5,.64][n]*max(k,.7); kind='tractor' if n<4 else 'loader'; T_=TT[kind]; rows=[0,3,4,5,5][n]
+        for r in range(rows):
+            q=s+(r-(rows-1)/2)*(1.55+.1*n); off=(r%2)*.42
+            for m in (-1,0,1,2):
+                u=(m-.5)*(T_['width']+.38)+off-.2
+                if abs(u)>1.75: continue
+                x,z=t.spot(q+R.uniform(-.12,.12),u); kd='mudder' if R.random()<.25 and n<4 else kind; tire(kd,x,float(H(x,z))+hi*R.uniform(.82,1.08)-TT[kd]['radius'],z,frame(t,q,.12))
+        for w in (-1,1): wall(t,s+w*rows*.8,w,.8,2.1)
+    def level(t,s,L): a,b=t.at(s-L/2-2.4),t.at(s+L/2+2.4); return lambda q: float(np.interp(q,[s-L/2-2.4,s+L/2+2.4],[H(*a),H(*b)]))
+    def beam(c,y,yaw,length,radius,tilt=0.0,look=None):
+        v=np.array([np.sin(yaw),np.cos(yaw)]); z=unit([v[0],tilt,v[1]]); x=unit(np.cross([0,1,0],z)); M=np.c_[x,np.cross(z,x),z]; fixed.append(dict(pos=[round(float(q),3) for q in (c[0],y,c[1])],rot=[round(float(q),4) for q in quat(M)],length=round(float(length),2),radius=round(float(radius),3),seed=int(R.integers(1,9999)),taper=.95,bend=.02,look=str(look or R.choice(['old','dead','pine'])),moss=.3,stubs=0,ends=['cut','cut']))
+    def logtrap(t,s,L,dp):      # logs lying across in deep mud: a wheel drops between them and has to climb out again
+        n=t.stars; top=level(t,s,L); gap=[0,0,1.25,1.42,1.6][n]; m=int(L/gap)+1
+        for r in range(m):
+            q=s+(r-(m-1)/2)*gap+R.uniform(-.1,.1); rad=float(np.clip((dp+[0,0,.02,.07,.13][n]*R.uniform(.3,1.4))/2,.17,.36)); y=top(q)-dp+rad+max(0,dp-2*rad)*.6; beam(t.spot(q,R.uniform(-.12,.12)),y,across(t,q)+R.uniform(-.13,.13)*(1+.4*n),R.uniform(3.7,4.3),rad,R.uniform(-.03,.03))
+        for q in (-L/2-.45,L/2+.45): beam(t.spot(s+q,0),top(s+q)+.0,across(t,s+q),4.3,.15)      # the edge of the pit
+    def bridge(t,s,L,dp):      # two rails of logs over the mud. Stay on them
+        n=t.stars; top=level(t,s,L); w=t.way(s); yaw=np.arctan2(w[0],w[1]); wide=3 if n<4 else 2; rad=.17; run=L+1.9; tilt=(top(s+run/2)-top(s-run/2))/run
+        for side in (-1,1):
+            for m in range(wide): c=t.at(s)+np.array([-w[1],w[0]])*(side*.88+(m-(wide-1)/2)*rad*2.02); beam(c,top(s)+.13-rad+(m%2)*.015,yaw+np.pi*(m%2),run*R.uniform(.97,1.0),rad*R.uniform(.96,1.03),tilt*(1 if m%2==0 else -1))
+        for q in (-L*.27,L*.27): beam(t.spot(s+q,0),top(s+q)-.36,across(t,s+q),3.4,.15)      # what they rest on
+    def tirepit(t,s,L,dp):      # a jumble of tires in the mud, two layers deep
+        n=t.stars; top=level(t,s,L); done=[]
+        for lay_ in (0,1):
+            for _ in range(160):
+                q=R.uniform(-L/2+.3,L/2-.3); u=R.uniform(-1.35,1.35); kd=str(R.choice(['tractor','mudder','car','loader'],p=[.4,.33,.17,.1] if n>2 else [.25,.45,.3,0])); T_=TT[kd]; x,z=t.spot(s+q,u)
+                if any(o[3]==lay_ and np.hypot(q-o[0],u-o[1])<(o[2]+T_['radius'])*(.86 if lay_==0 else 1.0) for o in done): continue
+                if lay_==1 and (R.random()<.45 or T_['radius']>.8): continue
+                base=top(s+q)-dp; y=base+T_['width']/2+(.0 if lay_==0 else .3+.04*n); stand=R.random()<(.16 if lay_==0 else .1)
+                M=frame(t,s+q,.5)@(about([0,0,1],np.pi/2+R.uniform(-.2,.2)*(1+lay_)) if not stand else about([0,0,1],R.uniform(-.35,.35)))
+                if stand: y=min(base+T_['radius'],top(s+q)+[0,0,.3,.4,.5][n]-T_['radius'])
+                y=min(y,top(s+q)+[0,0,.12,.2,.28][n]-(T_['width']/2 if not stand else T_['radius'])) if not stand else y
+                tire(kd,x,y,z,M); done.append((q,u,T_['radius'],lay_))
+                if sum(1 for o in done if o[3]==lay_)>=[int(L*1.7),int(L*.75)][lay_]: break
+        for q in np.arange(-L/2,L/2+.1,1.9):
+            for w in (-1,1): x,z=t.spot(s+q,w*2.35); kd='tractor'; tire(kd,x,top(s+q)+.2-TT[kd]['radius']*.45,z,frame(t,s+q,.15))
+    def twister(t,s,k):      # heaps left and right in turn, half a wheelbase apart: one wheel up, one wheel down
+        h=[0,.16,.28,.42,.56][t.stars]*max(k,.65)
+        for r,q in enumerate(np.arange(-4.4,4.5,1.47)):
+            u=(1 if r%2 else -1)*.92; x,z=t.spot(s+q,u); g=float(H(x,z)); rad=min(h*.62,.3); yaw=across(t,s+q)+R.uniform(-.08,.08)
+            for e in ((-rad*1.02,0),(rad*1.02,0)): c=t.spot(s+q+e[0],u); beam(c,g+h*.42-rad*.1,yaw,1.6,rad,look='old')
+            if h>.3: beam((x,z),g+h-rad*.8,yaw,1.5,rad*.8,look='dead')
+    PITS=dict(logtrap=logtrap,bridge=bridge,tirepit=tirepit)
+    if 'yard' in W:
+        Y=W['yard']; way=np.array(Y['way']); sd=np.array(Y['side']); c0=np.array([Y['pos'][0],Y['pos'][2]]); G['TR']; 
+        for k,kind in enumerate(Y['lanes']):
+            m0=c0+sd*(k-(len(Y['lanes'])-1)/2)*Y['apart']; pts=[[float(q[0]),float(H(*q)),float(q[1])] for q in (m0+way*e for e in np.arange(-Y['long']/2-4,Y['long']/2+4.1,2.0))]; t=Side(-1,dict(pts=pts,stars=3,name='lane',kind='lane',mud=[])); mid=t.len/2
+            if kind in PITS: PITS[kind](t,mid,10.0,.5)
+            else: dict(tires=tires_,twister=twister)[kind](t,mid,1.0)
+        hw,hl=Y['half']; rad=float(np.hypot(hw,hl))*.8; s0=c0-way*(hl+1.5)+sd*(hw*.0+2.0); face=-way; G['places'].append(dict(name=Y['name'],pos=[round(c0[0],1),round(float(H(*c0)),1),round(c0[1],1)],about='Five lanes: tires, a tire pit, a log trap, a log bridge and a frame twister. Practise here.',radius=round(rad,1),sign=[round(float(s0[0]),1),round(float(s0[1]),1),round(float(np.arctan2(face[0],face[1])),2)]))
+    HALF={'pebbles':5,'garden':0,'ledge':2.6,'ledges':7,'gully':5,'squeeze':3.5,'jumble':6,'log':1.6,'poles':3.8,'tires':4.6,'twister':5.4}; notes=[]; total={}
     for t in SD:
         mix=O['mix'][str(t.stars)]; k=int(R.integers(0,len(mix))); s=14.0; got=[]
+        for q in W['paths'][t.i].get('pits',[]): PITS[q[0]](t,q[1],q[2],q[3]); total[q[0]]=total.get(q[0],0)+1
         while s<t.len-16:
             nm=mix[k%len(mix)]; k+=1
             if nm in('garden','pebbles') and got and got[-1][0]==nm: continue      # never the same thing twice in a row
@@ -80,7 +137,7 @@ def put(G):
             for q in np.arange(s+half,min(s+half+O['every'][t.stars],t.len-13-half),1.5):
                 if not clear(t,q,half): continue
                 g=max(abs(t.grade(q+e)) for e in (-half,0,half)); b=t.bend(q)
-                if b>.9 or (nm in('garden','pebbles') and g>.42) or (g>O['too_steep'] and nm in('ledge','ledges','jumble','squeeze','gully','log')): continue
+                if b>.9 or (nm in('garden','pebbles') and g>.42) or (g>O['too_steep'] and nm in('ledge','ledges','jumble','squeeze','gully','log','tires','twister')): continue
                 c=g*1.2+b*.7+(q-s)*.012+R.uniform(0,.15)
                 if best is None or c<best[0]: best=(c,q,g)
             if best is None:
@@ -88,11 +145,11 @@ def put(G):
                 continue
             _,q,g=best; ease=float(np.clip(1.12-g*1.1,.4,1.0))      # the steeper it is, the smaller the rocks
             if nm in('garden','pebbles'): garden(t,q,L,ease)
-            else: dict(ledge=ledge,ledges=ledges,gully=gully,squeeze=squeeze,jumble=jumble,log=log,poles=poles)[nm](t,q,ease)
+            else: dict(ledge=ledge,ledges=ledges,gully=gully,squeeze=squeeze,jumble=jumble,log=log,poles=poles,tires=tires_,twister=twister)[nm](t,q,ease)
             got.append([nm,round(q,1)]); s=q+half+O['every'][t.stars]*R.uniform(.25,.6); total[nm]=total.get(nm,0)+1
         for q in np.arange(8,t.len-8,3.0):      # stones along the edges, where the hill was cut
             w=R.choice([-1,1]); 
             if R.random()<.16+.05*t.stars and mt.query(t.at(q))[0]>7: wall(t,q,w,.7,1.62)
-        notes.append(dict(name=t.name,things=got))
-    json.dump(notes,open('/tmp/side_things.json','w')); print('side trails:',total)
+        notes.append(dict(name=t.name,things=got+[[q[0],q[1]] for q in W['paths'][t.i].get('pits',[])]))
+    json.dump(notes,open('/tmp/side_things.json','w')); print('side trails:',total,len(tires),'soft tires')
 def axis(e): x,y,z,w=e['rot']; v=np.array([2*(x*z+w*y),1-2*(x*x+y*y)]); l=np.hypot(*v); return v/l if l>1e-6 else np.array([0,1.])

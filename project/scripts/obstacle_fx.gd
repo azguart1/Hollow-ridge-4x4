@@ -35,7 +35,8 @@ func _physics_process(dt: float) -> void:
 		if w.kind != "" and w.grounded:
 			if jump > 1.6 or _was[i] == "" and v > 1.5:      # rolled onto an edge, or landed on it
 				var s := clampf(maxf(jump, 1.0) * 0.12 + v * 0.05, 0.1, 1.0)
-				if w.kind == "log": _play("knock", -17.0 + s * 12.0, 1.15 - s * 0.3, 160)
+				if w.kind == "tire": _play("thud", -18.0 + s * 10.0, 0.75 - s * 0.15, 180)
+				elif w.kind == "log": _play("knock", -17.0 + s * 12.0, 1.15 - s * 0.3, 160)
 				else: _play("thud", -17.0 + s * 12.0, 1.2 - s * 0.35, 140)
 				if s > 0.25: o.main.rumble(s * 0.35, s * 0.3, 0.09)
 			if w.slip > 1.8 and w.load > 300.0 and w.slip > hard: hard = w.slip; throwing = w.kind; where = w.hit

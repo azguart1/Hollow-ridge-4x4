@@ -34,7 +34,10 @@ class Wheel:
 	var drag := 0.0
 	var node: Node3D
 	var on = null          # the trailer deck or loose log under this wheel, if any
+	var lean := 0.0        # which side of the tire is squashed
 	var flat := 0.0        # how squashed the tire looks
+	var soft = null        # the old tire this wheel stands on, if it is one that gives way (soft_tires.gd)
+	var give := 0.0        # how far the wheel has sunk into it, metres
 	var kind := ""         # "rock" or "log" while it stands on one (see wheel_contact.gd)
 	var fwd := Vector3.FORWARD
 	var wall := Vector3.ZERO    # pressed sideways into something too tall to roll onto: which way out, and how deep
@@ -325,14 +328,14 @@ func _grip_ok() -> bool:
 func _springs(dt: float, b: Basis) -> void:
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.new()
-	q.collision_mask = 1 | 4      # 4 is trailer decks and ramps
+	q.collision_mask = 1 | 4 | SoftTires.OUTER      # 4 is trailer decks and ramps
 	under = Vector3.ZERO; var decked := 0; var rough: bool = world != null and world.obstacles.rough(self)      # close to rocks or logs
 	for w in wheels:
 		var top := global_transform * w.hard
 		var steer_basis := b.rotated(b.y, w.steer)
 		var fwd := -steer_basis.z
 		var best := travel + 0.001
-		w.grounded = false; w.on = null; w.kind = ""; w.fwd = fwd; w.wall = Vector3.ZERO
+		w.grounded = false; w.on = null; w.kind = ""; w.soft = null; w.fwd = fwd; w.wall = Vector3.ZERO
 		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
 		for k in 0 if rough else 5:
 			var off := (k - 2) * 0.36 * radius
@@ -346,8 +349,10 @@ func _springs(dt: float, b: Basis) -> void:
 					best = len_c; w.grounded = true; w.hit = r.position; w.normal = r.normal; w.on = r.collider.get_meta("deck") if r.collider.has_meta("deck") else null
 		var old := w.length
 		if rough and WheelContact.feel(self, space, q, w, top, fwd, b.y, dt): best = w.length
+		if w.soft and w.grounded: w.give = w.soft.sink(w.give, w.load, w.normal.normalized(), dt); best += w.give * clampf(w.normal.normalized().dot(b.y), 0.3, 1.0)      # squish
+		else: w.give = 0.0
 		if w.wall != Vector3.ZERO: _shove(w)
-		if w.grounded and w.on == null and world: best = world.world.mud.under(self, w, best, dt)      # mud holds the wheel up
+		if w.grounded and w.on == null and w.soft == null and world: best = world.world.mud.under(self, w, best, dt)      # mud holds the wheel up
 		if w.grounded:
 			w.length = maxf(best, -0.05)
 			var center := top - b.y * w.length
@@ -366,7 +371,7 @@ func _springs(dt: float, b: Basis) -> void:
 			var g: Array = world.ground_at(w.hit) if world else [1.0, 0.0]
 			if w.kind != "": g = world.obstacles.grip(w, depth > 0.0)
 			w.mu = g[0] * (1.0 + 0.13 * level("tires")); w.drag = g[1] * (1.0 - 0.15 * level("tires"))
-			if world: world.world.mud.grip(self, w, dt)      # mud, wet ground and clogged tread
+			if world and w.soft == null: world.world.mud.grip(self, w, dt)      # mud, wet ground and clogged tread
 		else:
 			w.length = move_toward(w.length, travel, dt * 3.5); w.load = 0.0
 	if decked > 0: under /= decked
@@ -382,7 +387,7 @@ func _springs(dt: float, b: Basis) -> void:
 func _shove(w: Wheel) -> void:
 	var deep := w.wall.length(); var n := w.wall / maxf(deep, 0.001); var at := w.wall_at - global_position; var v := linear_velocity + angular_velocity.cross(at - global_basis * center_of_mass)
 	if w.wall_on: v -= w.wall_on.speed_at(w.wall_at)
-	var f := clampf(spring * 2.0 * deep - v.dot(n) * mass * 2.5, 0.0, mass * 14.0)
+	var f := clampf(spring * 2.0 * deep - v.dot(n) * mass * 2.5, 0.0, mass * 14.0) * (0.45 if w.soft else 1.0)      # rubber gives
 	if w.wall_on: f = minf(f, w.wall_on.mass * 25.0); w.wall_on.apply_force(-n * f, w.wall_at - w.wall_on.global_position)
 	apply_force(n * f, at)
 
@@ -456,10 +461,12 @@ func _winch(_dt: float) -> void:
 func _process(dt: float) -> void:
 	for w in wheels:
 		# the tire flattens a little under its load, more on an edge
-		var flat := clampf(w.load / (mass * 9.81) * (0.09 if w.kind != "" else 0.05), 0.0, 0.07) if w.grounded else 0.0
-		w.flat = lerpf(w.flat, flat, 1.0 - exp(-dt * 14.0)); w.node.scale = Vector3(1.0 + w.flat * 1.3, 1.0 - w.flat, 1.0)
+		var flat := clampf(w.load / (mass * 9.81) * (0.17 if w.kind != "" else 0.09), 0.0, 0.15) if w.grounded else 0.0
+		w.flat = lerpf(w.flat, flat, 1.0 - exp(-dt * 14.0))
 		w.node.position = w.hard - Vector3.UP * (w.length + w.flat * radius)
-		w.node.rotation = Vector3(0, w.steer, 0)
+		# squashed toward whatever it presses on, bulging out at the sides
+		var turn := Basis(Vector3.UP, w.steer); var push: Vector3 = (global_basis * turn).inverse() * w.normal if w.grounded else Vector3.UP; w.lean = lerp_angle(w.lean, clampf(atan2(push.z, push.y), -1.3, 1.3), 1.0 - exp(-dt * 12.0)); var tip := Basis(Vector3.RIGHT, w.lean)
+		w.node.basis = turn * tip * Basis.from_scale(Vector3(1.0 + w.flat * 1.1, 1.0 - w.flat, 1.0 + w.flat * 0.25)) * tip.inverse()
 		w.node.get_child(0).rotation.x = -w.angle
 	for k in axles.size():
 		var l := wheels[k * 2].node.position; var r := wheels[k * 2 + 1].node.position
