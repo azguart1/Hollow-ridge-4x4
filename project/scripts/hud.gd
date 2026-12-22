@@ -91,6 +91,8 @@ func _draw() -> void:
 			if g2 and g2.visible:
 				var dv: Vector3 = g2.global_position - t.global_position; var a := wrapf(atan2(dv.x, -dv.z) - yaw, -PI, PI); draw_circle(Vector2(cx + clampf(a, -1.0, 1.0) * 250, 24), 5, col2)
 	txt(Vector2(w - 26, 44), "$%d" % int(main.save.money), 30, Color(0.75, 0.9, 0.6), HORIZONTAL_ALIGNMENT_RIGHT); txt(Vector2(26, 40), "%d:%02d" % [int(main.hour), int(fmod(main.hour, 1.0) * 60)], 22, INK, HORIZONTAL_ALIGNMENT_LEFT)
+	var sd: SideTrails = main.side      # the side trail we are on, and how much of it is behind us
+	if sd.at >= 0: txt(Vector2(w - 26, 74), "%s   %d%%" % [sd.list[sd.at].name, roundi(minf(sd.share(), 1.0) * 100)], 20, INK, HORIZONTAL_ALIGNMENT_RIGHT); draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 7.0, 0.0, Vector2(w - 26 - ThemeDB.fallback_font.get_string_size("%s   %d%%" % [sd.list[sd.at].name, roundi(minf(sd.share(), 1.0) * 100)], 0, -1, 20).x - 16, 67)) * SideTrails.shape(int(sd.list[sd.at].stars)), SideTrails.COLOR[int(sd.list[sd.at].stars)].lightened(0.15))
 	var line := hint; hint = ""
 	var ns: int = main.near_start()
 	var rope: String = main.net.crew.line(t) if main.net.crew.busy() else ""

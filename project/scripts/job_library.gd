@@ -5,7 +5,7 @@ class_name JobLibrary
 const ROOTS := ["res://data/jobs"]
 const MOST_TYPES := 32
 const MARKS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-static var LOGIC := {"rescue": JobRescue, "supply": JobSupply, "reach": JobReach, "clear": JobClear, "scout": JobScout, "twist": JobTwist}      # what a type can be built on
+static var LOGIC := {"rescue": JobRescue, "supply": JobSupply, "reach": JobReach, "clear": JobClear, "scout": JobScout, "twist": JobTwist, "side": JobSide}      # what a type can be built on
 static var BOARD: Dictionary = board()
 static var MASTERY: Array = mastery()
 static var TYPES: Dictionary = types()

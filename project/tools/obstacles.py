@@ -193,6 +193,7 @@ if __name__=='__main__':
         for x in np.arange(p['near'][0]-p['reach'],p['near'][0]+p['reach'],8.0):
             for z in np.arange(p['near'][1]-p['reach'],p['near'][1]+p['reach'],8.0):
                 if max(abs(x),abs(z))>880: continue
+                if 'at' in p and (abs(x-p['at'][0])>.6 or abs(z-p['at'][1])>.6): continue      # it stands here already, and stays here
                 d,j=at.query((x,z))
                 if d<r+12 or d>r+75 or np.hypot(x-W['camp'][0],z-W['camp'][2])<r+60 or np.hypot(*(LM-[x,z]).T).min()<r+22 or any(np.hypot(x-q['pos'][0],z-q['pos'][2])<120 for q in places): continue
                 g=H(x+ring[:,0],z+ring[:,1]); A=np.c_[ring,np.ones(len(ring))]; c,*_=np.linalg.lstsq(A,g,rcond=None); slope=np.hypot(c[0],c[1]); rough=np.abs(g-A@c).max()
@@ -272,6 +273,7 @@ if __name__=='__main__':
                 if any(at.query(c+v*k)[0]<4.6 for k in np.linspace(-L/2,L/2,8)) or np.hypot(c[0]-W['camp'][0],c[1]-W['camp'][2])<60: continue
                 look,moss=LOOKS[R.integers(0,len(LOOKS))]
                 if lay(c,yaw,L,rad,.2,look=look,moss=moss,stubs=6,bend=.1,ends=[str(R.choice(['root','broken'],p=[.75,.25])),'broken']): break
+    sys.path.insert(0,'tools'); import sideobs; sideobs.put(globals())      # the side trails, if the map has any
     for e in fixed: e['ends']=[str(k) for k in e['ends']]
     json.dump(dict(about='Made by tools/obstacles.py. Rocks: shape number, place, turn, size.',rocks=rocks,fixed=fixed,spots=spots,places=places,clear=clear,gardens=gardens),open('data/obstacles.json','w'),separators=(',',':'))
     print(len(rocks),'rocks',len(fixed),'fixed logs',len(spots),'loose log places')

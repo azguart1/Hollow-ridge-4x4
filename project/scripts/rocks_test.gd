@@ -214,6 +214,7 @@ func duo() -> void:
 	var wind := func(l: DownedLog) -> void:      # park near it and winch it a few metres
 		var p := l.global_position; var side := l.global_basis.z.cross(Vector3.UP).normalized(); var at := p + side * 11.0; main.save.truck = "yj"; main.save.up = {"yj": {"winch": 1, "tires": 1}}; main.respawn_truck(true); main.truck.place(Vector3(at.x, main.world.height(at.x, at.z) + 1.0, at.z), atan2(side.x, side.z), main.world.normal(at.x, at.z)); await pause.call(2.0)
 		var got := o.hook(main.truck); tell.call("hooks the log", got and o.rope.log == l); main.truck.winching = true; await pause.call(5.0); main.truck.winching = false; main.truck.winch_on = false
+	main.jobs.quiet = true; main.jobs.wipe()      # objectives put out logs of their own
 	bot.active = true; main.settings.fuel = false; main.menu.show_together(); await pause.call(0.3)
 	if is_host: main.menu._host()
 	else: net.join(bot.arg("logs2"))

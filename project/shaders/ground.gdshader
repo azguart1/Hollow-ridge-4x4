@@ -4,6 +4,7 @@ render_mode cull_disabled;
 uniform sampler2D heights : filter_nearest, repeat_disable;
 uniform sampler2D heights_smooth : filter_linear, repeat_disable;
 uniform sampler2D splat : filter_linear_mipmap, repeat_disable;
+uniform sampler2D paths : filter_linear_mipmap, repeat_disable;      // side trails: 1 in the middle, 0 from 4 m away
 uniform sampler2D grass_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dirt_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -38,6 +39,14 @@ void fragment() {
 	c = mix(c, texture(snow_t, wp.xz * 0.12).rgb, smoothstep(0.25, 0.6, m.b));
 	float path = smoothstep(0.25, 0.75, m.r + (di.g - 0.42) * 0.7);
 	c = mix(c, mix(di, texture(snow_t, wp.xz * 0.12).rgb, m.b * 0.45), path);
+	float side = texture(paths, (g + 0.5) / N).r;
+	if (side > 0.02) {      // two worn wheel tracks, and what is left of the grass between and beside them
+		float off = (1.0 - side) * 4.0 + (big - 0.8) * 0.22 + (di.g - 0.42) * 0.7;
+		float worn = smoothstep(1.85, 1.35, off); float track = smoothstep(0.42, 0.18, abs(off - 0.92));
+		vec3 snowy = texture(snow_t, wp.xz * 0.12).rgb;
+		vec3 sc = mix(di * 0.92, di * vec3(0.66, 0.6, 0.55), track); sc = mix(sc, gr * 0.85, (1.0 - track) * smoothstep(0.45, 0.1, off) * 0.55 * (1.0 - steep) * (1.0 - high)); sc = mix(sc, snowy * mix(0.95, 0.7, track), m.b * 0.55);
+		c = mix(c, sc, worn); path = max(path, worn);
+	}
 	float mud = smoothstep(0.015, 0.07, m.g); vec3 mc = c; float mr = 0.95; float pool = 0.0;
 	if (mud > 0.0) mud_look(mud_t, wp.xz, m.g * mud_full, 0.0, wet, mc, mr, pool);
 	c = mix(c, mc, mud);

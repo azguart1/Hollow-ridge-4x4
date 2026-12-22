@@ -7,6 +7,7 @@ const S := 2.0
 const HALF := (N - 1) * S * 0.5
 var h: PackedFloat32Array
 var splat: Image
+var paths: Image                 # how close the middle of a side trail is: 1 in the middle, 0 from 4 m away. 1 m to a pixel
 var data: Dictionary
 var water := 12.0
 var height_tex: ImageTexture
@@ -16,6 +17,7 @@ var river: River
 var weather: Weather
 var trees: PackedFloat32Array
 var tree_cells := {}
+var tree_mat: ShaderMaterial
 var landmark_nodes: Array = []
 var crate_nodes: Array = []
 var obstacles: Obstacles        # rocks and logs: it clears trees where its playgrounds are
@@ -34,11 +36,13 @@ func ground_at(p: Vector3) -> Array:
 	if p.y > height(p.x, p.z) + 0.2:
 		return [1.05, 0.0]
 	var c := splat.get_pixel(clampi(roundi((p.x + HALF) / S), 0, N - 1), clampi(roundi((p.z + HALF) / S), 0, N - 1))
+	c.r = maxf(c.r, smoothstep(0.5, 0.62, path_at(p)) * 0.9)      # a side trail is packed dirt too
 	var mu := lerpf(0.86, 0.98, c.r); var drag := lerpf(0.035, 0.008, c.r)
 	mu = lerpf(mu, 0.6, clampf(c.b * (1.0 - c.r * 0.5), 0.0, 1.0)); drag = lerpf(drag, 0.05, c.b)
 	var m := minf(1.0, c.g * 5.0); mu = lerpf(mu, 0.58, m); drag = lerpf(drag, 0.05, m)      # mud: the rest of it is in mud.gd
 	return [mu, drag]
 
+func path_at(p: Vector3) -> float: return paths.get_pixel(clampi(int((p.x + HALF + 1.0) * 1.0), 0, 2047), clampi(int((p.z + HALF + 1.0) * 1.0), 0, 2047)).r
 func water_level(p: Vector3) -> float: return river.level_at(p)
 func water_depth(p: Vector3) -> float: return river.depth_at(p)
 
@@ -68,6 +72,8 @@ func build() -> void:
 	h = FileAccess.get_file_as_bytes("res://data/height.bin").to_float32_array()
 	splat = (load("res://data/splat.png") as Texture2D).get_image()
 	if splat.is_compressed(): splat.decompress()
+	paths = (load("res://data/paths.png") as Texture2D).get_image()
+	if paths.is_compressed(): paths.decompress()
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
 	water = data.water
 	height_tex = ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RF, h.to_byte_array()))
@@ -78,7 +84,7 @@ func _ground() -> void:
 	var ht := height_tex; mats = []
 	for sink in [0.0, 1.2]:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground.gdshader")
-		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("sink", sink)
+		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("paths", load("res://data/paths.png")); m.set_shader_parameter("sink", sink)
 		for t in ["grass", "dirt", "rock", "snow", "mud"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
 		mats.append(m)
 	var hi := _patch(64, 1); var lo := _patch(64, 4)
@@ -158,7 +164,7 @@ func _trees() -> void:
 		var c := Vector2i(floori(trees[i] / 128.0), floori(trees[i + 2] / 128.0))
 		if not tree_cells.has(c): tree_cells[c] = []
 		tree_cells[c].append(i)
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/leaf.gdshader")
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tree.gdshader"); tree_mat = m
 	var meshes := [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
 	for c in tree_cells:
 		var body := StaticBody3D.new(); body.collision_layer = 1; add_child(body)

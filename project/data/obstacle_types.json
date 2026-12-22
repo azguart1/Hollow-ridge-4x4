@@ -57,9 +57,9 @@
     "Boulder Alley": {"every": 32, "mix": ["garden3", "garden3", "log3", "squeeze", "garden3", "steps3", "loose_big", "garden3", "jam"]}
   },
   "playgrounds": [
-    {"name": "Table Rock", "do": "table", "near": [360, 330], "reach": 190, "radius": 20, "slope": [0.0, 0.16], "about": "Climb to the flat top. There is an easy ramp and two hard ways up."},
-    {"name": "Devil's Marbles", "do": "marbles", "near": [120, -230], "reach": 210, "radius": 24, "slope": [0.0, 0.2], "about": "Thread your way between the round boulders, or over them."},
-    {"name": "Giant's Staircase", "do": "stairs", "near": [-240, -260], "reach": 260, "radius": 20, "slope": [0.17, 0.34], "about": "Stone steps up the hill, each taller than the last."},
-    {"name": "The Windfall", "do": "windfall", "near": [-330, 120], "reach": 260, "radius": 21, "slope": [0.0, 0.2], "about": "A storm laid the trees down here. Crawl over them or drag them out."}
+    {"name": "Table Rock", "at": [338, 188], "do": "table", "near": [360, 330], "reach": 190, "radius": 20, "slope": [0.0, 0.16], "about": "Climb to the flat top. There is an easy ramp and two hard ways up."},
+    {"name": "Devil's Marbles", "at": [158, -184], "do": "marbles", "near": [120, -230], "reach": 210, "radius": 24, "slope": [0.0, 0.2], "about": "Thread your way between the round boulders, or over them."},
+    {"name": "Giant's Staircase", "at": [-364, -136], "do": "stairs", "near": [-240, -260], "reach": 260, "radius": 20, "slope": [0.17, 0.34], "about": "Stone steps up the hill, each taller than the last."},
+    {"name": "The Windfall", "at": [-318, 124], "do": "windfall", "near": [-330, 120], "reach": 260, "radius": 21, "slope": [0.0, 0.2], "about": "A storm laid the trees down here. Crawl over them or drag them out."}
   ]
 }

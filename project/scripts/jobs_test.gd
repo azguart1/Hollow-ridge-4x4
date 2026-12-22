@@ -113,7 +113,7 @@ func generate(n: int) -> void:
 			elif not ground.reach(p): why.append("cannot be reached")
 			elif ground.route(ground.on(30, -110), p).size() < 2: why.append("no route from camp")
 			if ground.steep(p) > 0.36: why.append("too steep %.2f" % ground.steep(p))
-			if not ground.clear(p, 1.9): why.append("something is in the way")
+			if j.type != "side" and not ground.clear(p, 1.9): why.append("something is in the way")
 			var d := Jobs.flat(p, from); far = [minf(far[0], d), maxf(far[1], d)]
 			if d < 50.0 or d > 1700.0: why.append("%d m away" % d)
 			for o in jobs.open(): if o.type != "twist" and Jobs.flat(jobs.of(o).spot(o), L.spot(j)) < 60.0 and j.type != "supply" and o.type != "supply": why.append("on top of another")

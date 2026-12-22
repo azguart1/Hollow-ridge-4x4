@@ -1,0 +1,118 @@
+class_name SideTrails
+extends Node3D
+## The narrow trails through the hills. They can be driven either way, whenever you like: there is no start button and no clock.
+## The trails come from data/world.json ("paths", made by tools/sidegen.py), the numbers from data/side.json.
+## Each PC keeps track of its own driving. Useful from outside: list, at (the one we are on, or -1), share(), done(i).
+
+const COLOR := [Color.WHITE, Color(0.3, 0.8, 0.35), Color(0.25, 0.55, 1.0), Color(1.0, 0.6, 0.1), Color(0.9, 0.16, 0.12)]
+const GRADE := ["", "Easy", "Medium", "Hard", "Extreme"]
+const STEP := 5                 # every fifth point has to be driven, 10 m apart
+signal driven(i: int)
+var main
+var list: Array = []
+var pay := {"first": 200.0, "speed": [3.4, 3.0, 2.6, 2.3]}
+var near := 5.0
+var at := -1
+var runs := {}                  # trail -> {seen: the points we have been over, away: seconds since we were on it}
+var _cells := {}                # 16 m squares -> trails that pass through
+var _tick := 0.0
+
+func start() -> void:
+	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json"))
+	if d is Dictionary: near = float(d.get("near", near)); pay.merge(d.get("pay", {}), true)
+	list = main.world.data.get("paths", [])
+	for i in list.size():
+		for k in list[i].pts.size():
+			var c := _cell(list[i].pts[k][0], list[i].pts[k][2])
+			if not _cells.has(c): _cells[c] = {}
+			if not _cells[c].has(i): _cells[c][i] = []
+			_cells[c][i].append(k)
+		_sign(i, false); _sign(i, true)
+static func _cell(x: float, z: float) -> Vector2i: return Vector2i(floori(x / 16.0), floori(z / 16.0))
+func point(i: int, k: int) -> Vector3: var a: Array = list[i].pts[clampi(k, 0, list[i].pts.size() - 1)]; return Vector3(a[0], a[1], a[2])
+func length(i: int) -> float: return (list[i].pts.size() - 1) * 2.0
+func find(name_: String) -> int:
+	for i in list.size(): if list[i].name == name_: return i
+	return -1
+func done(i: int) -> int: return int(main.save.sides.get(list[i].name, 0))
+func count() -> int: return list.filter(func(a): return int(main.save.sides.get(a.name, 0)) > 0).size()
+## The side trails under this spot, each with its nearest point: {trail: point}.
+func under(p: Vector3) -> Dictionary:
+	var best := {}; var out := {}; var c := _cell(p.x, p.z)
+	for dx in [-1, 0, 1]:
+		for dz in [-1, 0, 1]:
+			var here: Dictionary = _cells.get(c + Vector2i(dx, dz), {})
+			for i in here:
+				for k in here[i]:
+					var a: Array = list[i].pts[k]; var d := Vector2(a[0] - p.x, a[2] - p.z).length()
+					if d < best.get(i, near) and absf(a[1] - p.y) < 6.0: best[i] = d; out[i] = k
+	return out
+func share(i := at) -> float: return 0.0 if i < 0 or not runs.has(i) else float(runs[i].seen.size()) / _need(i)
+func _need(i: int) -> int: return (list[i].pts.size() - 1) / STEP + 1
+
+func _physics_process(dt: float) -> void:
+	_tick += dt
+	if _tick < 0.1 or main.state != "play": return
+	var gone := _tick; _tick = 0.0
+	if main.trail >= 0: at = -1; runs.clear(); return      # a trail with checkpoints counts for itself
+	var t: Truck = main.truck; var u := under(t.global_position)
+	for i in runs.keys():
+		if u.has(i): runs[i].away = 0.0
+		else:
+			runs[i].away += gone
+			if runs[i].away > 25.0: runs.erase(i)      # left it for good
+	if t.global_basis.y.y > 0.3:
+		for i in u:
+			if not runs.has(i): runs[i] = {"seen": {}, "away": 0.0}
+			runs[i].seen[mini(roundi(float(u[i]) / STEP), _need(i) - 1)] = true
+	# the one we are really on: where trails meet, the one we have been on longest
+	var now := -1
+	for i in u: if runs.has(i) and runs[i].seen.size() >= 3 and (now < 0 or i == at or at != now and runs[i].seen.size() > runs[now].seen.size()): now = i
+	if now >= 0 and now != at: at = now; hello(at)
+	elif at >= 0 and (not runs.has(at) or runs[at].away > 6.0): at = -1
+	for i in u:
+		if not runs.has(i): continue
+		var seen: Dictionary = runs[i].seen; var n := _need(i)
+		if seen.size() >= ceili(n * 0.93) and (seen.has(0) or seen.has(1)) and (seen.has(n - 1) or seen.has(n - 2)) and (u[i] < 6 or u[i] > list[i].pts.size() - 7): finish(i); return
+func hello(i: int) -> void:
+	if runs[i].has("told"): return
+	runs[i].told = true
+	var a: Dictionary = list[i]; var small := "%s   %d m   up to %d°" % [GRADE[int(a.stars)], roundi(length(i) / 10.0) * 10, int(a.steep)]
+	if done(i) == 0: small += "   First time through pays $%d" % worth(i)
+	main.hud.toast(a.name, small, 4.0); main.snd.click.play()
+func par(i: int) -> float: return length(i) / float(pay.speed[clampi(int(list[i].stars), 1, 4) - 1]) * Pay.D.par.slack / 60.0
+func first(i: int) -> int: return int(pay.first) * int(list[i].stars) if done(i) == 0 else 0
+func worth(i: int) -> int: return Pay.sum(par(i), int(list[i].stars), main.jobs.sky_conds(), 2, Pay.freshness(main.save, "side", list[i].name), first(i))
+func finish(i: int) -> void:
+	at = -1; runs.erase(i)
+	var a: Dictionary = list[i]; var called := false
+	for j in main.jobs.open(): if main.jobs.of(j).def.logic == "side" and j.dest == a.name: called = true; main.jobs.tell(j.id, "rode")
+	var fresh := done(i) == 0; var got := first(i) if called else worth(i)      # an objective pays for the driving itself
+	main.save.sides[a.name] = done(i) + 1
+	if got > 0: Pay.book(main.save, randi() & 0x3fffffff | 1, "side", a.name, got)
+	main.snd.fanfare.play(); main.hud.toast("%s: made it" % a.name, "+$%d%s   %d of %d side trails" % [got, "   First time" if fresh else "", count(), list.size()], 5.0); main.jobs.paid_up(); driven.emit(i)
+
+# ---------- signs
+## A small post at each end: a colour, a shape and a name, the way ski runs and real off-road parks do it.
+func _sign(i: int, far_end: bool) -> void:
+	var n: int = list[i].pts.size(); var e := n - 1 if far_end else 0; var s := -1 if far_end else 1; var stars := int(list[i].stars); var k := e + 5 * s
+	var p := point(i, k); var way := (point(i, k + 2 * s) - point(i, k - 2 * s)); way.y = 0.0; way = way.normalized(); var side := way.cross(Vector3.UP)
+	var q := p + side * 2.9; q.y = main.world.height(q.x, q.z); var o := Node3D.new(); o.position = q; o.rotation.y = atan2(-way.x, -way.z); o.scale = Vector3.ONE * 1.3; add_child(o)
+	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95); TruckModel.rod(o, Vector3(0, -0.6, 0), Vector3(0, 1.75, 0), 0.06, wood); TruckModel.box(o, Vector3(1.5, 0.36, 0.05), Vector3(0.12, 1.5, 0.05), wood)
+	var m := MeshInstance3D.new(); m.mesh = badge(stars); m.position = Vector3(-0.42, 1.5, 0.09); m.material_override = TruckModel.mat(COLOR[stars], 0.6); o.add_child(m)
+	var l := Label3D.new(); l.text = list[i].name; l.font_size = 64; l.pixel_size = minf(0.0034, 0.98 / maxf(l.text.length() * 34.0, 1.0)); l.outline_size = 8; l.modulate = Color(1, 0.93, 0.75); l.position = Vector3(0.24, 1.5, 0.09); o.add_child(l)
+	for x in o.get_children(): if x is GeometryInstance3D: x.visibility_range_end = 150.0
+static func shape(stars: int) -> PackedVector2Array:
+	match stars:
+		1:
+			var c := PackedVector2Array()
+			for a in 16: c.append(Vector2(cos(a * TAU / 16), sin(a * TAU / 16)) * 0.95)
+			return c
+		2: return PackedVector2Array([Vector2(-0.85, -0.85), Vector2(0.85, -0.85), Vector2(0.85, 0.85), Vector2(-0.85, 0.85)])
+		3: return PackedVector2Array([Vector2(0, -1.15), Vector2(0.95, 0), Vector2(0, 1.15), Vector2(-0.95, 0)])
+		_: return PackedVector2Array([Vector2(-0.45, -1.15), Vector2(0, -0.45), Vector2(0.45, -1.15), Vector2(1.15, 0), Vector2(0.45, 1.15), Vector2(0, 0.45), Vector2(-0.45, 1.15), Vector2(-1.15, 0)])
+static func badge(stars: int) -> ArrayMesh:
+	var s := shape(stars); var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); st.set_normal(Vector3.BACK); var ix := Geometry2D.triangulate_polygon(s)
+	for t in range(0, ix.size(), 3):
+		for q in [ix[t], ix[t + 1], ix[t + 2]]: st.set_normal(Vector3.BACK); st.add_vertex(Vector3(s[q].x, -s[q].y, 0) * 0.13)
+	return st.commit()

@@ -46,6 +46,10 @@ func _ready() -> void:
 		elif arg("jobs") != "": j.solo.call_deferred()
 		elif arg("jobpics") != "": j.pictures.call_deferred(arg("jobpics"))
 		else: j.duo.call_deferred()
+	if arg("side") + arg("sidepics") != "":      # side trails
+		var sd := SideTest.new(); sd.main = main; sd.bot = self; add_child(sd); set_physics_process(false)
+		if arg("side") != "": sd.solo.call_deferred()
+		else: sd.pictures.call_deferred(arg("sidepics"))
 	if arg("wet") != "" or arg("wetpics") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
@@ -232,8 +236,8 @@ func padtest(dir: String) -> void:
 		if focus.call() == "Logbook": break
 		await tap.call(JOY_BUTTON_DPAD_DOWN)
 	await tap.call(JOY_BUTTON_A); ok.call("the Logbook opens from the pause menu", m.page == "log"); var pages := []
-	for k in 4: pages.append([focus.call(), m.log_page]); await snap.call("pad_log%d" % k); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_A)
-	ok.call("every Logbook page is reached with the D-pad, and Back too", pages == [["Trails", 0], ["Objectives", 1], ["Trucks", 2], ["Places", 3]] and m.page == "pause", str(pages)); await tap.call(JOY_BUTTON_START); await tap.call(JOY_BUTTON_START)
+	for k in 5: pages.append([focus.call(), m.log_page]); await snap.call("pad_log%d" % k); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_A)
+	ok.call("every Logbook page is reached with the D-pad, and Back too", pages == [["Trails", 0], ["Objectives", 1], ["Trucks", 2], ["Places", 3], ["Side trails", 4]] and m.page == "pause", str(pages)); await tap.call(JOY_BUTTON_START); await tap.call(JOY_BUTTON_START)
 	m.log_page = 0; m.show_log(); await wait.call(3); await tap.call(JOY_BUTTON_B); ok.call("B goes back from the Logbook", m.page == "pause"); await tap.call(JOY_BUTTON_START); ok.call("Start unpauses", not get_tree().paused)
 	main._on_pad_change(main.pad, false); ok.call("unplugging pauses the game", m.page == "pause" and not main.using_pad); m.back()
 	var e := InputEventKey.new(); e.physical_keycode = KEY_T; e.pressed = true; Input.parse_input_event(e); await wait.call(3); ok.call("keyboard hints come back", main.say("F", "X") == "F")

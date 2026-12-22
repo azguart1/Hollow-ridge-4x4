@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.11 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.12 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.11.zip | Full source of 0.11 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.12.zip | Full source of 0.12 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -32,6 +32,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.9: the owner's Cherokee XJ and Wrangler YJ. Each model truck is now one folder in project/trucks (truck.json and a .glb), read at start and checked; trucks/README.md explains how to add one
 - 0.10: car trailer (hitch G, ramps J, straps K, swap to the parked second truck N; D-pad right does the nearest one). Works solo with a second truck left outside, and with friends. Numbers in project/trailers/car_hauler/trailer.json
 - 0.11: the free roam update. Rock gardens, four named rock playgrounds, logs (fixed and loose), mud with ruts, a proper creek with fords and current, rain. Live objectives with radio calls (rescue, supply run, flag, trail crew, photo, trail twists), a Logbook, new pay that follows how long and hard a thing is
+- 0.12: 52 side trails, 22 km, truck wide, green to red by difficulty: hill climbs up to 44 degrees, rock gardens, ledges, squeezes, gullies, logs, mud. Signs, map lines, a Logbook page, pay for the first ride, an objective that sends you to them. Trees between the camera and the truck fade out
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -44,9 +45,12 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - Build and test for 6 players; the limit is a setting and can drop to 4. One player hosts, no paid servers.
 - The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
 
-## To do, in order
-1. Have the owner and his brother play 0.11, then tune: pay (`multiplier` in data/jobs/money.json), rock grip (data/obstacle_types.json), mud and water (data/wet.json)
-2. Ideas not started: more maps, Steam Workshop (trucks, trailers, cargo, places and obstacles are data files already), new names and looks for the real truck brands before selling
+## To do, in order (asked for on 2026-12-22)
+1. 0.13: tire pits with squishy tires, log traps filled with mud, more hard obstacles
+2. 0.14: six trailers for different jobs. One short and lifted for deliveries. One with a seat, so a friend can sit on it, steer and drive it (its own thing). Only that one steers, the others follow normally
+3. A friendly map editor and a vehicle editor in the game, using the same tools and files we use, so players can build things for the Steam Workshop. Workshop things stay data only, never scripts
+4. Have the owner and his brother play, then tune: pay (`multiplier` in data/jobs/money.json), rocks, mud, side trails
+5. Ideas not started: more maps, new names and looks for the real truck brands before selling
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
@@ -56,6 +60,8 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - project/scripts/net.gd: playing together. Each PC simulates its own truck and sends its position 25 times a second; friends are "ghosts" (frozen Trucks) rolled forward to where they should be now. The host owns the `run` dictionary (group trail state) and sends it whole after each change. UDP port 7777, player limit is MAX
 - project/scripts/crew.gd: bumping, straps, winching friends, righting rolled trucks. Each PC only pushes its own truck; both sides compute the same forces
 - project/scripts/obstacles.gd, log.gd, wheel_contact.gd: rocks and logs. Types in data/obstacle_types.json, placed by tools/obstacles.py. RUN THAT TOOL AGAIN AFTER ANY CHANGE TO THE GROUND
+- project/scripts/side_trails.gd, job_types/job_side.gd: the side trails. Names, numbers and what lies on them in data/side.json. Made by tools/sidegen.py (ground, mud, trees) and tools/sideobs.py (rocks and logs, run by obstacles.py)
+- THE MAP IS BUILT IN THIS ORDER: tools/worldgen.py (it runs wetgen.py), then `python3 tools/sidegen.py FOLDER`, then `python3 tools/obstacles.py`. FOLDER is the map from before side trails: the `data` folder of git tag v0.11. Needs numpy, scipy, pillow, numba
 - project/scripts/mud.gd, river.gd, weather.gd, wet_fx.gd: mud, water, rain. Every patch, ford and number in data/wet.json, shaped into the ground by tools/wetgen.py (see its top: it needs the untouched ground from before 0.11)
 - project/scripts/jobs.gd, job_types/, pay.gd, logbook.gd, victim.gd (stranded trucks), hazards.gd (joins objectives to rocks, mud and rain): free roam objectives. Cargo, places, words and pay in data/jobs, with a README. The host decides, everyone sees the same list
 - project/scripts/haul.gd, trailer.gd, trailer_model.gd, trailer_library.gd: the trailer, the parked second truck, straps. A wheel standing on something that moves is `Wheel.on` in truck.gd
@@ -73,6 +79,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - godot --headless --path project --fixed-fps 60 -- --saves   (12 save slot checks; does nothing if real saves exist on that computer)
 - Playing together, at normal speed, each copy with its own XDG_DATA_HOME: --net=host --n=6 --run=1, then five of --net=127.0.0.1:7777 --n=6 --run=1 --me=NAME   (test drivers run a trail as a group)
 - Bumping, towing and rescues: --crew=host and --crew=ADDRESS
+- Side trails: --side. Drive every one: --side --only=drive [--from= --to= --truck= --back --stock]. How steep each truck climbs: --side --only=steep. Pictures: --sidepics=FOLDER
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet. Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
 - Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
@@ -81,8 +88,8 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - Any run with -- options uses slot 0, a test save, so real saves are safe
 - godot --path project -- --look=FOLDER   (pictures of the K10)
 
-Results for 0.11, all passed: self 20, pad 31, saves 12, fix 17, trucks 7, haul 62, rocks 60, wet 34, jobs 105. Two players: crew 28, edge 19, fix 8, haul2 50, logs2 22, jobs2 34. Six players through a pretend bad connection with one quitting: 84.
-All six trails with the stock K10: finished with no resets and no damage.
+Results for 0.12: self 20, pad 31, saves 12, fix 17, trucks 7, haul 62, rocks 60, wet 34, jobs 105, side 11, all passed.
+All six main trails, stock K10: no resets, no damage. All 52 side trails were driven to the end by the test driver, green to orange in a stock K10, red in a built one, both ways, and most in the Old Mule: a few spots need the winch. A stock truck gets badly stuck on the red climbs, as meant.
 Not tested by Claude: running on Windows, sound, a real controller or its rumble, a person driving, playit.gg, two real PCs.
 
 ## Putting out a new version

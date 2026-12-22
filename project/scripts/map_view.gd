@@ -31,6 +31,7 @@ func t(p: Vector2, s: String, z := 17, c := Color(0.97, 0.94, 0.86)) -> void:
 func _draw() -> void:
 	var r := _r(); draw_texture_rect(tex, r, false); draw_rect(r, Color(0.8, 0.7, 0.5), false, 3)
 	var d: Dictionary = main.world.data; var camp := to(Vector3(d.camp[0], 0, d.camp[2])); draw_rect(Rect2(camp - Vector2(7, 7), Vector2(14, 14)), Color(1, 0.75, 0.3)); t(camp + Vector2(12, 6), "Camp")
+	_sides()
 	for i in d.trails.size():
 		var p := to(main.starts[i]); draw_circle(p, 8, Color(1, 0.42, 0.06)); draw_string(ThemeDB.fallback_font, p + Vector2(-4, 5), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	for l in d.landmarks:
@@ -59,7 +60,31 @@ func _draw() -> void:
 	if J.open().is_empty(): t(Vector2(x, y), "Quiet for now. Something will come up", 17, Color(0.8, 0.8, 0.75)); y += 30
 	var foot := r.end.y - 48
 	if main.using_pad: t(Vector2(x, foot - 24), "Left stick: move", 16)
-	t(Vector2(x, foot), "%s: follow an objective, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d. The rest are out there" % [main.save.found.size(), d.landmarks.size()], 16, Color(0.6, 0.95, 1))
+	t(Vector2(x, foot), "%s: follow an objective, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d     Side trails driven: %d of %d" % [main.save.found.size(), d.landmarks.size(), main.side.count(), main.side.list.size()], 16, Color(0.6, 0.95, 1))
+## Side trails: the colour says how hard. A dark edge means it still has to be driven, a light one that it is done.
+var _lines := []
+var _lines_for := Rect2()
+func _sides() -> void:
+	var S: SideTrails = main.side; var r := _r()
+	if _lines_for != r:
+		_lines_for = r; _lines = []
+		for a in S.list:
+			var l := PackedVector2Array()
+			for k in range(0, a.pts.size(), 2): l.append(to(Vector3(a.pts[k][0], 0, a.pts[k][2])))
+			l.append(to(Vector3(a.pts[-1][0], 0, a.pts[-1][2]))); _lines.append(l)
+	var hot := side_under()
+	for i in _lines.size(): draw_polyline(_lines[i], Color(1, 0.95, 0.75, 0.95) if S.done(i) > 0 or i == hot else Color(0, 0, 0, 0.45), 7.0 if i == hot else 5.2, true)
+	for i in _lines.size(): draw_polyline(_lines[i], SideTrails.COLOR[int(S.list[i].stars)].lightened(0.1), 4.0 if i == hot else 3.0, true)
+	if hot >= 0:
+		var a: Dictionary = S.list[hot]; var n := S.done(hot); var p: Vector2 = _lines[hot][_lines[hot].size() / 2] + Vector2(14, -10); p.x = minf(p.x, r.end.x - 230)
+		draw_rect(Rect2(p + Vector2(-8, -20), Vector2(236, 48)), Color(0.04, 0.05, 0.05, 0.82)); t(p, a.name, 18); t(p + Vector2(0, 20), "%s   %d m   %d°   %s" % [SideTrails.GRADE[int(a.stars)], roundi(S.length(hot)), int(a.steep), "Done" if n > 0 else "$%d" % S.worth(hot)], 14, Color(0.9, 0.9, 0.82))
+## The side trail under the mouse or the crosshair, or -1.
+func side_under() -> int:
+	if _over() != 0: return -1
+	var q := _r().position + aim * _r().size if main.using_pad else get_local_mouse_position(); var near := 7.0; var out := -1
+	for i in _lines.size():
+		for k in range(1, _lines[i].size()): var e := Geometry2D.get_closest_point_to_segment(q, _lines[i][k - 1], _lines[i][k]).distance_to(q); if e < near: near = e; out = i
+	return out
 ## A round mark with the letter of its kind.
 func badge(p: Vector2, L: JobType, big: float) -> void:
 	draw_circle(p, big + 2.0, Color(0, 0, 0, 0.8)); draw_circle(p, big, L.def.color); var z := int(big * 1.45); var w := ThemeDB.fallback_font.get_string_size(L.def.mark, 0, -1, z).x; draw_string(ThemeDB.fallback_font, p + Vector2(-w * 0.5, z * 0.36), L.def.mark, HORIZONTAL_ALIGNMENT_LEFT, -1, z, Color.BLACK)

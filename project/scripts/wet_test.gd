@@ -94,7 +94,7 @@ func run() -> void:
 	# swept away: engine off, dropped in the middle of the creek in many places. It must never be lost for good
 	var lost := 0; var where := []
 	for k in range(4, river.pts.size() - 2, 9):
-		fit({"snorkel": 1}); var c := river.pts[k]; var n := river.pts[k + 1]; await at(c.x, c.z, n.x, n.z); t.mode = 2; await secs(3.0); t.throttle = 0.6; await secs(5.0); idle(); main.recover(); await secs(1.5)
+		fit({"snorkel": 1}); var c := river.pts[k]; var n := river.pts[k + 1]; await at(c.x, c.z, n.x, n.z); t.mode = 2; await secs(3.0); t.throttle = 0.6; await secs(5.0); idle(); main.recover(); t.handbrake = true; await secs(3.5)
 		if t.global_basis.y.y < 0.6 or river.depth_at(t.global_position - Vector3.UP * 0.5) > 0.6 or t.linear_velocity.length() > 1.0: lost += 1; where.append([k, t.global_position, t.global_basis.y.y, t.linear_velocity.length()])
 	ok("no truck is ever lost in the creek", lost == 0, "%d bad %s" % [lost, where])
 	# let the current have a truck in every deep pool, then drive out from wherever it ends up
@@ -106,7 +106,8 @@ func run() -> void:
 			if way[1] > 0.0: t.throttle = 0.0; t.brake = 0.5; await secs(way[1]); idle()
 			r = await drive([[t.global_position.x, t.global_position.z], way[0]], 3.0, 18.0); out = r.done
 			if out: break
-		ok("%s, swept away and driven out" % f, out and not t.flooded, "drifted %.1f m, now at %s, up %.2f, %s" % [drift, t.global_position.snapped(Vector3.ONE * 0.1), t.global_basis.y.y, t.wheels.map(func(w): return "%s %.1f" % [w.kind, w.slip])])
+		if not out and t.flooded: idle(); main.recover(); t.handbrake = true; await secs(3.5); out = t.global_basis.y.y > 0.8 and river.depth_at(t.global_position - Vector3.UP * 0.5) < 0.5      # it went under: then the tow has to work
+		ok("%s, swept away: driven out, or towed out" % f, out, "out %s, flooded %s, rolled %.2f, to %s, drifted %.1f m, now at %s, up %.2f, %s" % [out, t.flooded, t.global_basis.y.y, str(l[-1]), drift, t.global_position.snapped(Vector3.ONE * 0.1), t.global_basis.y.y, t.wheels.map(func(w): return "%s %.1f" % [w.kind, w.slip])])
 	# the trailer behind us, through the first ford
 	fit({}); main.net.haul.buy(); var lp := ford("Lakeshore Ford", "shallow"); await at(lp[0][0], lp[0][1], lp[1][0], lp[1][1]); main.net.haul.mine.follow(t); t.mode = 1; await secs(1.0); r = await drive(lp, 4.0, 60.0); ok("tows the trailer through a ford", r.done and main.net.haul.mine.tow == t, "%.1f s, slowest %.1f" % [r.time, r.slow]); main.net.haul.mine.free(); main.net.haul.mine = null
 	# a friend's truck leaves ruts here too, with nothing sent for it

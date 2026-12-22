@@ -43,6 +43,7 @@ var net: Net
 var updater: Updater
 var upkeep := Upkeep.new()
 var obstacles: Obstacles        # rocks and logs
+var side: SideTrails            # the narrow trails through the hills
 var jobs: Jobs                  # what there is to do out there: jobs.gd
 var twist := ""                 # the trail being driven is done differently: job_twist.gd
 var twist_ok := true
@@ -69,6 +70,7 @@ func _ready() -> void:
 	net = Net.new(); net.main = self; add_child(net)
 	wet = WetFx.new(); wet.main = self; add_child(wet)
 	add_child(obstacles); obstacles.build()
+	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start()
 	respawn_truck(true); net.haul.load_rig(); jobs.load_board()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
@@ -79,7 +81,7 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {},
+	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {},
 		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
 func path(n: int) -> String: return "user://save%d.json" % n
 func used(n: int) -> bool: return FileAccess.file_exists(path(n))
@@ -439,7 +441,7 @@ func _camera(dt: float) -> void:
 	if cam_idle > 1.6 and truck.linear_velocity.length() > 2.0:
 		cam_yaw = lerp_angle(cam_yaw, 0.0, 1.0 - exp(-dt * 2.0)); cam_pitch = lerpf(cam_pitch, 0.0, 1.0 - exp(-dt * 2.0))
 	if cam_mode == 2:
-		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), truck.spec.eye); cam.fov = 74; return
+		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), truck.spec.eye); cam.fov = 74; world.tree_mat.set_shader_parameter("target", Vector3(0, -9999, 0)); return
 	cam.fov = 68
 	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" else 1.0) + net.haul.cam_back()
 	var f := -truck.global_basis.z; f.y = 0; f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
@@ -453,7 +455,7 @@ func _camera(dt: float) -> void:
 	if flat.length() > dist * 1.5: cam_pos = p + flat.normalized() * dist * 1.5
 	cam_pos.y = maxf(cam_pos.y, world.height(cam_pos.x, cam_pos.z) + 0.9)
 	cam_look = cam_look.lerp(p + Vector3.UP * 1.0 + f * 1.2, 1.0 - exp(-dt * 14.0)) if cam_look.distance_to(p) < 20 else p
-	cam.global_position = cam_pos; cam.look_at(cam_look)
+	cam.global_position = cam_pos; cam.look_at(cam_look); world.tree_mat.set_shader_parameter("target", p + Vector3.UP * 0.9)
 
 func _audio(dt: float) -> void:
 	var on: bool = state == "play" and not get_tree().paused
