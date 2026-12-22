@@ -43,6 +43,7 @@ func keep(save: Dictionary) -> void:
 func buy() -> void:
 	if mine or int(main.save.money) < price(): return
 	main.save.money -= price(); _make_mine(Trailer.known("")); tell(); main.hud.toast("You own a trailer", "It is left of the garage. Back up to it to hitch it", 6.0)
+func buy_for_test() -> void: main.save.money += price(); buy()
 ## The garage sells one kind for now: the first in the list.
 func price() -> int: return Trailer.TRAILERS[Trailer.known("")].price
 func bring_back() -> void:
@@ -99,6 +100,7 @@ func trailers() -> Array:
 	return out
 ## The truck strapped to a trailer, or null.
 func rider(tr: Trailer) -> Truck:
+	if tr.load <= Jobs.VIC: return main.jobs.victims.get(tr.load)      # a stranded truck
 	match tr.load:
 		0: return null
 		-1: return parked if tr == mine else rigs[tr.owner_id].truck
@@ -124,7 +126,7 @@ func on_deck(t: Truck) -> Array:
 func _speed(t: Truck, tr: Trailer) -> float: return ((t.last_vel if t.freeze else t.linear_velocity) - tr.speed_at(t.global_position)).length()
 ## A truck standing still on this trailer with all four wheels: its load number, or 0.
 func loose(tr: Trailer) -> int:
-	if tr == null or tr.load != 0: return 0
+	if tr == null or tr.load != 0 or tr.extra > 0.0: return 0
 	var all := {-2: main.truck, -1: parked} if tr == mine else {net.me(): main.truck}
 	if tr == mine:
 		for id in net.ghosts: all[id] = net.ghosts[id]
@@ -133,6 +135,7 @@ func loose(tr: Trailer) -> int:
 		if t and t.visible and t != tr.tow: var o := on_deck(t); if o[0] == tr and o[1] == 4 and _speed(t, tr) < 0.6: return k
 	return 0
 func name_of(tr: Trailer, k: int) -> String:
+	if k <= Jobs.VIC: return net.who(k)
 	if k == -1: return "the " + parked.spec.name if parked and tr == mine else "the truck"
 	return "your truck" if k == -2 or k == _me and tr != mine else net.who(k)
 
@@ -152,14 +155,19 @@ func _dress(tr: Trailer) -> void:
 	var t := rider(tr)
 	if tr == mine: tr.weigh(t)
 	if t: tr.from = tr.global_transform.affine_inverse() * t.global_transform; tr.ease_in = 0.0
-	if t and tr.from.origin.distance_to(tr.off.origin) > 1.5: tr.ease_in = 1.0
+	if t and not t is Victim and tr.from.origin.distance_to(tr.off.origin) > 1.5: tr.ease_in = 1.0
 	if t: for w in t.wheels: w.length = clampf(w.length, 0.0, t.travel)
-	tr.show_straps(t); tr.set_meta("dressed", t.body_node.get_instance_id() if t else 0)
+	tr.show_straps(null if t is Victim else t); tr.set_meta("dressed", t.body_node.get_instance_id() if t else 0)
 	if t == main.truck: net.crew.let_go(t); main.truck.winch_on = false
 ## Owner only: strap down what is standing there, or let it go.
 func _owner_straps(asked_by := 0) -> void:
+	if mine.load == 0 and asked_by == 0 and loose(mine) == 0 and _to_board(): _board_victim(_to_board()); return
 	if mine.load != 0:
 		if mine.linear_velocity.length() > 1.5: _say("Stop first", "Then let the truck go"); return
+		if mine.load <= Jobs.VIC and rider(mine):      # it has to go down the ramps
+			if not mine.ramps_down: _say("Lower the ramps first", ""); return
+			if mine.ease_in >= 1.0: _roll_off(rider(mine))
+			return
 		var who := name_of(mine, mine.load); _release(mine); tell(); main.snd.click.play(); _say("Straps off", who.left(1).to_upper() + who.substr(1) + " can roll off now"); return
 	var k := loose(mine)
 	if k == 0 or asked_by != 0 and k != asked_by: _say("Nothing to strap down", "All four wheels on the deck, and standing still"); return
@@ -187,7 +195,8 @@ func _carry(dt: float) -> void:
 		var t := rider(tr)
 		if tr.get_meta("dressed", 0) != (t.body_node.get_instance_id() if t else 0): _dress(tr)      # they left, or came back with a different truck
 		if t == null: continue
-		held[t] = tr; tr.ease_in = minf(tr.ease_in + dt * 2.5, 1.0)
+		held[t] = tr; tr.ease_in = minf(tr.ease_in + dt * (2.5 if not t is Victim else 0.18), 1.0)
+		if t is Victim: _carry_victim(tr, t); continue
 		if t == main.truck or t == parked:
 			if not t.freeze: t.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; t.freeze = true; t.collision_layer = 0; t.collision_mask = 0
 			t.winch_on = false; t.hook = 0; t.rpm = move_toward(t.rpm, 800.0, dt * 2000.0); t.steer_now = move_toward(t.steer_now, 0.0, dt)
@@ -196,6 +205,37 @@ func _carry(dt: float) -> void:
 		t.global_transform = tr.global_transform * at; t.last_vel = tr.speed_at(t.global_position); t.turn = tr.turn if tr.ghost else tr.angular_velocity; t.visible = true
 	for t: Truck in [main.truck, parked]:
 		if t and t.freeze and not held.has(t): _thaw(t)
+	for v: Victim in main.jobs.victims.values():
+		if v.riding and not held.has(v): v.riding = false; v.freeze = not v.ours; if v.ours: _thaw(v)
+## A hand winch pulls a stranded truck up the ramps, and lets it roll down again when it is home.
+func _carry_victim(tr: Trailer, v: Victim) -> void:
+	if not v.freeze: v.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; v.freeze = true
+	v.riding = true; v.collision_layer = 0; v.collision_mask = 0; v.steer_now = 0.0; for w in v.wheels: w.steer = 0.0; w.slip = 0.0
+	var k: float = 1.0 - tr.ease_in if tr.rolling_off else tr.ease_in; v.global_transform = tr.global_transform * (v.climb(tr, k) if k < 1.0 else tr.off); v.last_vel = tr.speed_at(v.global_position); v.turn = tr.turn if tr.ghost else tr.angular_velocity
+	if k >= 1.0 and tr.straps == null: tr.show_straps(v)
+	elif k < 1.0 and tr.straps: tr.show_straps(null)
+	if tr != mine: return
+	var j: Dictionary = main.jobs.job(v.job_id)
+	if not tr.rolling_off and k >= 1.0 and mine.ramps_down and (j.is_empty() or j.done): _roll_off(v)
+	elif tr.rolling_off and k <= 0.31: v.settle = 1.0; tr.rolling_off = false; _release(mine); tell()
+func _roll_off(_v: Victim) -> void: mine.rolling_off = true; mine.ease_in = 0.0; mine.serial += 1; tell(); main.snd.click.play()
+## The stranded truck our trailer's winch can reach now, or null.
+func _to_board() -> Victim:
+	if mine == null or mine.load != 0 or mine.extra > 0.0 or not mine.ramps_down: return null
+	for v: Victim in main.jobs.victims.values(): if not v.riding and v.reachable(mine): return v
+	return null
+func _board_victim(v: Victim) -> void:
+	for t in [main.truck] + net.ghosts.values(): if t.hook == v.vic and t == main.truck: net.crew.let_go(t)
+	mine.rolling_off = false; _strap(mine, v.vic, v.seat(mine)); tell(); main.snd.click.play(); _say("Winching it aboard", "It gets strapped down by itself")
+## A stranded truck was taken out of the world.
+func lost(vic: int) -> void:
+	if mine and mine.load == vic: _release(mine); tell()
+	if main.truck.hook == vic: net.crew.let_go(main.truck)
+# for cargo that needs a trailer
+func trailer_of(pid: int) -> Trailer: return mine if pid == net.me() else rigs[pid].trailer if rigs.has(pid) else null
+func has_trailer(pid: int) -> bool: return trailer_of(pid) != null
+func empty_trailer(pid: int) -> Trailer:
+	var tr := trailer_of(pid); return tr if tr and tr.load == 0 and (tr.tow == main.truck if tr == mine else rigs[pid].d.tow == 1) else null
 
 # ---------- buttons
 func _say(a: String, b := "") -> void: main.hud.toast(a, b)
@@ -222,7 +262,7 @@ func press(k: Key) -> void:
 			else: press(_short())
 func _short() -> Key:
 	var t: Truck = main.truck
-	if mine and mine.tow == t: return KEY_K if loose(mine) != 0 else KEY_J
+	if mine and mine.tow == t: return KEY_K if loose(mine) != 0 or _to_board() else KEY_J
 	if _can_hitch(t) or mine and mine.rolled() and mine.tow == null: return KEY_G
 	return KEY_K if riding() or on_deck(t)[1] == 4 else KEY_J
 ## With the ramps down somebody is loading, so switching trucks is more useful than unhitching.
@@ -284,6 +324,7 @@ func _hint() -> String:
 	if mine and mine.tow == t:
 		var k := loose(mine)
 		if k != 0: return "Press %s to strap down %s" % [h.call("K"), name_of(mine, k)]
+		if _to_board(): return "Press %s to winch %s aboard" % [h.call("K"), name_of(mine, _to_board().vic)]
 		if mine.ramps_down: return "Ramps are down. Press %s to raise them%s" % [h.call("J"), ", " + swap_ if swap_ != "" and mine.load == 0 else ""]
 		if _still > 0.5 and _still < 7.0: return "D-pad right for the ramps. Hold it to unhitch" if main.using_pad else "Press J for the ramps, G to unhitch"
 		return ""
@@ -320,6 +361,7 @@ func _bumps() -> void:
 	for o in [main.truck, parked, mine]:
 		if o and not o.freeze: ours.append(o)
 	for id in rigs: theirs.append_array([rigs[id].trailer, rigs[id].truck])
+	for v in main.jobs.victims.values(): if not v.ours and not v.riding: theirs.append(v)
 	for a in ours:
 		for b in theirs + (net.ghosts.values() if a != main.truck else []):
 			if b == null or not b.visible or mine and a == mine and rider(mine) == b: continue
@@ -348,9 +390,9 @@ func row() -> int:
 
 # ---------- messages
 func _about() -> Dictionary:
-	var d := {"own": mine != null, "kind": mine.id if mine else "", "ramps": false, "tow": 0, "load": 0, "serial": 0, "spot": PackedFloat32Array(), "truck": {}}
+	var d := {"own": mine != null, "kind": mine.id if mine else "", "ramps": false, "tow": 0, "load": 0, "serial": 0, "spot": PackedFloat32Array(), "truck": {}, "off": false}
 	if parked: d.truck = {"name": "Parked", "truck": parked.id, "up": main.upgrades(parked.id).duplicate(), "paint": main.paint_of(parked.id)}
-	if mine: d.ramps = mine.ramps_down; d.tow = 0 if mine.tow == null else 1 if mine.tow == main.truck else 2; d.load = mine.load; d.serial = mine.serial; d.spot = PackedFloat32Array(from_spot(mine.off))
+	if mine: d.ramps = mine.ramps_down; d.tow = 0 if mine.tow == null else 1 if mine.tow == main.truck else 2; d.load = mine.load; d.serial = mine.serial; d.spot = PackedFloat32Array(from_spot(mine.off)); d.off = mine.rolling_off
 	return d
 ## Something changed: tell everyone.
 func tell() -> void:
@@ -361,9 +403,9 @@ func greet(id: int) -> void:
 func _rig(d: Dictionary) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not net.on or not net.players.has(id): return
-	for k in ["own", "ramps"]: if not (d.get(k) is bool): return
+	for k in ["own", "ramps", "off"]: if not (d.get(k) is bool): return
 	for k in ["tow", "load", "serial"]: if not (d.get(k) is int): return
-	if d.tow < 0 or d.tow > 2 or d.load < -2 or d.load == id or d.load > 0 and not net.players.has(d.load) or not (d.get("truck") is Dictionary): return
+	if d.tow < 0 or d.tow > 2 or d.load < -2 and (d.load > Jobs.VIC or d.load < Jobs.LAST_VIC) or d.load == id or d.load > 0 and not net.players.has(d.load) or not (d.get("truck") is Dictionary): return
 	if d.load != 0 and not good_spot(d.get("spot")): return
 	var had: bool = rigs.has(id)
 	if not had: rigs[id] = {"d": {}, "trailer": null, "truck": null, "ms": -1, "f": PackedFloat32Array(), "flags": 0}
@@ -378,6 +420,8 @@ func _rig(d: Dictionary) -> void:
 		var tr: Trailer = r.trailer; tr.ramps_down = d.ramps
 		if tr.load != d.load or tr.serial != d.serial:
 			var was_me: bool = rider(tr) == main.truck; tr.load = d.load; tr.serial = d.serial
+			if d.off: tr.off = to_spot(d.spot); tr.rolling_off = true; tr.ease_in = 0.0; return      # same truck, on its way down
+			tr.rolling_off = false
 			if d.load != 0: tr.off = to_spot(d.spot)
 			_dress(tr)
 			if rider(tr) == main.truck and not was_me: main.snd.click.play(); _say("Strapped down on %s's trailer" % net.who(id), "Sit back and enjoy the ride")

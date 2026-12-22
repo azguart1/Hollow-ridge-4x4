@@ -1,0 +1,5 @@
+{
+  "id": "crew", "logic": "clear", "name": "Trail crew", "order": 3, "weight": 0.8, "most": 1, "color": [0.85, 0.62, 0.4], "mark": "T",
+  "stars": 2, "work": 3.0,
+  "radio": ["There is a tree down across {trail}. Can someone clear it?", "{trail} is blocked by a log. Push it, pull it, just get it off the track"]
+}

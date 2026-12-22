@@ -2,7 +2,7 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.10 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.11 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
@@ -30,6 +30,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.7 and 0.8 (released together as 0.8): trucks die at 100% damage, repair kits (hold V next to a truck), fuel with an on/off switch, jerry cans, a pump at camp, flooded engines dry out on land, a garage page in three columns, and the game updates itself from GitHub
 - 0.9: the owner's Cherokee XJ and Wrangler YJ. Each model truck is now one folder in project/trucks (truck.json and a .glb), read at start and checked; trucks/README.md explains how to add one
 - 0.10: car trailer (hitch G, ramps J, straps K, swap to the parked second truck N; D-pad right does the nearest one). Works solo with a second truck left outside, and with friends. Numbers in project/trailers/car_hauler/trailer.json
+- 0.11: the free roam update. Rock gardens, four named rock playgrounds, logs (fixed and loose), mud with ruts, a proper creek with fords and current, rain. Live objectives with radio calls (rescue, supply run, flag, trail crew, photo, trail twists), a Logbook, new pay that follows how long and hard a thing is
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -43,9 +44,8 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
 
 ## To do, in order
-1. Rocks and downed logs (being built, branch rocks)
-2. Mud with ruts, creek fords with current, rain (being built, branch wet)
-3. Free roam objectives, a logbook and new pay (being built, branch jobs). Pay follows how long and hard a thing is, repeats of the same one pay less
+1. Have the owner and his brother play 0.11, then tune: pay (`multiplier` in data/jobs/money.json), rock grip (data/obstacle_types.json), mud and water (data/wet.json)
+2. Ideas not started: more maps, Steam Workshop (trucks, trailers, cargo, places and obstacles are data files already), new names and looks for the real truck brands before selling
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
@@ -54,6 +54,9 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - project/scripts/main.gd: input, trails, money, saving, camera, sound
 - project/scripts/net.gd: playing together. Each PC simulates its own truck and sends its position 25 times a second; friends are "ghosts" (frozen Trucks) rolled forward to where they should be now. The host owns the `run` dictionary (group trail state) and sends it whole after each change. UDP port 7777, player limit is MAX
 - project/scripts/crew.gd: bumping, straps, winching friends, righting rolled trucks. Each PC only pushes its own truck; both sides compute the same forces
+- project/scripts/obstacles.gd, log.gd, wheel_contact.gd: rocks and logs. Types in data/obstacle_types.json, placed by tools/obstacles.py. RUN THAT TOOL AGAIN AFTER ANY CHANGE TO THE GROUND
+- project/scripts/mud.gd, river.gd, weather.gd, wet_fx.gd: mud, water, rain. Every patch, ford and number in data/wet.json, shaped into the ground by tools/wetgen.py (see its top: it needs the untouched ground from before 0.11)
+- project/scripts/jobs.gd, job_types/, pay.gd, logbook.gd, victim.gd (stranded trucks), hazards.gd (joins objectives to rocks, mud and rain): free roam objectives. Cargo, places, words and pay in data/jobs, with a README. The host decides, everyone sees the same list
 - project/scripts/haul.gd, trailer.gd, trailer_model.gd, trailer_library.gd: the trailer, the parked second truck, straps. A wheel standing on something that moves is `Wheel.on` in truck.gd
 - project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
 - project/scripts/updater.gd: checks GitHub for a newer release and swaps the game file
@@ -69,6 +72,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - godot --headless --path project --fixed-fps 60 -- --saves   (12 save slot checks; does nothing if real saves exist on that computer)
 - Playing together, at normal speed, each copy with its own XDG_DATA_HOME: --net=host --n=6 --run=1, then five of --net=127.0.0.1:7777 --n=6 --run=1 --me=NAME   (test drivers run a trail as a group)
 - Bumping, towing and rescues: --crew=host and --crew=ADDRESS
+- Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet. Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
 - Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
 - The updater: see the top of tools/update_test.py
@@ -76,8 +80,8 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - Any run with -- options uses slot 0, a test save, so real saves are safe
 - godot --path project -- --look=FOLDER   (pictures of the K10)
 
-Results for 0.5: 18 rule, 25 controller and 12 save checks, 19 odd-case checks, and 84 checks with 6 players through a pretend bad connection (60 to 110 ms each way, 3% lost, one player quitting) all passed. Rule, controller, save and two-player checks were also run on the exported exe's game data, run on Linux.
-Trails were last driven on 0.3 (0.4 and 0.5 did not touch driving). Trails 0, 1, 3, 4, 5 stock and 3, 4, 5 upgraded: finished with no resets. Trail 2 (Muddy Creek) stock: finished with 1 reset.
+Results for 0.11, all passed: self 20, pad 31, saves 12, fix 17, trucks 7, haul 62, rocks 60, wet 34, jobs 105. Two players: crew 28, edge 19, fix 8, haul2 50, logs2 22, jobs2 34. Six players through a pretend bad connection with one quitting: 84.
+All six trails with the stock K10: finished with no resets and no damage.
 Not tested by Claude: running on Windows, sound, a real controller or its rumble, a person driving, playit.gg, two real PCs.
 
 ## Putting out a new version

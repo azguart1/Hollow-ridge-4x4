@@ -29,16 +29,17 @@ func who_needs(kind: String) -> int:
 	var t: Truck = main.truck; var need := func(x: Truck) -> float: return x.damage - PATCHED if kind == "repair" else 0.75 - x.fuel
 	var best := -1; var worst := 0.02
 	if need.call(t) > worst: best = 0; worst = need.call(t)
-	for id in main.net.ghosts:
-		var g: Truck = main.net.ghosts[id]
+	var all: Dictionary = main.net.others()      # friends and stranded trucks
+	for id in all:
+		var g: Truck = all[id]
 		if g.visible and g.global_position.distance_to(t.global_position) < REACH and need.call(g) > worst: best = id; worst = need.call(g)
 	return best
 func can_do(kind: String) -> bool:
 	var t: Truck = main.truck
 	if t.linear_velocity.length() > 0.8 or main.net.held(): return false
-	if kind == "repair": return main.save.kits > 0 and who_needs(kind) >= 0
+	if kind == "repair": return main.save.kits > 0 and who_needs(kind) != -1
 	if kind == "pump": return fuel_on() and at_pump() and t.fuel < 0.98
-	return fuel_on() and main.save.cans > 0 and who_needs(kind) >= 0
+	return fuel_on() and main.save.cans > 0 and who_needs(kind) != -1
 func step(dt: float, fix: bool, pour: bool) -> void:
 	if not fix and not pour: job = ""; done = 0.0; _locked = false; return
 	if _locked: return
@@ -65,11 +66,11 @@ func _finish() -> void:
 		"repair":
 			main.save.kits -= 1
 			if _for == 0: patch(t); main.hud.toast("Patched up", "Good enough to limp out")
-			else: main.net.lend(_for, "repair"); main.hud.toast("You patched up %s" % main.net.who(_for), "")
+			else: main.jobs.lent.kits += 1; main.net.lend(_for, "repair"); main.hud.toast("You patched up %s" % main.net.who(_for), "")
 		"pour":
 			main.save.cans -= 1
 			if _for == 0: t.fuel = minf(1.0, t.fuel + CAN); main.hud.toast("Fuel added", "")
-			else: main.net.lend(_for, "pour"); main.hud.toast("You gave %s fuel" % main.net.who(_for), "")
+			else: main.jobs.lent.cans += 1; main.net.lend(_for, "pour"); main.hud.toast("You gave %s fuel" % main.net.who(_for), "")
 	main.store()
 static func patch(t: Truck) -> void: t.damage = maxf(minf(t.damage, PATCHED), t.damage - PATCH); TruckModel.dent(t.body_node, t.damage)
 ## A friend helped us.
@@ -93,6 +94,6 @@ func line() -> String:
 		if can_do("pump"): return "Hold %s to fill up at the pump" % b
 		for kind in ["repair", "pour"]:
 			if not can_do(kind): continue
-			var id := who_needs(kind); var g: Truck = main.net.ghosts.get(id)
+			var id := who_needs(kind); var g: Truck = main.net.other(id)
 			if g and (g.dead() if kind == "repair" else g.fuel < 0.3): return ("Hold %s to patch up %s" % [v, main.net.who(id)]) if kind == "repair" else ("Hold %s to give %s fuel" % [b, main.net.who(id)])
 	return ""

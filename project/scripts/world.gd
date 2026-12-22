@@ -9,11 +9,16 @@ var h: PackedFloat32Array
 var splat: Image
 var data: Dictionary
 var water := 12.0
-var creek: PackedVector3Array = []
+var height_tex: ImageTexture
+var mats := []                  # the ground's two materials, near and far
+var mud: Mud
+var river: River
+var weather: Weather
 var trees: PackedFloat32Array
 var tree_cells := {}
 var landmark_nodes: Array = []
 var crate_nodes: Array = []
+var obstacles: Obstacles        # rocks and logs: it clears trees where its playgrounds are
 
 func height(x: float, z: float) -> float:
 	var fx := clampf((x + HALF) / S, 0.0, N - 1.001); var fz := clampf((z + HALF) / S, 0.0, N - 1.001)
@@ -31,21 +36,11 @@ func ground_at(p: Vector3) -> Array:
 	var c := splat.get_pixel(clampi(roundi((p.x + HALF) / S), 0, N - 1), clampi(roundi((p.z + HALF) / S), 0, N - 1))
 	var mu := lerpf(0.86, 0.98, c.r); var drag := lerpf(0.035, 0.008, c.r)
 	mu = lerpf(mu, 0.6, clampf(c.b * (1.0 - c.r * 0.5), 0.0, 1.0)); drag = lerpf(drag, 0.05, c.b)
-	mu = lerpf(mu, 0.58, c.g); drag = lerpf(drag, 0.13, c.g)
+	var m := minf(1.0, c.g * 5.0); mu = lerpf(mu, 0.58, m); drag = lerpf(drag, 0.05, m)      # mud: the rest of it is in mud.gd
 	return [mu, drag]
 
-func water_level(p: Vector3) -> float:
-	var best := 36.0; var lv := -999.0
-	if height(p.x, p.z) < water:
-		return water
-	for c in creek:
-		var d := Vector2(c.x - p.x, c.z - p.z).length_squared()
-		if d < best:
-			best = d; lv = c.y
-	return lv
-
-func water_depth(p: Vector3) -> float:
-	return maxf(0.0, water_level(p) - p.y)
+func water_level(p: Vector3) -> float: return river.level_at(p)
+func water_depth(p: Vector3) -> float: return river.depth_at(p)
 
 func find_anchor(from: Vector3, dir: Vector3):
 	var flat := Vector3(dir.x, 0, dir.z).normalized()
@@ -75,13 +70,12 @@ func build() -> void:
 	if splat.is_compressed(): splat.decompress()
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
 	water = data.water
-	for c in data.creek: creek.append(Vector3(c[0], c[1], c[2]))
-	_ground(); _water(); _trees(); _rocks(); _grass(); _places()
+	height_tex = ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RF, h.to_byte_array()))
+	for p in obstacles.places: data.landmarks.append({"name": p.name, "kind": "rocks", "pos": p.pos})
+	_ground(); _wet(); _trees(); _rocks(); _grass(); _places()
 
 func _ground() -> void:
-	var img := Image.create_from_data(N, N, false, Image.FORMAT_RF, h.to_byte_array())
-	var ht := ImageTexture.create_from_image(img)
-	var mats := []
+	var ht := height_tex; mats = []
 	for sink in [0.0, 1.2]:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground.gdshader")
 		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("sink", sink)
@@ -124,18 +118,10 @@ func _patch(cells: int, step: int) -> ArrayMesh:
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
 
-func _water() -> void:
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/water.gdshader")
-	var p := PlaneMesh.new(); p.size = Vector2(900, 700); p.material = m
-	var i := MeshInstance3D.new(); i.mesh = p; i.position = Vector3(40, water, 95); add_child(i)
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for k in creek.size():
-		var a := creek[maxi(k - 1, 0)]; var b := creek[mini(k + 1, creek.size() - 1)]
-		var sd := (b - a).cross(Vector3.UP).normalized() * 6.5
-		for s in [-1.0, 1.0]:
-			st.set_normal(Vector3.UP); st.add_vertex(creek[k] + sd * s)
-	var m2 := m.duplicate(); m2.set_shader_parameter("flow", 1.0); st.set_material(m2)
-	var c := MeshInstance3D.new(); c.mesh = st.commit(); add_child(c)
+## Mud, water and rain live in their own files. Their numbers are in data/wet.json.
+func _wet() -> void:
+	var r: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/wet.json"))
+	weather = Weather.new(); weather.setup(self, r.rain); river = River.new(); add_child(river); river.setup(self, r.water); mud = Mud.new(); add_child(mud); mud.setup(self, r.mud); add_child(weather)
 
 func _cone(st: SurfaceTool, y0: float, y1: float, r: float, seg: int, col: Color, jag := 0.0) -> void:
 	for k in seg:
@@ -167,7 +153,7 @@ func _tree_mesh(kind: int, lod: int) -> ArrayMesh:
 	return st.commit()
 
 func _trees() -> void:
-	trees = FileAccess.get_file_as_bytes("res://data/trees.bin").to_float32_array()
+	trees = obstacles.thin(FileAccess.get_file_as_bytes("res://data/trees.bin").to_float32_array(), 5)
 	for i in range(0, trees.size(), 5):
 		var c := Vector2i(floori(trees[i] / 128.0), floori(trees[i + 2] / 128.0))
 		if not tree_cells.has(c): tree_cells[c] = []
@@ -197,61 +183,11 @@ func _scatter(mesh: Mesh, tf: Array[Transform3D], org: Vector3, m: Material, fro
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(n)
 
-func _rock_mesh(seed_: int) -> Array:
-	var r := RandomNumberGenerator.new(); r.seed = seed_
-	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 9; sm.rings = 5
-	var ar := sm.get_mesh_arrays(); var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
-	var cuts := []
-	for k in 9: cuts.append([Vector3(r.randf_range(-1, 1), r.randf_range(-0.6, 1), r.randf_range(-1, 1)).normalized(), r.randf_range(0.55, 0.85)])
-	for i in vs.size():
-		var p := vs[i] * Vector3(1.0, 0.8, 0.92)
-		for c in cuts:
-			var d: float = p.dot(c[0]) - c[1]
-			if d > 0.0: p -= c[0] * d
-		vs[i] = p
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var idx: PackedInt32Array = ar[Mesh.ARRAY_INDEX]
-	for i in range(0, idx.size(), 3):
-		var a := vs[idx[i]]; var b := vs[idx[i + 1]]; var c := vs[idx[i + 2]]
-		var n := (c - a).cross(b - a)
-		if n.length() < 1e-5: continue
-		n = n.normalized()
-		for v in [a, b, c]:
-			var sh := r.randf_range(0.92, 1.05); var moss := clampf(n.y - 0.75, 0.0, 0.25) * 1.6
-			st.set_color(Color(0.47 * sh, 0.45 * sh, 0.41 * sh).lerp(Color(0.36, 0.4, 0.24), moss)); st.set_normal(n); st.add_vertex(v)
-	return [st.commit(), vs]
-
-func _rocks() -> void:
-	var r := FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array()
-	var kinds := [_rock_mesh(3), _rock_mesh(8), _rock_mesh(15)]
-	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 0.95
-	var shapes := {}; var cells := {}
-	for i in range(0, r.size(), 4):
-		var c := Vector2i(floori(r[i] / 128.0), floori(r[i + 2] / 128.0))
-		if not cells.has(c): cells[c] = []
-		cells[c].append(i)
-	for c in cells:
-		var body := StaticBody3D.new(); body.collision_layer = 1; add_child(body)
-		var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0)
-		var tf := [[], [], []]
-		for i in cells[c]:
-			var k: int = (int(i) / 4) % 3
-			var s: float = snappedf(r[i + 3], 0.05)
-			var b := Basis(Vector3.UP, r[i] * 3.0)
-			var key := [k, s]
-			if not shapes.has(key):
-				var pts := PackedVector3Array(); var seen := {}
-				for v in kinds[k][1]:
-					var q: Vector3 = (v * s).snapped(Vector3.ONE * 0.01)
-					if not seen.has(q): seen[q] = true; pts.append(q)
-				var cp := ConvexPolygonShape3D.new(); cp.points = pts; shapes[key] = cp
-			var cs := CollisionShape3D.new(); cs.shape = shapes[key]; cs.transform = Transform3D(b, Vector3(r[i], r[i + 1], r[i + 2])); body.add_child(cs)
-			tf[k].append(Transform3D(b.scaled(Vector3.ONE * s), Vector3(r[i], r[i + 1], r[i + 2]) - org))
-		for k in 3:
-			if not tf[k].is_empty():
-				var t: Array[Transform3D] = []; t.assign(tf[k]); _scatter(kinds[k][0], t, org, m, 0.0, 700.0, true)
+## Loose stones all over the map, drawn and made solid by obstacles.gd together with the rock gardens.
+func _rocks() -> void: obstacles.stones(FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array())
 
 func _grass() -> void:
-	var g := FileAccess.get_file_as_bytes("res://data/grass.bin").to_float32_array()
+	var g := obstacles.thin(FileAccess.get_file_as_bytes("res://data/grass.bin").to_float32_array(), 4)
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rr := RandomNumberGenerator.new(); rr.seed = 4
 	for k in 11:
 		var a := rr.randf() * TAU; var o := Vector3(rr.randf_range(-0.4, 0.4), 0, rr.randf_range(-0.4, 0.4)); var sd := Vector3(cos(a), 0, sin(a)) * 0.05; var tip := o + Vector3(rr.randf_range(-0.2, 0.2), rr.randf_range(0.3, 0.62), rr.randf_range(-0.2, 0.2))

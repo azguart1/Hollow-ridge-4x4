@@ -209,3 +209,4 @@ sh=np.clip(.62+(gx*-.5+gy*-.5)*.75,.25,1.25); col=np.zeros((N,N,3)); g=np.array(
 dn=nd.gaussian_filter(dens,3)[...,None]; col=g*(1-dn)+f*dn; q=np.clip((slope-.55)*2.5,0,1)[...,None]; col=col*(1-q)+rck*q; col=col*(1-snow[...,None])+sn*snow[...,None]; col=col*sh[...,None]
 c=((H/20)%1<.045)[...,None]; col=np.where(c,col*.82,col); w=(H<WATER)|(dc<4); col[w]=[70,120,150]; col=np.where((tmask>.55)[...,None],[222,196,140],col)
 Image.fromarray(col.clip(0,255).astype('u1')).save('data/map.png'); print('H',H.min(),H.max(),'drivable share',(slope<.55).mean())
+import subprocess,sys; subprocess.run([sys.executable,'tools/wetgen.py'],check=True)      # mud, creek and fords, from data/wet.json

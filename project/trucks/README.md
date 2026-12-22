@@ -43,6 +43,7 @@ Places are three numbers, `[right, up, back]`, in metres, measured in the model.
 | `headlamp` | The right headlamp. The left one is the mirror of it | |
 | `roof_light` | Where the light bar shines from | |
 | `hull` | 1 to 8 solid boxes, each with `size` and `at` (its middle). Usually the sides, the cab and the frame | |
+| `cargo` | Where loads go: a `bed`, a `roof` or both, each with `at` (the middle of its floor) and `size` (width and length). Left out, loads go on top of the highest `hull` box | |
 | `materials` | Your own: `"name": {"color": [r, g, b], "rough": 0.6, "metal": 0}` | 0 to 1, up to 16 |
 | `upgrades` | What shows up when an upgrade is bought, below | |
 

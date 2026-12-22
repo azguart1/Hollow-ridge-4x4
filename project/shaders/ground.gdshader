@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/mud_look.gdshaderinc"
 uniform sampler2D heights : filter_nearest, repeat_disable;
 uniform sampler2D heights_smooth : filter_linear, repeat_disable;
 uniform sampler2D splat : filter_linear_mipmap, repeat_disable;
@@ -9,6 +10,8 @@ uniform sampler2D rock_t : source_color, filter_linear_mipmap_anisotropic, repea
 uniform sampler2D snow_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D mud_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float sink = 0.0;
+uniform float wet = 0.0;          // rain, 0 to 1
+uniform float mud_full = 0.64;    // metres of mud where splat.g is 1
 const float N = 1024.0; const float S = 2.0;
 varying vec3 wp;
 float hs(vec2 g) { return texture(heights_smooth, (g + 0.5) / N).r; }
@@ -35,9 +38,12 @@ void fragment() {
 	c = mix(c, texture(snow_t, wp.xz * 0.12).rgb, smoothstep(0.25, 0.6, m.b));
 	float path = smoothstep(0.25, 0.75, m.r + (di.g - 0.42) * 0.7);
 	c = mix(c, mix(di, texture(snow_t, wp.xz * 0.12).rgb, m.b * 0.45), path);
-	c = mix(c, texture(mud_t, wp.xz * 0.2).rgb, smoothstep(0.2, 0.7, m.g));
+	float mud = smoothstep(0.015, 0.07, m.g); vec3 mc = c; float mr = 0.95; float pool = 0.0;
+	if (mud > 0.0) mud_look(mud_t, wp.xz, m.g * mud_full, 0.0, wet, mc, mr, pool);
+	c = mix(c, mc, mud);
 	float shore = smoothstep(13.4, 12.0, wp.y);
 	c = mix(c, di * vec3(0.72, 0.7, 0.66), shore);
-	ALBEDO = c; ROUGHNESS = mix(0.95, 0.4, max(smoothstep(0.3, 0.8, m.g), smoothstep(12.5, 12.05, wp.y) * 0.8)); SPECULAR = 0.45 * max(smoothstep(0.3, 0.8, m.g), smoothstep(12.5, 12.05, wp.y));
+	float damp = smoothstep(12.5, 12.05, wp.y) * (1.0 - mud); float soak = wet * (1.0 - m.b);
+	ALBEDO = c * mix(1.0, 0.68, soak * (1.0 - mud * 0.7)); ROUGHNESS = mix(mix(mix(0.95, 0.5, damp * 0.8), 0.55, soak * mix(0.5, 1.0, path)), mr, mud); SPECULAR = max(max(mix(0.2, 0.3, pool) * mud, 0.38 * damp), soak * 0.35 * mix(0.4, 1.0, path) * (1.0 - mud));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

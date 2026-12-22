@@ -4,6 +4,7 @@ extends Control
 var main
 var hint := ""
 var _t := ""; var _s := ""; var _left := 0.0
+var flash := 0.0                # a picture was just taken
 const INK := Color(0.96, 0.93, 0.85)
 const AMB := Color(1.0, 0.68, 0.25)
 
@@ -12,7 +13,9 @@ func _ready() -> void:
 func toast(a: String, b := "", secs := 3.2) -> void:
 	_t = a; _s = b; _left = secs
 func _process(dt: float) -> void:
-	_left -= dt; visible = main.state == "play" and not main.menu.is_open(); queue_redraw()
+	_left -= dt; flash = maxf(0.0, flash - dt * 2.5)
+	if _left <= 0.0 and main.jobs.news.size() > 0: var n: Array = main.jobs.news.pop_front(); toast(n[0], n[1], 6.0); main.snd.chime.play()
+	visible = main.state == "play" and not main.menu.is_open(); queue_redraw()
 func txt(p: Vector2, s: String, size_: int, c := INK, al := HORIZONTAL_ALIGNMENT_CENTER, w := 900.0) -> void:
 	var f := ThemeDB.fallback_font
 	var o := Vector2(-w * 0.5, 0) if al == HORIZONTAL_ALIGNMENT_CENTER else Vector2(-w, 0) if al == HORIZONTAL_ALIGNMENT_RIGHT else Vector2.ZERO
@@ -63,10 +66,21 @@ func _draw() -> void:
 			var x := cx + a * 250; draw_line(Vector2(x, 46), Vector2(x, 54 if d % 45 else 50), INK, 2)
 			if d % 45 == 0: txt(Vector2(x, 42), ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][d / 45], 19, AMB if d == 0 else INK, HORIZONTAL_ALIGNMENT_CENTER, 60)
 	draw_colored_polygon(PackedVector2Array([Vector2(cx - 7, 58), Vector2(cx + 7, 58), Vector2(cx, 49)]), INK)
+	var J: Jobs = main.jobs; var following: Dictionary = J.job(J.tracked) if main.trail < 0 and main.waypoint == null else {}
+	# what is going on around here: small quiet marks
+	for j in J.open():
+		var at: Vector3 = J.of(j).spot(j); var far := Jobs.flat(at, t.global_position)
+		if j.id == J.tracked or far > float(JobLibrary.BOARD.nearby): continue
+		var a := wrapf(atan2(at.x - t.global_position.x, -(at.z - t.global_position.z)) - yaw, -PI, PI)
+		if absf(a) < 1.0: var p := Vector2(cx + a * 250, 51); draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5), p + Vector2(4.5, 0), p + Vector2(0, 5), p + Vector2(-4.5, 0)]), Color(J.of(j).def.color, 0.85))
 	var tg = main.target()
 	if tg != null:
 		var dv: Vector3 = tg - t.global_position; var a := wrapf(atan2(dv.x, -dv.z) - yaw, -PI, PI); var x := cx + clampf(a, -1.0, 1.0) * 250
-		draw_circle(Vector2(x, 37), 8, Color(1, 0.42, 0.06)); txt(Vector2(cx, 84), "%s   %d m" % ["Checkpoint %d of %d" % [main.gate + 1, main.gates.size()] if main.trail >= 0 else "Marker", roundi(Vector2(dv.x, dv.z).length())], 21, Color(1, 0.7, 0.4))
+		var tint: Color = Color(1, 0.42, 0.06) if following.is_empty() else J.of(following).def.color; draw_circle(Vector2(x, 37), 8, tint)
+		txt(Vector2(cx, 84), "%s   %d m" % ["Checkpoint %d of %d" % [main.gate + 1, main.gates.size()] if main.trail >= 0 else "Marker" if following.is_empty() else J.of(following).goal(following), roundi(Vector2(dv.x, dv.z).length())] + ("" if following.is_empty() else "   $%d" % J.quote(following)), 21, Color(1, 0.7, 0.4) if following.is_empty() else tint.lerp(INK, 0.35))
+	if J.radio_left > 0.0:      # a radio call, one quiet line
+		var al := clampf(minf(J.radio_left, 9.0 - J.radio_left) * 2.5, 0.0, 1.0); var said := "Radio:  " + J.radio; var wide := ThemeDB.fallback_font.get_string_size(said, 0, -1, 19).x
+		draw_rect(Rect2(cx - wide * 0.5 - 14, 100, wide + 28, 32), Color(0.04, 0.05, 0.05, 0.5 * al)); txt(Vector2(cx, 122), said, 19, Color(0.86, 0.93, 0.86, al), HORIZONTAL_ALIGNMENT_CENTER, 1400.0)
 	# friends: names on the left, dots on the compass
 	if main.net.on:
 		var y := 74.0
@@ -79,7 +93,8 @@ func _draw() -> void:
 	txt(Vector2(w - 26, 44), "$%d" % int(main.save.money), 30, Color(0.75, 0.9, 0.6), HORIZONTAL_ALIGNMENT_RIGHT); txt(Vector2(26, 40), "%d:%02d" % [int(main.hour), int(fmod(main.hour, 1.0) * 60)], 22, INK, HORIZONTAL_ALIGNMENT_LEFT)
 	var line := hint; hint = ""
 	var ns: int = main.near_start()
-	var rope: String = main.net.crew.line(t) if main.net.on else ""
+	var rope: String = main.net.crew.line(t) if main.net.crew.busy() else ""
+	if rope == "": rope = main.obstacles.rope_line()      # a log on our winch or strap
 	var fix: String = main.upkeep.line()
 	if main.upkeep.job != "" or t.dead() and rope == "": line = fix
 	elif rope != "": line = rope
@@ -87,9 +102,11 @@ func _draw() -> void:
 	elif t.flooded: line = "Engine flooded. Press %s to get towed out" % main.say("R", "D-pad down")
 	elif t.winch_on: line = "Hold %s to winch, %s to let go" % [main.say("F", "X"), main.say("X", "B")]
 	elif fix != "": line = fix
+	elif not J.at_hand().is_empty(): pass      # the objective we are standing at put its own line in the hint
 	elif main.net.line(ns) != "": line = main.net.line(ns)
-	elif ns >= 0: line = "Press %s to start %s" % [main.say("E", "B"), main.world.data.trails[ns].name]
+	elif ns >= 0: line = J.start_line(ns)
 	elif line == "" and main.at_camp(): line = "Press %s for the garage" % main.say("Tab", "D-pad left")
 	if line != "": txt(Vector2(cx, h - 60), line, 24)
 	if _left > 0.0:
 		var al := clampf(_left * 2.0, 0, 1); txt(Vector2(cx, h * 0.24), _t, 40, Color(INK, al)); txt(Vector2(cx, h * 0.24 + 34), _s, 22, Color(AMB, al))
+	if flash > 0.0: draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, flash * 0.8))

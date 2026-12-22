@@ -31,3 +31,14 @@ tt=np.arange(int(sr*.7))/sr; wav('chime',sum(np.sin(2*np.pi*f*tt)*np.exp(-tt*5)*
 tt=np.arange(int(sr*1.6))/sr; wav('fanfare',sum(np.sin(2*np.pi*f*tt)*np.exp(-np.clip(tt-d,0,9)*3)*(tt>=d) for f,d in((523,0),(659,.15),(784,.3),(1046,.45))),.5)
 x=np.sign(np.sin(2*np.pi*90*t))*.3+np.sin(2*np.pi*180*t)+np.sin(2*np.pi*540*t)*.3; wav('winch',x,.35)
 tt=np.arange(int(sr*.06))/sr; wav('click',np.sin(2*np.pi*1200*tt)*np.exp(-tt*70),.35)
+# a friendly two note radio call with a breath of static, and a camera shutter
+tt=np.arange(int(sr*.62))/sr; L=len(tt); hiss=band(L,900,4200,11)/np.std(band(L,900,4200,11)); wav('radio',sum(np.sin(2*np.pi*f*tt+.25*np.sin(2*np.pi*f*2*tt))*np.clip((tt-a)*90,0,1)*np.clip((b-tt)*60,0,1) for f,a,b in((784,.07,.19),(1046.5,.21,.38)))+hiss*.09*np.clip(tt*40,0,1)*np.clip((.6-tt)*6,0,1),.32)
+tt=np.arange(int(sr*.22))/sr; L=len(tt); n=band(L,700,7000,12)/np.std(band(L,700,7000,12)); wav('shutter',n*(np.exp(-tt*130)+(tt>.085)*np.exp(-np.clip(tt-.085,0,1)*95)*.8),.4)
+x=band(sr*3,900,7000,9)+band(sr*3,120,600,10)*.5; p=np.zeros(sr*3); q=np.random.default_rng(11); tk=np.exp(-np.arange(400)/60)*np.sin(np.arange(400)*.9)
+for i in q.integers(0,sr*3-400,500): p[i:i+400]+=tk*q.uniform(.2,1)
+wav('rain',x/x.std()*.25+p*.35,.5)
+# sucking mud: slow wet pops, each one a low note that slides up
+x=band(sr*2,60,420,12); x=x/x.std()*.25*(1+.6*np.sin(2*np.pi*3*np.arange(sr*2)/sr)); q=np.random.default_rng(13)
+for i in q.integers(0,sr*2-3000,34):
+    L=int(q.integers(700,2900)); tt=np.arange(L)/sr; f=q.uniform(90,240); x[i:i+L]+=np.sin(2*np.pi*(f*tt+f*q.uniform(1,5)*tt**2))*np.sin(np.pi*np.arange(L)/L)**.7*q.uniform(.3,1.1)
+e=np.minimum(1,np.minimum(np.arange(sr*2),np.arange(sr*2)[::-1])/600); wav('squelch',x*e,.6)

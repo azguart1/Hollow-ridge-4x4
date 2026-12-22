@@ -1,0 +1,72 @@
+{
+  "about": "Mud, creek, fords and rain. 'map' is read by tools/wetgen.py, which shapes the ground. The rest is read by the game at start. Metres, seconds, and shares from 0 to 1.",
+  "map": {
+    "mud_full": 0.64,
+    "creek": {"half_width": 3.2, "depth": 0.5, "end": 150},
+    "fords": [
+      {"name": "Muddy Creek Ford", "at": 52, "half_width": 4.6,
+        "level": [[-34, null], [-16, 74.4], [-10, 73.3], [8, 73.2], [12, 72.7], [22, 72.6], [27, 72.2], [32, 70.4], [44, null]],
+        "depth": [[-16, 0.35], [-11, 0.42], [7, 0.42], [11, 1.8], [19, 1.8], [23, 0.3], [27, 0.3], [32, 0.5]],
+        "bank": 0.7,
+        "lines": [
+          {"name": "shallow", "trail": 2, "from": 196, "to": 229, "half": 3.4, "slope": 0.17},
+          {"name": "deep", "points": [[-550.6, 70], [-547.5, 82], [-542.5, 94], [-537.6, 103], [-534.6, 111], [-532.6, 120], [-528, 128]], "half": 2.8, "slope": 0.24}]},
+      {"name": "Lakeshore Ford", "at": 136.6, "half_width": 6.0,
+        "level": [[-20, null], [-10, 13.35], [16, 13.3], [22, 13.2], [36, 12.0], [60, 12.0]],
+        "depth": [[-12, 0.35], [-7, 0.4], [5, 0.4], [9, 1.8], [17, 1.8], [22, 0.3], [30, 0.35], [40, 0.6]],
+        "bank": 0.45,
+        "lines": [
+          {"name": "shallow", "trail": 0, "from": 262, "to": 288, "half": 3.6, "slope": 0.13},
+          {"name": "deep", "points": [[-256.5, 222], [-262, 206], [-266, 192], [-269, 178.5], [-272, 165], [-275, 153], [-278.5, 142]], "half": 3.0, "slope": 0.2}]},
+      {"name": "Miller's Crossing", "at": 126, "half_width": 5.4,
+        "level": [[-26, null], [-9, 19.0], [16, 18.9], [22, 18.7], [40, null]],
+        "depth": [[-10, 0.4], [-6, 0.45], [4, 0.45], [8, 1.7], [15, 1.7], [20, 0.3], [28, 0.4]],
+        "bank": 0.5,
+        "lines": [
+          {"name": "shallow", "points": [[-315.5, 177], [-315.5, 188], [-313, 200], [-306, 210], [-295, 216], [-283, 218.5], [-271, 215]], "half": 3.0, "slope": 0.2},
+          {"name": "deep", "points": [[-306, 180], [-303.5, 190], [-301.5, 199], [-297, 208], [-289, 215]], "half": 2.6, "slope": 0.26}]}
+    ],
+    "flats": {"name": "The Flats", "points": [[-258, 128], [-246, 141], [-234, 158], [-226, 173], [-222, 190]], "half": 5.0, "top": 11.55, "near": 26, "note": "a wide shallow bar where the creek meets the lake"},
+    "mud": [
+      {"name": "puddles", "trail": 0, "from": 30, "to": 36, "depth": 0.08, "half": 3.2},
+      {"name": "puddles", "trail": 0, "from": 156, "to": 163, "depth": 0.09, "half": 3.2},
+      {"name": "puddles", "trail": 0, "from": 306, "to": 313, "depth": 0.1, "half": 3.4},
+      {"name": "puddles", "trail": 0, "from": 352, "to": 358, "depth": 0.08, "half": 3.2},
+      {"name": "first mud", "trail": 1, "from": 2, "to": 9, "depth": 0.08, "half": 3.2},
+      {"name": "Timber climb", "trail": 1, "from": 19, "to": 32, "depth": 0.065, "half": 3.6},
+      {"name": "Timber top", "trail": 1, "from": 41, "to": 67, "depth": 0.24, "half": 3.8},
+      {"name": "Timber hole", "trail": 1, "from": 51, "to": 56, "depth": 0.48, "half": 2.2, "side": 4.4, "deep": true},
+      {"name": "Timber dip", "trail": 1, "from": 146, "to": 156, "depth": 0.15, "half": 3.4},
+      {"name": "warm up", "trail": 2, "from": 15, "to": 22, "depth": 0.09, "half": 3.4},
+      {"name": "warm up", "trail": 2, "from": 30, "to": 36, "depth": 0.12, "half": 3.4},
+      {"name": "Long slop", "trail": 2, "from": 46, "to": 58, "depth": 0.2, "half": 4.2},
+      {"name": "Swamp road", "trail": 2, "from": 62, "to": 77, "depth": 0.28, "half": 4.4},
+      {"name": "Swamp hole", "trail": 2, "from": 66, "to": 72, "depth": 0.5, "half": 2.8, "side": 6.4, "deep": true},
+      {"name": "The Soup", "points": [[-322, 38], [-332, 42], [-342, 42], [-350, 38]], "depth": 0.52, "half": 5.0, "deep": true},
+      {"name": "The Soup way out", "points": [[-350, 38], [-356, 33]], "depth": 0.2, "half": 3.2},
+      {"name": "Uphill mud", "trail": 2, "from": 103, "to": 116, "depth": 0.2, "half": 3.8},
+      {"name": "seep", "trail": 2, "from": 121, "to": 127, "depth": 0.12, "half": 3.4},
+      {"name": "seep", "trail": 2, "from": 185, "to": 195, "depth": 0.13, "half": 3.4},
+      {"name": "Ford approach", "trail": 2, "from": 201, "to": 208, "depth": 0.2, "half": 3.8},
+      {"name": "Last climb", "trail": 2, "from": 220, "to": 231, "depth": 0.13, "half": 3.6},
+      {"name": "Mud Flats", "points": [[-264, 60], [-255, 72], [-252, 88], [-257, 104]], "depth": 0.3, "half": 11.0},
+      {"name": "Mud Flats hole", "points": [[-259, 71], [-257, 84]], "depth": 0.54, "half": 5.5, "deep": true}
+    ]
+  },
+  "mud": {
+    "rest": 0.11, "bog": 1.2, "rest_speed": 8.0, "settle_dist": 0.6, "settle_time": 0.5,
+    "dig": 0.13, "dig_slip": 1.0, "dig_full": 6.0,
+    "grip": 0.62, "grip_loss": 0.45, "spin_loss": 0.25,
+    "roll": 0.04, "climb": 0.8, "wall": 2.0, "belly": 0.8,
+    "tire_dig": 0.2, "tire_roll": 0.1, "tire_float": 0.06,
+    "clog_fill": 0.5, "clog_clear": 0.8, "clog_grip": 0.2, "clog_after": 0.1,
+    "rut_pull": 1.2, "rut_minutes": 15.0,
+    "rain_deeper": 0.35, "rain_grip": 0.15,
+    "stuck_depth": 0.2, "stuck_secs": 2.5
+  },
+  "water": {
+    "lift": 3.0, "drag_along": 0.5, "drag_across": 2.3, "spin": 0.8, "most": 1.6,
+    "bed_grip": 0.65, "intake": 0.75, "intake_snorkel": 1.7, "grace": 1.2, "most_raise": 0.4
+  },
+  "rain": {"wet_secs": 40.0, "dry_secs": 90.0, "road_grip": 0.08}
+}

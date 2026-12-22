@@ -1,0 +1,7 @@
+{
+  "levels": [
+    {"at": 5, "title": "Broken in", "paint": null},
+    {"at": 15, "title": "Trail proven", "paint": {"name": "Copper", "color": [0.62, 0.27, 0.1]}},
+    {"at": 40, "title": "Hollow Ridge legend", "paint": {"name": "Night pine", "color": [0.03, 0.13, 0.1]}}
+  ]
+}

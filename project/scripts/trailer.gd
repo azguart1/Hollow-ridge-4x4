@@ -61,6 +61,8 @@ var ball_node: Node3D
 var tail: StandardMaterial3D
 var gate: CollisionShape3D      # stops trucks at the back edge while the ramps are up
 var braking := false
+var extra := 0.0                # kg of cargo from an objective
+var rolling_off := false        # a stranded truck is on its way down the ramps
 var calm := 1.0                 # seconds left of settling after being put somewhere
 var _pin := RID()
 var _pull := Vector3.ZERO           # eases to the coupler, so hitching slides the last bit instead of snapping
@@ -119,7 +121,7 @@ func ground_speed() -> float: return last_vel.length() if ghost else linear_velo
 func weigh(t: Truck) -> void:
 	for c in get_children():
 		if c is CollisionShape3D and c.has_meta("cargo"): c.free()
-	var com := Vector3(0, 0.02, mid - 0.45); var inert := Vector3(3.55, 3.9, 0.73) * empty; var m := empty
+	var com := Vector3(0, 0.02, mid - 0.45); var inert := Vector3(3.55, 3.9, 0.73) * empty; var m := empty + extra; com += Vector3(0, 0.45, 0) * extra / m
 	if t:
 		var c2 := off * t.center_of_mass; var total := m + t.mass; var both := (com * m + c2 * t.mass) / total
 		inert += t.inertia + _far(com - both) * m + _far(c2 - both) * t.mass; m = total; com = both
@@ -185,26 +187,30 @@ func _physics_process(dt: float) -> void:
 		if tow.handbrake or gas < 0.05 and v < 0.7 and not tow.towed: brake = 1.0
 		if _pull != coupler: brake = 0.0
 	braking = tow != null and brake > 0.1
-	var depth: float = world.water_depth(global_position - b.y * 0.2)
-	if depth > 0.0: apply_central_force(-linear_velocity * mass * 0.5 * minf(depth, 1.6) + Vector3.UP * mass * 2.4 * minf(depth, 1.5)); apply_torque(-angular_velocity * mass * 0.8 * minf(depth, 1.5))
+	var depth: float = world.water_depth(global_position - b.y * (radius + 0.3))
+	if depth > 0.0:      # river.gd: lift, drag and current at each wheel
+		var spots := PackedVector3Array()
+		for f in wheels: spots.append(f.at - Vector3.UP * (f.length + radius))
+		world.world.river.push(self, spots)
 	var space := get_world_3d().direct_space_state; var q := PhysicsRayQueryParameters3D.new(); q.collision_mask = 1
 	var damper := 0.9 * sqrt(spring * mass / wheels.size())
 	for f in wheels:
-		var high := global_transform * f.at; var best := travel + 0.001; var hit := Vector3.ZERO; var n := Vector3.UP; var on := false
+		var high := global_transform * f.at; var best := travel + 0.001; var hit := Vector3.ZERO; var n := Vector3.UP; var on := false; var bump := false
 		for k in 3:
 			var o := (k - 1) * 0.6 * radius; var rise := sqrt(radius * radius - o * o)
 			q.from = high + b.z * o + b.y * 0.4; q.to = high + b.z * o - b.y * (travel + rise); var r := space.intersect_ray(q)
 			if r:
 				var l: float = (q.from - r.position).length() - 0.4 - rise
-				if l < best: best = l; on = true; hit = r.position; n = r.normal
+				if l < best: best = l; on = true; hit = r.position; n = r.normal; bump = r.collider.has_meta("kind")
 		if not on: f.length = move_toward(f.length, travel, dt * 2.0); f.load = 0.0; f.hold = Vector2.ZERO; f.speed = move_toward(f.speed, 0.0, dt * 20.0); f.angle += f.speed * dt; continue
-		var old := f.length; f.length = maxf(best, -0.06)
+		var soft: Array = [best, 0.0] if bump else world.world.mud.roll(hit, f.load, best, v); best = soft[0]      # mud: sinks in and drags
+		var old := f.length; f.length = maxf(maxf(best, old - 1.6 * dt) if bump else best, -0.06)      # rocks and logs push a tire in softly, or a light trailer would be thrown over
 		n = (((high - b.y * f.length) - hit).normalized() + n).normalized()
 		if n.dot(b.y) < 0.25: n = (n + b.y).normalized()
 		var push := spring * (travel - f.length) + damper * clampf((old - f.length) / dt, -4.0, 4.0)
 		if f.length < 0.05: push += (0.05 - f.length) * spring * 8.0
 		f.load = clampf(push, 0.0, mass * 38.0); apply_force(n * f.load, hit - global_position)
-		var g: Array = world.ground_at(hit); _grip(f, hit, n, g[0] * 1.05, 0.015 + g[1], brake, dt)
+		var g: Array = world.ground_at(hit); _grip(f, hit, n, g[0] * 1.05, 0.015 + g[1] + soft[1], brake, dt)
 	for a in range(0, wheels.size(), 2):      # keeps a tall load from leaning over too easily
 		var lean := (wheels[a + 1].length - wheels[a].length) * spring * 0.5
 		if wheels[a].load > 0.0 and wheels[a + 1].load > 0.0: apply_force(b.y * lean, b * wheels[a].at); apply_force(-b.y * lean, b * wheels[a + 1].at)

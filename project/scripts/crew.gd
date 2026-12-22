@@ -18,6 +18,8 @@ var pulled_by := 0
 var _next_hit := 0
 var _free := 0.0                # brakes stay off this long after the last pull or push
 
+## Friends or stranded trucks around, so there is something to do each step.
+func busy() -> bool: return net.on or main.jobs != null and main.jobs.has_victims()
 static func rolled(t: Truck) -> bool: return t.global_basis.y.y < ROLLED
 static func boxes(t: Truck) -> Array:
 	if not t.has_meta("boxes") or t.get_meta("boxes_for") != t.body_node:
@@ -59,10 +61,21 @@ func step(t: Truck, dt: float) -> void:
 		if not g.visible: continue
 		_bump(t, g, id)
 		if g.hook == net.me() and net.fresh(id): _get_pulled(t, g, id, dt)
+	for id in main.jobs.victims:      # on the PC that moves them they are solid by themselves
+		var v: Victim = main.jobs.victims[id]
+		if not v.ours and not v.riding: _bump(t, v, id)
 	_pull(t, dt)
 
+## Stranded trucks use the same pushes and pulls (victim.gd), without touching what our own truck feels.
+func nudge(v: Victim, g: Truck, key: String) -> void:
+	var keep := _free; _bump(v, g, key)
+	if _free > keep: v.tug = 0.3; v.towed = true
+	_free = keep
+func haul_on(v: Victim, g: Truck, dt: float) -> void:
+	var keep := [_free, pulled_by]; _get_pulled(v, g, 0, dt); _free = keep[0]; pulled_by = keep[1]
+
 # ---------- bumping
-func _bump(t: Truck, g: Truck, id: int) -> void:
+func _bump(t: Truck, g: Truck, id) -> void:
 	if t.global_position.distance_squared_to(g.global_position) > 81.0: apart[id] = true; touching[id] = false; return
 	var hits := []
 	for a in boxes(t):
@@ -97,13 +110,14 @@ func _best_point(g: Truck, from: Vector3) -> Vector3:
 ## Hook the friend we are pointing at, or one close by. Winch if we have one and they are in front, strap otherwise.
 func hook(t: Truck) -> bool:
 	var best := 0; var score := 1e9; var with_winch := false; var fwd := -t.global_basis.z
-	for id in net.ghosts:
-		var g: Truck = net.ghosts[id]
-		if not g.visible or g.hook == net.me(): continue
+	var all := net.others()
+	for id in all:
+		var g: Truck = all[id]
+		if not g.visible or g.hook == net.me() or g is Victim and (g.riding or g.fixed): continue
 		var d := g.global_position - t.global_position; var l := d.length(); var ahead := d.normalized().dot(fwd) > 0.6; var w := t.level("winch") > 0 and ahead and l < CABLE + 3.0
 		if (w or l < STRAP + 3.0) and l < score: score = l; best = id; with_winch = w
 	if best == 0: return false
-	var g: Truck = net.ghosts[best]; t.hook = best; reel = with_winch; t.winch_on = true; pull = 0.0
+	var g: Truck = all[best]; t.hook = best; reel = with_winch; t.winch_on = true; pull = 0.0
 	var ends := hitches(t); t.hook_from = ends[0]
 	if not reel and (t.global_transform * (ends[1] as Vector3)).distance_to(g.global_position) < (t.global_transform * (ends[0] as Vector3)).distance_to(g.global_position): t.hook_from = ends[1]
 	t.hook_at = _best_point(g, t.global_transform * t.hook_from); t.winch_point = g.global_transform * t.hook_at
@@ -112,7 +126,7 @@ func hook(t: Truck) -> bool:
 func let_go(t: Truck) -> void: t.hook = 0; t.winch_on = false; pull = 0.0; rope = 0.0
 func _pull(t: Truck, dt: float) -> void:
 	if t.hook == 0: pull = 0.0; return
-	var g: Truck = net.ghosts.get(t.hook)
+	var g: Truck = net.other(t.hook)
 	if g == null or not t.winch_on: let_go(t); return
 	var a := t.global_transform * t.hook_from; var b := g.global_transform * t.hook_at; t.winch_point = b
 	var d := b - a; var l := d.length(); var u := d / maxf(l, 0.01)

@@ -19,9 +19,9 @@ const FAR := 6.0               # no place on a truck is further out than this, m
 ## The two trucks that truck_model.gd draws in code.
 const BUILT_IN := {
 	"homesteader": {"name": "Homesteader", "kind": "wagon", "order": 10, "paint": 2, "price": 4500, "mass": 1850.0, "torque": 380.0, "base": 2.6, "track": 1.6, "radius": 0.45, "about": "Short and nimble. Best on rocks.",
-		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -0.75), "cable": Vector3(0, 0.22, -2.35), "hitch": {"front": Vector3(0, 0.1, -2.1), "rear": Vector3(0, 0.1, 2.15)}},
+		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -0.75), "cable": Vector3(0, 0.22, -2.35), "hitch": {"front": Vector3(0, 0.1, -2.1), "rear": Vector3(0, 0.1, 2.15)}, "cargo": {"roof": {"at": Vector3(0, 1.39, 0.4), "size": Vector2(1.35, 0.95)}}},
 	"oldmule": {"name": "Old Mule", "kind": "army", "order": 40, "paint": 3, "price": 9000, "mass": 3400.0, "torque": 760.0, "base": 3.4, "track": 1.86, "radius": 0.56, "about": "Retired army truck. Slow, strong, hard to stop.",
-		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -1.15), "cable": Vector3(0, 0.22, -2.75), "hitch": {"front": Vector3(0, 0.1, -2.5), "rear": Vector3(0, 0.1, 2.55)}},
+		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -1.15), "cable": Vector3(0, 0.22, -2.75), "hitch": {"front": Vector3(0, 0.1, -2.5), "rear": Vector3(0, 0.1, 2.55)}, "cargo": {"roof": {"at": Vector3(0, 1.7, 1.7), "size": Vector2(1.7, 2.2)}}},
 }
 
 static func all() -> Dictionary:
@@ -122,6 +122,12 @@ class Reader:
 		var down := func(v: Vector3) -> Vector3: return Vector3(v.x, snappedf(v.y + t.drop, 0.0001), v.z)
 		for k in POINTS: t[k] = down.call(vec(d, k))
 		var h := group(d, "hitch"); t.hitch = {"front": down.call(vec(h, "front")), "rear": down.call(vec(h, "rear"))}
+		t.cargo = {}      # where loads go: a bed, a roof, or both. "at" is the middle of its floor, "size" is width and length
+		for k in group(d, "cargo"):
+			if not k in ["bed", "roof"]: no("\"cargo\" can have a \"bed\" and a \"roof\""); break
+			var c := group(d.cargo, k); var z := list(c, "size", 2, 2)
+			if z.size() != 2 or not z.all(func(x): return (x is float or x is int) and x > 0.3 and x < 8.0): no("\"size\" in \"cargo\" must be a width and a length"); break
+			t.cargo[k] = {"at": down.call(vec(c, "at")), "size": Vector2(z[0], z[1])}
 		t.hull = []
 		for x in things(d, "hull", 8, 1): t.hull.append({"size": vec(x, "size", 0.05, 12.0), "at": down.call(vec(x, "at"))})
 		t.materials = {}; var ms := group(d, "materials")

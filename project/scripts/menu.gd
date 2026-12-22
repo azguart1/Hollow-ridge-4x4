@@ -24,7 +24,7 @@ func pad_mode() -> void:
 func pad_button(b: JoyButton) -> void:
 	if b == JOY_BUTTON_B or b == JOY_BUTTON_START or (b == JOY_BUTTON_BACK and page == "map"): back()
 	elif page == "map" and b == JOY_BUTTON_A: map_rect.mark(map_rect.aim)
-	elif page == "map" and b == JOY_BUTTON_X: main.waypoint = null
+	elif page == "map" and b == JOY_BUTTON_X: main.waypoint = null; main.jobs.track(0)
 func _buttons() -> Array: return holder.find_children("*", "Button", true, false)
 ## Buying something redraws the page: stay on the same button.
 func _refocus(i: int) -> void:
@@ -39,7 +39,7 @@ func _open(p: String) -> int:
 func back() -> void:
 	if page == "title": return
 	if page == "help" and main.state == "title": show_title(); return
-	if page == "help": show_pause(); return
+	if page in ["help", "log"]: show_pause(); return
 	if page == "saves" or page == "together":
 		if page == "together": _keep_fields()
 		if main.state == "title": show_title()
@@ -72,7 +72,7 @@ func show_title() -> void:
 	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
 func _go() -> void:
 	page = ""; holder.queue_free(); holder = null; main.play()
-	if main.save.trails.is_empty(): main.hud.toast("Welcome to Hollow Ridge", "Drive to a trail board, or just pick a direction and explore", 6.0)
+	if main.save.trails.is_empty(): main.hud.toast("Welcome to Hollow Ridge", "Go anywhere. The map (%s) shows what is going on and what it pays" % main.say("M", "Back"), 7.0)
 func _play_slot(n: int) -> void:
 	main.open_slot(n); _go()
 ## Five saves. A new game only ever goes in an empty one.
@@ -102,11 +102,12 @@ func _delete_btn(p: Node, n: int) -> void:
 func show_help() -> void:
 	var was := _open("help"); _shade(0.82); var v := _col(120, 80, 800); _label(v, "Controls", 44, Color(1, 0.86, 0.6))
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
-	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Start or leave a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
+	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Load, unload, start a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
 	_trailer_help()
-	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
+	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Radio calls: %s" % ["off", "on, without the beep", "on"][int(main.settings.radio)], _flip_radio); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
 func _flip_fuel() -> void: main.settings.fuel = not main.settings.fuel; main.keep_settings(); main.net.set_hour(main.hour); show_help()
+func _flip_radio() -> void: main.settings.radio = (int(main.settings.radio) + 2) % 3; main.keep_settings(); show_help()
 func _trailer_help() -> void:
 	var v := _col(980, 440, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
 	for r in [["", "Keyboard", "Controller"], ["Hitch", "G", "D-pad right"], ["Unhitch", "G", "Hold D-pad right"], ["Ramps", "J", "D-pad right"], ["Straps", "K", "D-pad right"], ["Switch trucks", "N", "Hold D-pad right"]]:
@@ -119,13 +120,16 @@ func show_pause() -> void:
 	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 150, 380); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
 	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
 	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
-	_btn(v, "Tow me back to camp", func(): main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
+	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
+	_btn(v, "Logbook", show_log)
 	if not main.net.on: _btn(v, "Change save", show_saves)
 	_btn(v, "Controls", show_help); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
 		var d: Dictionary = main.save.trails.get(t.name, {}); _label(r, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
 	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
+var log_page := 0
+func show_log() -> void: Logbook.show(self)
 func _about(s: String) -> String:
 	return s.replace("Press L", "Press " + main.say("L", "Left bumper")).replace("Hold F", "Hold " + main.say("F", "X")).replace("Press H", "Press " + main.say("H", "D-pad up"))
 func show_garage() -> void:
@@ -144,7 +148,8 @@ func show_garage() -> void:
 	_haul_row(r)
 	r = _col(1160, 40, 410); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
 	for i in main.PAINTS.size():
-		var b := Button.new(); b.custom_minimum_size = Vector2(47, 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
+		if i >= main.PAINTS.size() - JobLibrary.paints().size() + Logbook.paints_for(main.save, id): continue      # still to be earned with this truck
+		var b := Button.new(); b.custom_minimum_size = Vector2(minf(47, 372.0 / (8 + Logbook.paints_for(main.save, id))), 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
 		for s in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, sb)
 		var ring: StyleBoxFlat = sb.duplicate(); ring.set_border_width_all(5); ring.border_color = Color(1, 0.6, 0.22); b.add_theme_stylebox_override("focus", ring)
 		b.pressed.connect(func(): main.save.paint[id] = i; main.respawn_truck(true); main.store(); show_garage()); hb.add_child(b)

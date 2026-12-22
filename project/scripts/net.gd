@@ -19,7 +19,9 @@ var lag := {}                   # id -> how far their clock is from ours, at bes
 var trip := {}                  # id -> ms a message takes to get here
 var crew: Crew
 var haul: Haul
-var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false}
+var jobs: Jobs
+var away := {}                  # host: tag -> what somebody who lost the connection had in the run
+var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
 var go_at := 0
 var fuel_on := true             # the host decides if the group uses fuel
 var _lent := {}
@@ -35,6 +37,7 @@ func _ready() -> void:
 	crew = Crew.new(); crew.main = main; crew.net = self
 	name = "Net"; process_mode = Node.PROCESS_MODE_ALWAYS
 	haul = Haul.new(); haul.name = "Haul"; haul.main = main; haul.net = self; add_child(haul)
+	jobs = Jobs.new(); jobs.name = "Jobs"; jobs.main = main; jobs.net = self; main.jobs = jobs; add_child(jobs)
 	multiplayer.peer_connected.connect(_steady)
 	multiplayer.connected_to_server.connect(func(): _hello.rpc_id(1, version(), my_info()))
 	multiplayer.connection_failed.connect(func(): _drop.call_deferred("Could not reach that game. Check the address, and that your friend is hosting."))
@@ -52,7 +55,7 @@ func me() -> int:      # remembered, because the link can be gone a moment befor
 	if on and multiplayer.multiplayer_peer and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED: _id = multiplayer.get_unique_id()
 	return _id if on else 1
 func my_info() -> Dictionary:
-	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck)}
+	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck), "tag": jobs.me()}
 func host() -> bool:
 	leave()
 	var p := ENetMultiplayerPeer.new()
@@ -74,6 +77,7 @@ func leave() -> void:
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null; joining = 0.0
 	if main.truck and main.truck.hook != 0: crew.let_go(main.truck)
+	if on: jobs.alone(_id)
 	on = false; hosting = false; players.clear(); snaps.clear(); lag.clear(); trip.clear(); _count += 1
 	for id in ghosts: ghosts[id].free()
 	ghosts.clear(); run = _empty()
@@ -82,7 +86,7 @@ func _drop(why: String) -> void:
 	var was := on; leave(); note = why
 	if was: main.hud.toast("Playing on your own now", why, 6.0)
 	main.menu.net_changed()
-func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false}
+func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
 
 # ---------- who is here
 static func clean(i: Dictionary) -> Dictionary:
@@ -91,7 +95,7 @@ static func clean(i: Dictionary) -> Dictionary:
 	if theirs is Dictionary:
 		for k in Truck.UPGRADES: up[k] = clampi(int(theirs.get(k, 0)), 0, Truck.UPGRADES[k].costs.size())
 	var nm := str(i.get("name", "")).strip_edges().replace("\n", " ").left(16)
-	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": int(i.get("paint", 0))}
+	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": int(i.get("paint", 0)), "tag": str(i.get("tag", "")).left(16)}
 @rpc("any_peer", "call_remote", "reliable")
 func _hello(v: String, info: Dictionary) -> void:
 	if not hosting: return
@@ -103,7 +107,7 @@ func _hello(v: String, info: Dictionary) -> void:
 		return
 	var fresh_face := not players.has(id); players[id] = clean(info)
 	_share_players()
-	if fresh_face: _run.rpc_id(id, run); _clock.rpc_id(id, main.hour, main.settings.fuel)
+	if fresh_face: _run.rpc_id(id, run); _clock.rpc_id(id, main.hour, main.settings.fuel); jobs.greet(id); _back_again(id)
 	_check()
 @rpc("authority", "call_remote", "reliable")
 func _refused(why: String) -> void: note = why.left(120)
@@ -111,7 +115,9 @@ func _share_players() -> void: _apply_players(players); _players.rpc(players)
 @rpc("authority", "call_remote", "reliable")
 func _players(p: Dictionary) -> void: _apply_players(p)
 func _apply_players(p: Dictionary) -> void:
-	var first := not on; on = true; joining = 0.0; note = ""
+	var first := not on
+	if first and not hosting: jobs.joining()
+	on = true; joining = 0.0; note = ""
 	var before := players if not hosting else {}
 	players = p
 	for id in p:
@@ -127,7 +133,8 @@ func _apply_players(p: Dictionary) -> void:
 	main.menu.net_changed()
 func _gone(id: int) -> void:
 	if not hosting or not players.has(id): return
-	players.erase(id); run.who.erase(id); run.here.erase(id)
+	var tag: String = jobs.tag_of(id); if run.who.has(id) and run.state in ["go", "count"]: away[tag] = {"run": run.id, "gate": run.gate}
+	jobs.left(id, tag); players.erase(id); run.who.erase(id); run.here.erase(id)
 	if run.by == id and run.who.size() > 0: run.by = run.who[0]
 	_share_players(); _check()
 ## Our truck, paint or upgrades changed.
@@ -137,7 +144,10 @@ func push_info() -> void:
 	else: _hello.rpc_id(1, version(), my_info())
 func color(id: int) -> Color:
 	var k := players.keys(); k.sort(); return COLORS[maxi(k.find(id), 0) % COLORS.size()]
-func who(id: int) -> String: return players[id].name if players.has(id) else "Someone"
+func who(id: int) -> String: return players[id].name if players.has(id) else "the " + jobs.victims[id].spec.name if jobs.victims.has(id) else "Someone"
+## Friends' trucks, and the stranded ones objectives put in the world (those have numbers below zero).
+func others() -> Dictionary: var all := ghosts.duplicate(); all.merge(jobs.victims); return all
+func other(id: int) -> Truck: return ghosts.get(id, jobs.victims.get(id))
 
 # ---------- friends' trucks
 func _make_ghost(id: int) -> void:
@@ -156,7 +166,7 @@ func _send() -> void:
 	for k in t.wheels: f.append(k.spin)
 	for x: Vector3 in [t.angular_velocity, t.hook_at, t.hook_from]: f.append_array([x.x, x.y, x.z])
 	f.append(crew.pull); f.append(t.fuel)
-	_state.rpc(Time.get_ticks_msec(), f, int(t.lights_on) | int(t.winch_on) << 1 | int(t.winch_on and t.winching) << 2 | int(t.flooded) << 3, t.hook)
+	_state.rpc(Time.get_ticks_msec(), f, int(t.lights_on) | int(t.winch_on) << 1 | int(t.winch_on and t.winching) << 2 | int(t.flooded) << 3 | int(t.roped) << 4, t.hook)
 	haul.send()
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func _state(ms: int, f: PackedFloat32Array, flags: int, hook: int) -> void:
@@ -188,10 +198,10 @@ func _move_ghosts(dt: float) -> void:
 		var k := 1.0 - exp(-dt * 11.0)
 		g.visible = true; g.global_transform = Transform3D(Basis(now_rot.slerp(rot, k).normalized()), now_pos.lerp(pos, k)); g.last_vel = s.vel; g.turn = turn
 		g.steer_now = lerpf(g.steer_now, f[10], k); g.rpm = lerpf(g.rpm, f[11], k); g.winch_point = Vector3(f[13], f[14], f[15])
-		g.lights_on = s.flags & 1; g.winch_on = s.flags & 2; g.winching = s.flags & 4; g.flooded = s.flags & 8
+		g.lights_on = s.flags & 1; g.winch_on = s.flags & 2; g.winching = s.flags & 4; g.flooded = s.flags & 8; g.roped = s.flags & 16
 		g.hook = s.hook; g.hook_at = Vector3(f[27], f[28], f[29]); g.hook_from = Vector3(f[30], f[31], f[32]); g.rope_pull = f[33]; g.fuel = clampf(f[34], 0, 1)
 		if g.hook != 0:
-			var held_: Truck = main.truck if g.hook == me() else ghosts.get(g.hook)
+			var held_: Truck = main.truck if g.hook == me() else other(g.hook)
 			if held_: g.winch_point = held_.global_transform * g.hook_at
 		if absf(g.damage - f[12]) > 0.04: g.damage = clampf(f[12], 0, 1); TruckModel.dent(g.body_node, g.damage)
 		for i in 4:
@@ -237,7 +247,8 @@ func set_hour(h: float) -> void:
 	if hosting: _clock.rpc(h, main.settings.fuel)
 ## Give a friend a repair or fuel. They only take it from somebody who is really next to them.
 func lend(id: int, kind: String) -> void:
-	if on and players.has(id): _take.rpc_id(id, kind)
+	if jobs.victims.has(id): jobs.hand(id, kind)
+	elif on and players.has(id): _take.rpc_id(id, kind); jobs.assist(); _to_host(_lent_hand)
 @rpc("any_peer", "call_remote", "reliable")
 func _take(kind: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
@@ -285,7 +296,7 @@ func _want(t: int) -> void:
 	var id := _sender()
 	if not hosting or not players.has(id) or t < 0 or t >= main.world.data.trails.size(): return
 	match run.state:
-		"": run = _empty(); run.state = "gather"; run.trail = t; run.by = id; run.who = [id]
+		"": run = _empty(); run.state = "gather"; run.trail = t; run.by = id; run.who = [id]; run.id = randi() & 0x3fffffff | 1; run.twist = jobs.twist_for(t, jobs.tag_of(id)); run.of = main.gates_of(t).size(); away.clear()
 		"gather":
 			if not run.who.has(id): run.who.append(id)
 			elif run.by == id: _start(); return
@@ -310,6 +321,7 @@ func _help() -> void:
 	if hosting and run.state == "go" and run.who.has(id): run.helps += 1; _share_run()
 func _start() -> void:
 	run.state = "count"; _count += 1; var mine := _count; _share_run()
+	if run.twist == "night": set_hour(21.0)
 	await get_tree().create_timer(3.0).timeout
 	if hosting and mine == _count and run.state == "count": run.state = "go"; _check()
 ## Host only: move the run along if everybody is where they need to be, then tell everyone.
@@ -319,8 +331,20 @@ func _check() -> void:
 	if run.state == "gather" and run.who.size() == players.size(): _start(); return
 	if run.state == "go" and run.here.size() >= run.who.size():
 		run.gate += 1; run.here = []
-		if run.gate >= main.gates_of(run.trail).size(): run.state = ""; run.done = true
+		for id in run.who: var tag: String = jobs.tag_of(id); run.got[tag] = int(run.got.get(tag, 0)) + 1
+		if run.gate >= main.gates_of(run.trail).size(): run.state = ""; run.done = true; jobs.trail_receipt(run)
 	_share_run()
+## Somebody lost the connection in the middle of a run and is back: they carry on with the group, and the checkpoints they missed still count.
+func _back_again(id: int) -> void:
+	var tag: String = jobs.tag_of(id); var a = away.get(tag)
+	if a == null or tag == "": return
+	away.erase(tag)
+	if a.run != run.id or run.state != "go": return
+	run.got[tag] = int(run.got.get(tag, 0)) + run.gate - a.gate; run.who.append(id); _share_run()
+## A friend was given something, or pulled out: the group gets a little extra if nobody needs a recovery.
+@rpc("any_peer", "call_remote", "reliable")
+func _lent_hand() -> void:
+	if hosting and run.state == "go" and run.who.has(_sender()): run.assist = true
 func _share_run() -> void: _run.rpc(run); _apply_run(run)
 @rpc("authority", "call_remote", "reliable")
 func _run(r: Dictionary) -> void: _apply_run(r)
@@ -330,14 +354,14 @@ func _apply_run(r: Dictionary) -> void:
 	if not on: return
 	var was: bool = old.state != "" and old.who.has(me()); var now: bool = r.state != "" and r.who.has(me())
 	if r.state == "count" and old.state != "count": go_at = Time.get_ticks_msec() + 3000; if now: main.snd.click.play()
-	if now and r.state in ["gather", "count"] and not was: main.line_up(r.trail, r.who.find(me()))
+	if now and r.state in ["gather", "count"] and not was: main.line_up(r.trail, r.who.find(me()), r.twist)
 	if now and r.state == "go" and main.trail < 0:
-		main.begin_trail(r.trail)
+		main.begin_trail(r.trail, r.twist)
 		if r.gate > 0 or old.state == "go": main.to_checkpoint(r.gate, r.who.find(me()))
 	if now and r.state == "go" and r.gate != main.gate: main.set_gate(r.gate)
 	if now and r.helps > old.helps and old.state == "go": main.trail_help = r.helps; main.hud.toast("The group used a recovery", "%d so far" % r.helps)
 	if was and not now:
-		if r.done: main.trail_help = r.helps; main._finish(old.who.size())
+		if r.done: main.trail_help = r.helps; main._finish(old.who.size(), clampf(float(r.got.get(jobs.me(), r.of)) / maxf(r.of, 1.0), 0.0, 1.0), r.id, r.assist)
 		else: main.end_trail()
 	if r.state == "gather" and old.state != "gather" and not now: main.snd.chime.play()
 

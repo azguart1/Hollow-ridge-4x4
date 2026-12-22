@@ -1,0 +1,73 @@
+class_name Logbook
+## The page in the pause menu with everything you have done. Nothing here can be lost, and nothing runs out.
+
+const GOLD := Color(1, 0.82, 0.35); const DIM := Color(0.62, 0.62, 0.57)
+const MEDALS := [Color(0.3, 0.32, 0.3), Color(0.72, 0.45, 0.25), Color(0.78, 0.8, 0.82), Color(1, 0.8, 0.3)]
+## How many of the mastery paints this truck has.
+static func paints_for(save: Dictionary, id: String) -> int:
+	var n := 0
+	for l in JobLibrary.MASTERY: n += int(not l.paint.is_empty() and int(save.mastery.get(id, 0)) >= l.at)
+	return n
+static func _open_page(m: Menu, p: int) -> void: m.log_page = p; m.show_log()
+
+static func show(m: Menu) -> void:
+	var was := m._open("log"); m._shade(0.9); var save: Dictionary = m.main.save; var v := m._col(90, 60, 260); m._label(v, "Logbook", 44, Color(1, 0.86, 0.6)); var names := ["Trails", "Objectives", "Trucks", "Places"]
+	for i in names.size():
+		var b := m._btn(v, names[i], _open_page.bind(m, i))
+		if i == m.log_page: b.add_theme_color_override("font_color", GOLD)
+	var back := m._btn(v, "Back", m.back)
+	if was < 0: m._buttons()[m.log_page].grab_focus()
+	else: m._refocus(was)
+	back.focus_neighbor_bottom = m._buttons()[0].get_path(); m._buttons()[0].focus_neighbor_top = back.get_path()
+	var all := 0
+	for k in save.jobs: all += int(save.jobs[k])
+	m._label(v, "\nEarned so far\n$%d\n\nJobs done\n%d" % [int(save.earned), all], 20, Color(0.75, 0.9, 0.6))
+	var r := m._col(420, 72, 1100)
+	match m.log_page:
+		0: _trails(m, r, save)
+		1: _objectives(m, r, save)
+		2: _trucks(m, r, save)
+		3: _places(m, r, save)
+static func _grid(p: Node, cols: int, gap := 34) -> GridContainer: var g := GridContainer.new(); g.columns = cols; g.add_theme_constant_override("h_separation", gap); g.add_theme_constant_override("v_separation", 13); p.add_child(g); return g
+static func _medal(m: Menu, g: Node, n: int) -> void:
+	var c := CenterContainer.new(); c.custom_minimum_size = Vector2(118, 30); g.add_child(c); m._label(c, "●" if n > 0 else "○", 28, MEDALS[n])
+static func _trails(m: Menu, r: Node, save: Dictionary) -> void:
+	m._label(r, "Medals for every trail, in every truck", 26, Color(1, 0.7, 0.35)); var trucks := Truck.TRUCKS.keys().slice(0, 6); var g := _grid(r, 3 + trucks.size(), 8); m._label(g, ""); m._label(g, ""); m._label(g, "Best time", 17, DIM)
+	for t in trucks: var l := m._label(g, Truck.TRUCKS[t].name, 16, Color(0.96, 0.93, 0.85) if save.owned.has(t) else DIM); l.custom_minimum_size.x = 118; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for t in m.main.world.data.trails:
+		var d: Dictionary = save.trails.get(t.name, {}); m._label(g, t.name, 21).custom_minimum_size.x = 170; m._label(g, "★".repeat(int(t.stars)), 18, Color(1, 0.7, 0.35)).custom_minimum_size.x = 90
+		m._label(g, "%d:%02d" % [int(d.time) / 60, int(d.time) % 60] if not d.is_empty() and float(d.time) < 1e8 else "", 18, DIM).custom_minimum_size.x = 90; var by: Dictionary = d.get("by", {})
+		for k in trucks: _medal(m, g, clampi(int(by.get(k, 0)), 0, 3))
+	var older: Array = m.main.world.data.trails.filter(func(t): return save.trails.has(t.name) and not save.trails[t.name].has("by"))
+	if older.size() > 0: m._label(r, "From before trucks were counted: " + ", ".join(older.map(func(t): return "%s %s" % [t.name, ["", "bronze", "silver", "gold"][clampi(int(save.trails[t.name].medal), 0, 3)]])), 17, DIM)
+	var key := HBoxContainer.new(); key.add_theme_constant_override("separation", 10); r.add_child(key)
+	for i in [1, 2, 3]: m._label(key, "●", 24, MEDALS[i]); m._label(key, ["", "Bronze: finished", "Silver: a little help or damage", "Gold: clean run"][i] + "     ", 17, DIM)
+static func _objectives(m: Menu, r: Node, save: Dictionary) -> void:
+	m._label(r, "What you have done out there", 26, Color(1, 0.7, 0.35)); var g := _grid(r, 3)
+	for id in JobLibrary.TYPES:
+		var t: Dictionary = JobLibrary.TYPES[id]
+		if t.logic == "twist": continue
+		m._label(g, "●", 24, t.color); m._label(g, t.name, 22).custom_minimum_size.x = 220; var n := int(save.jobs.get(id, 0)); m._label(g, "%d" % n if n > 0 else "none yet.  The first one pays $%d extra" % int(Pay.D.first_of_type), 22 if n > 0 else 18, Color(0.96, 0.93, 0.85) if n > 0 else DIM)
+	m._label(g, "●", 24, Color(1, 0.42, 0.06)); m._label(g, "Trail runs", 22); var n := int(save.jobs.get("trail", 0)); m._label(g, "%d" % n if n > 0 else "none yet", 22 if n > 0 else 18, Color(0.96, 0.93, 0.85) if n > 0 else DIM)
+	m._label(r, "\nHow pay works", 24, Color(1, 0.7, 0.35))
+	for s in ["Longer and harder jobs pay more. How long you take never matters.", "Something different from your last two jobs pays %d%% more." % roundi((Pay.D.fresh - 1.0) * 100), "The same trail or destination again pays %d%%, until you have done two other things." % roundi(Pay.D.repeat * 100), "Night, rain and a trailer behind you all add to it.", "In a group everyone who took part is paid in full. Helping a friend adds %d%% for everybody." % roundi(Pay.D.help_share * 100)]: m._label(r, s, 19, Color(0.85, 0.85, 0.78))
+static func _trucks(m: Menu, r: Node, save: Dictionary) -> void:
+	m._label(r, "Every job counts for the truck you did it in", 26, Color(1, 0.7, 0.35)); var g := _grid(r, 4, 40)
+	for id in Truck.TRUCKS:
+		var n := int(save.mastery.get(id, 0)); var lv := Pay.level(n); var own: bool = save.owned.has(id); m._label(g, Truck.TRUCKS[id].name, 22, Color(0.96, 0.93, 0.85) if own else DIM).custom_minimum_size.x = 210
+		var box := HBoxContainer.new(); box.add_theme_constant_override("separation", 6); g.add_child(box)
+		var most: int = JobLibrary.MASTERY[-1].at if JobLibrary.MASTERY.size() > 0 else 1; var next: int = JobLibrary.MASTERY[mini(lv, JobLibrary.MASTERY.size() - 1)].at if JobLibrary.MASTERY.size() > 0 else most; var bar := ProgressBar.new(); bar.custom_minimum_size = Vector2(230, 22); bar.max_value = next; bar.value = mini(n, next); bar.show_percentage = false; bar.focus_mode = Control.FOCUS_NONE; bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var a := StyleBoxFlat.new(); a.bg_color = Color(1, 1, 1, 0.09); a.set_corner_radius_all(4); var b := StyleBoxFlat.new(); b.bg_color = Color(0.86, 0.5, 0.15); b.set_corner_radius_all(4); bar.add_theme_stylebox_override("background", a); bar.add_theme_stylebox_override("fill", b); box.add_child(bar)
+		m._label(g, "%d of %d" % [n, next] if n < next else "%d jobs" % n, 19); m._label(g, Pay.title(n) if n > 0 and lv > 0 else "not yours yet" if not own else "", 20, GOLD if lv > 0 else DIM)
+	m._label(r, "")
+	for l in JobLibrary.MASTERY:
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); m._label(row, "%d jobs:  %s" % [l.at, l.title], 20, GOLD)
+		if not l.paint.is_empty(): var s := Panel.new(); var f := StyleBoxFlat.new(); f.bg_color = l.paint.color; f.set_corner_radius_all(4); f.set_border_width_all(1); f.border_color = Color(1, 1, 1, 0.4); s.add_theme_stylebox_override("panel", f); s.custom_minimum_size = Vector2(44, 24); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(s); m._label(row, "%s paint for that truck" % l.paint.name, 18, DIM)
+static func _places(m: Menu, r: Node, save: Dictionary) -> void:
+	var all: Array = m.main.world.data.landmarks; m._label(r, "Places: %d of %d" % [save.found.size(), all.size()], 26, Color(1, 0.7, 0.35)); var g := _grid(r, 2, 60)
+	for l in all: var on: bool = save.found.has(l.name); m._label(g, l.name if on else "?   not found yet", 21, Color(0.6, 0.95, 1) if on else DIM).custom_minimum_size.x = 330
+	m._label(r, "\nSupply crates: %d of %d" % [save.crates.size(), m.main.world.crate_nodes.size()], 24, Color(1, 0.7, 0.35)); m._label(r, "Little flags on wooden boxes, all over the map. $150 each.", 18, DIM)
+	var flags: Array = save.get("flags", []); m._label(r, "\nHill flags: %d of %d" % [flags.size(), JobLibrary.SPOTS.size()], 24, Color(1, 0.7, 0.35))
+	if flags.size() > 0:
+		var h := _grid(r, 3, 40)
+		for f in flags: if JobLibrary.SPOTS.has(f): m._label(h, JobLibrary.SPOTS[f].name, 19, Color(0.65, 0.95, 0.65))

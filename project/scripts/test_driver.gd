@@ -34,6 +34,22 @@ func _ready() -> void:
 		if arg("haul") != "": h.solo.call_deferred()
 		elif arg("haulpics") != "": h.pictures.call_deferred(arg("haulpics"))
 		else: h.duo.call_deferred()
+	if arg("rocks") != "" or arg("logs2") != "" or arg("rockpics") != "" or arg("sweep") != "":      # rocks and logs have their own test file
+		var r := RocksTest.new(); r.main = main; r.bot = self; add_child(r); set_physics_process(false)
+		if arg("rocks") != "": r.solo.call_deferred()
+		elif arg("sweep") != "": r.sweep.call_deferred()
+		elif arg("rockpics") != "": r.pictures.call_deferred(arg("rockpics"))
+		else: r.duo.call_deferred()
+	if arg("jobs") + arg("jobs2") + arg("jobspots") + arg("jobpics") != "":      # objectives and money have their own test file
+		var j := JobsTest.new(); j.main = main; j.bot = self; add_child(j); set_physics_process(false)
+		if arg("jobspots") != "": j.spots.call_deferred()
+		elif arg("jobs") != "": j.solo.call_deferred()
+		elif arg("jobpics") != "": j.pictures.call_deferred(arg("jobpics"))
+		else: j.duo.call_deferred()
+	if arg("wet") != "" or arg("wetpics") != "":      # mud and water have their own test file
+		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
+		if arg("wet") != "": wt.run.call_deferred()
+		else: wt.pictures.call_deferred(arg("wetpics"))
 	if arg("trail") != "":
 		active = true; tr = int(arg("trail")); 
 		if arg("truck") != "": main.save.truck = arg("truck")
@@ -198,7 +214,11 @@ func padtest(dir: String) -> void:
 		if b.text.begins_with("Winch"): b.grab_focus()
 	await snap.call("pad_garage_winch"); await tap.call(JOY_BUTTON_A); ok.call("A buys the winch and stays on it", t.level("winch") == 1 and focus.call().begins_with("Winch"), focus.call().get_slice("\n", 0))
 	await tap.call(JOY_BUTTON_B); ok.call("B leaves the garage", not m.is_open())
-	await tap.call(JOY_BUTTON_BACK); ok.call("Back opens the map", m.page == "map"); var a0: Vector2 = m.map_rect.aim; await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(40); await push.call(JOY_AXIS_LEFT_X, 0.0); ok.call("stick moves the crosshair", m.map_rect.aim.x > a0.x + 0.05); await tap.call(JOY_BUTTON_A); ok.call("A sets a marker", main.waypoint != null); await snap.call("pad_map"); await tap.call(JOY_BUTTON_X); ok.call("X clears it", main.waypoint == null); await tap.call(JOY_BUTTON_BACK); ok.call("Back closes the map", not m.is_open())
+	await until(func(): return main.jobs.known(), 30.0); await tap.call(JOY_BUTTON_BACK); ok.call("Back opens the map", m.page == "map"); var a0: Vector2 = m.map_rect.aim; await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(40); await push.call(JOY_AXIS_LEFT_X, 0.0); ok.call("stick moves the crosshair", m.map_rect.aim.x > a0.x + 0.05); await tap.call(JOY_BUTTON_A); ok.call("A sets a marker", main.waypoint != null); await snap.call("pad_map"); await tap.call(JOY_BUTTON_X); ok.call("X clears it", main.waypoint == null)
+	var jobs: Jobs = main.jobs; jobs.wipe(); jobs.quiet = true
+	for k in 40:
+		if jobs.board.is_empty(): jobs.add(jobs.offer("supply", t.global_position, 100.0, 900.0), false)
+	var j: Dictionary = jobs.board[0]; m.map_rect.aim = (m.map_rect.to(jobs.of(j).spot(j)) - m.map_rect._r().position) / m.map_rect._r().size + Vector2(0.004, 0); await tap.call(JOY_BUTTON_A); ok.call("A on an objective follows it", jobs.tracked == j.id and main.waypoint == null); await tap.call(JOY_BUTTON_A); ok.call("A again stops following", jobs.tracked == 0); await tap.call(JOY_BUTTON_A); await tap.call(JOY_BUTTON_X); ok.call("X stops following too", jobs.tracked == 0); jobs.wipe(); await tap.call(JOY_BUTTON_BACK); ok.call("Back closes the map", not m.is_open())
 	t.place(Vector3(30, main.world.height(30, -118) + 1, -118), -PI * 0.5); await wait.call(120); await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(180); ok.call("right trigger drives", t.speed() > 5.0, "%.0f mph" % (t.speed() * 2.237)); await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(5); ok.call("left stick steers right", t.steer_in < -0.9); await push.call(JOY_AXIS_LEFT_X, 0.0)
 	await push.call(JOY_AXIS_TRIGGER_LEFT, 1.0); await wait.call(300); ok.call("left trigger brakes, then reverses", t.speed() < -1.0); await push.call(JOY_AXIS_TRIGGER_LEFT, 0.0)
@@ -207,7 +227,14 @@ func padtest(dir: String) -> void:
 	m.show_together(); await wait.call(3); var trip := []
 	for k in 6: await tap.call(JOY_BUTTON_DPAD_DOWN); trip.append(focus.call())
 	ok.call("Play together page works with the D-pad", "Join" in trip and "Back" in trip, str(trip)); m.back(); m.back(); await wait.call(3)
-	await tap.call(JOY_BUTTON_START); ok.call("Start pauses", m.page == "pause"); await snap.call("pad_pause"); await tap.call(JOY_BUTTON_START); ok.call("Start unpauses", not get_tree().paused)
+	await tap.call(JOY_BUTTON_START); ok.call("Start pauses", m.page == "pause"); await snap.call("pad_pause")
+	for k in 9:
+		if focus.call() == "Logbook": break
+		await tap.call(JOY_BUTTON_DPAD_DOWN)
+	await tap.call(JOY_BUTTON_A); ok.call("the Logbook opens from the pause menu", m.page == "log"); var pages := []
+	for k in 4: pages.append([focus.call(), m.log_page]); await snap.call("pad_log%d" % k); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_A)
+	ok.call("every Logbook page is reached with the D-pad, and Back too", pages == [["Trails", 0], ["Objectives", 1], ["Trucks", 2], ["Places", 3]] and m.page == "pause", str(pages)); await tap.call(JOY_BUTTON_START); await tap.call(JOY_BUTTON_START)
+	m.log_page = 0; m.show_log(); await wait.call(3); await tap.call(JOY_BUTTON_B); ok.call("B goes back from the Logbook", m.page == "pause"); await tap.call(JOY_BUTTON_START); ok.call("Start unpauses", not get_tree().paused)
 	main._on_pad_change(main.pad, false); ok.call("unplugging pauses the game", m.page == "pause" and not main.using_pad); m.back()
 	var e := InputEventKey.new(); e.physical_keycode = KEY_T; e.pressed = true; Input.parse_input_event(e); await wait.call(3); ok.call("keyboard hints come back", main.say("F", "X") == "F")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(main.path(0))); get_tree().quit()
@@ -313,7 +340,7 @@ func edgetest() -> void:
 	await until(func(): return net.run.state == "go", 60.0); main.truck.place(main.starts[0] + Vector3.UP, 0.0); await wait.call(0.5); ok.call("is offered to join late", "join the group" in net.line(main.near_start()), net.line(main.near_start())); net.press(main.near_start())
 	ok.call("lands on the trail", await until(func(): return main.trail == 1, 10.0)); await wait.call(6.0); ok.call("next to the host", net.ghosts[1].global_position.distance_to(main.truck.global_position) < 20.0, "%.0f m" % net.ghosts[1].global_position.distance_to(main.truck.global_position))
 	main.recover(); await wait.call(8.0); main.quit_trail(); ok.call("leaves the run but stays in the game", await until(func(): return main.trail < 0, 10.0) and net.on)
-	await until(func(): return net.run.done, 100.0); net.leave(); ok.call("leaving is clean", not net.on and net.ghosts.is_empty() and main.state == "play"); await wait.call(1.0); net.join("127.0.0.1:7777"); ok.call("can join again", await until(func(): return net.on, 15.0)); net.leave(); await wait.call(1.0)
+	await until(func(): return net.run.done, 100.0); net.leave(); ok.call("leaving is clean", not net.on and net.ghosts.is_empty() and main.state == "play"); await wait.call(1.0); net.join("127.0.0.1:%d" % Net.PORT); ok.call("can join again", await until(func(): return net.on, 15.0)); net.leave(); await wait.call(1.0)
 	ProjectSettings.set_setting("application/config/version", "0.1"); net.join("127.0.0.1"); await until(func(): return net.joining <= 0.0 and net.note != "Connecting...", 15.0); ok.call("wrong version is turned away with a reason", not net.on and "version" in net.note, net.note); get_tree().quit()
 
 ## Bumping, towing and rescues, with two players: -- --crew=host and -- --crew=ADDRESS   Steps are kept in time by the host's clock (its hour).

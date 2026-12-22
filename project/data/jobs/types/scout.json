@@ -1,0 +1,12 @@
+{
+  "id": "scout", "logic": "scout", "name": "Photo", "order": 4, "weight": 0.7, "most": 1, "color": [0.6, 0.82, 1.0], "mark": "P",
+  "stars": 1,
+  "kinds": [
+    {"id": "morning", "name": "Morning photo", "from": 6.5, "to": 10, "say": "in the morning"},
+    {"id": "day", "name": "Daylight photo", "from": 10, "to": 16, "say": "in full daylight"},
+    {"id": "evening", "name": "Evening photo", "from": 15.5, "to": 18.5, "say": "in the evening light"},
+    {"id": "night", "name": "Night photo", "from": 20, "to": 4, "say": "after dark", "night": true},
+    {"id": "rain", "name": "Rain photo", "from": 0, "to": 24, "say": "in the rain", "rain": true}
+  ],
+  "radio": ["The ranger wants a photo from {place} {when}", "Postcard people want a shot from {place}, taken {when}"]
+}

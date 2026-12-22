@@ -1,0 +1,29 @@
+{
+  "landmarks": {
+    "Old Trapper's Cabin": {"id": "cabin", "near": "out by the trapper's cabin", "stop": true},
+    "Fire Lookout": {"id": "lookout", "near": "up by the fire lookout", "stop": true},
+    "Eagle Peak Summit": {"id": "summit", "near": "up near Eagle Peak", "stop": false},
+    "Copper King Mine": {"id": "mine", "near": "over by the old copper mine", "stop": false},
+    "Lost Bush Plane": {"id": "plane", "near": "out in the west woods", "stop": false},
+    "Radio Mast": {"id": "mast", "near": "below the radio mast", "stop": false},
+    "Settler's Wagon": {"id": "wagon", "near": "high in the north hills", "stop": false},
+    "Standing Stones": {"id": "stones", "near": "in the hills south of the lake", "stop": false},
+    "Grandfather Pine": {"id": "pine", "near": "in the big timber up north", "stop": false},
+    "Fishing Dock": {"id": "dock", "near": "down by the fishing dock", "stop": true},
+    "Hunter's Camp": {"id": "hunters", "near": "over by the hunter's camp", "stop": true},
+    "Collapsed Sawmill": {"id": "mill", "near": "up by the old mill", "stop": false}
+  },
+  "posts": [
+    {"id": "camp", "name": "Camp", "say": "camp", "near": "close to camp", "at": [62, -102]},
+    {"id": "southshore", "name": "South Shore Store", "near": "down on the south shore", "at": [-40, 335]},
+    {"id": "eastlanding", "name": "East Landing", "near": "over on the east shore", "at": [300, 60]},
+    {"id": "westmeadow", "name": "West Meadow Farm", "near": "out in the west meadow", "at": [-330, 60]},
+    {"id": "northcut", "name": "North Cut Yard", "near": "up at the north cut", "at": [-150, -165]},
+    {"id": "timberend", "name": "Timber Landing", "near": "at the end of Timber Run", "at": [262, 262]},
+    {"id": "bouldergate", "name": "Boulder Gate", "near": "by the start of Boulder Alley", "at": [360, 330]},
+    {"id": "eastcreek", "name": "Ridge Crossing", "near": "out east on the ridge", "at": [690, 300]},
+    {"id": "benchcamp", "name": "Bench Camp", "near": "on the bench below Eagle Peak", "at": [-640, -250]},
+    {"id": "highyard", "name": "High Yard", "near": "up in the high country north", "at": [-330, -480]}
+  ],
+  "regions": ["up north", "up in the north east", "out east", "down in the south east", "down south", "down in the south west", "out west", "up in the north west"]
+}

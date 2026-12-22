@@ -1,0 +1,18 @@
+{
+  "multiplier": 1.0,
+  "round": 50,
+  "rate": [120, 135, 150, 170],
+  "conditions": {"night": 0.15, "rain": 0.15, "high_water": 0.15, "reverse": 0.10, "no_winch": 0.20, "trailer": 0.30, "heavy_load": 0.15},
+  "condition_cap": 0.5,
+  "grades": [0.6, 0.8, 1.0],
+  "fresh": 1.25,
+  "repeat": 0.5,
+  "first_finish": 300,
+  "first_gold": 200,
+  "first_of_type": 200,
+  "par": {"speed": 5.0, "slack": 1.25, "tow_speed": 3.0, "stop": 0.5},
+  "trail_par": {"Lakeshore Loop": 182, "Timber Run": 120, "Muddy Creek": 145, "Boulder Alley": 236, "Ridge Line": 1063, "Summit Climb": 787},
+  "help_share": 0.1,
+  "help_most": 150,
+  "give_back": 2
+}

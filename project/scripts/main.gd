@@ -5,7 +5,7 @@ const SLOTS := 5
 const SETTINGS := "user://settings.json"
 const ONE_SAVE := "user://hollowridge.json"        # version 0.3 kept a single save here
 const OLD_SAVE := "Backridge 4x4/backridge.json"   # from before the game was renamed
-const PAINTS := [Color(0.72, 0.03, 0.07), Color(0.85, 0.83, 0.78), Color(0.12, 0.25, 0.5), Color(0.15, 0.33, 0.2), Color(0.82, 0.5, 0.12), Color(0.09, 0.09, 0.1), Color(0.55, 0.58, 0.6), Color(0.72, 0.6, 0.38)]
+static var PAINTS: Array = [Color(0.72, 0.03, 0.07), Color(0.85, 0.83, 0.78), Color(0.12, 0.25, 0.5), Color(0.15, 0.33, 0.2), Color(0.82, 0.5, 0.12), Color(0.09, 0.09, 0.1), Color(0.55, 0.58, 0.6), Color(0.72, 0.6, 0.38)] + JobLibrary.paints()      # the last ones have to be earned: see mastery.json
 var world: World
 var truck: Truck
 var hud: Hud
@@ -16,7 +16,7 @@ var env: Environment
 var sky: ProceduralSkyMaterial
 var save := fresh()
 var slot := 1                   # which save is being played; 0 is for tests, so they never touch a real one
-var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": ""}
+var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "tag": ""}
 var state := "title"
 var hour := 9.0
 var trail := -1                 # the trail being driven
@@ -42,6 +42,13 @@ var bot: TestDriver
 var net: Net
 var updater: Updater
 var upkeep := Upkeep.new()
+var obstacles: Obstacles        # rocks and logs
+var jobs: Jobs                  # what there is to do out there: jobs.gd
+var twist := ""                 # the trail being driven is done differently: job_twist.gd
+var twist_ok := true
+var rev := false                # driving the trail from its end to its start
+var trail_towing := false
+var wet: WetFx                  # mud and water: dirt, spray, ruts, sounds and hints
 var flip_time := 0.0
 var _sure := 0
 var pad := 0                     # the controller that was used last
@@ -51,7 +58,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS; upkeep.main = self
 	_startup(); _load()
 	_sky()
-	world = World.new(); world.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(world); world.build()
+	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
+	world = World.new(); world.process_mode = Node.PROCESS_MODE_PAUSABLE; world.obstacles = obstacles; add_child(world); world.build()
 	truck = Truck.new(); truck.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(truck); truck.crashed.connect(_on_crash)
 	Input.joy_connection_changed.connect(_on_pad_change)
 	cam = Camera3D.new(); cam.far = 3200; cam.near = 0.12; cam.fov = 68; add_child(cam)
@@ -59,7 +67,9 @@ func _ready() -> void:
 	_sounds(); _dust(); _trail_boards()
 	gate_node = _buoy(Color(1, 0.42, 0.06), 1.0); next_node = _buoy(Color(0.9, 0.85, 0.7), 0.35)
 	net = Net.new(); net.main = self; add_child(net)
-	respawn_truck(true); net.haul.load_rig()
+	wet = WetFx.new(); wet.main = self; add_child(wet)
+	add_child(obstacles); obstacles.build()
+	respawn_truck(true); net.haul.load_rig(); jobs.load_board()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
@@ -69,7 +79,8 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {}}
+	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "parked": {},
+		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
 func path(n: int) -> String: return "user://save%d.json" % n
 func used(n: int) -> bool: return FileAccess.file_exists(path(n))
 func peek(n: int) -> Dictionary:
@@ -99,7 +110,7 @@ func open_slot(n: int) -> void:
 	if used(n):
 		_load(); truck.damage = float(save.damage); _tank()
 		for i in world.crate_nodes.size(): world.crate_nodes[i].visible = not (save.crates.has(float(i)) or save.crates.has(i))
-		respawn_truck(true); net.haul.load_rig()
+		respawn_truck(true); net.haul.load_rig(); jobs.load_board()
 	else: new_game()
 	keep_settings()
 func delete_slot(n: int) -> void:
@@ -112,19 +123,20 @@ func _load() -> void:
 	if used(slot):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(path(slot)))
 		if d is Dictionary:
-			for k in d: save[k] = d[k]
+			var plain := fresh()
+			for k in d: if not (plain.get(k) is Array or plain.get(k) is Dictionary) or typeof(d[k]) == typeof(plain[k]): save[k] = d[k]
 	save.truck = Truck.known(save.truck)
 	hour = save.hour
 func store() -> void:
 	if bot and bot.active: return
-	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save)
+	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
 	var f := FileAccess.open(path(slot), FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(save))
 func new_game() -> void:
 	save = fresh()
 	hour = 9.0; truck.damage = 0.0; _tank(); end_trail(); waypoint = null
 	for c in world.crate_nodes: c.visible = true
-	respawn_truck(true); net.haul.load_rig(); store()
+	respawn_truck(true); net.haul.load_rig(); jobs.load_board(); store()
 func upgrades(id: String) -> Dictionary:
 	if not save.up.has(id): save.up[id] = {}
 	return save.up[id]
@@ -153,7 +165,7 @@ func _daylight() -> void:
 	env.fog_light_color = sky.sky_horizon_color * lerpf(0.55, 0.95, day); env.ambient_light_color = Color(0.2, 0.26, 0.4).lerp(Color(0.62, 0.66, 0.7), day); env.ambient_light_sky_contribution = 0.45; env.ambient_light_energy = lerpf(0.75, 0.95, day)
 
 func _sounds() -> void:
-	for k in [["engine", true], ["gravel", true], ["wind", true], ["water", true], ["winch", true], ["crash", false], ["chime", false], ["fanfare", false], ["click", false]]:
+	for k in [["engine", true], ["gravel", true], ["wind", true], ["water", true], ["winch", true], ["crash", false], ["chime", false], ["fanfare", false], ["click", false], ["radio", false], ["shutter", false]]:
 		var p := AudioStreamPlayer.new(); var s: AudioStreamWAV = load("res://sfx/%s.wav" % k[0])
 		if k[1]:
 			s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = s.data.size() / 2; p.volume_db = -60
@@ -218,7 +230,7 @@ func at_camp() -> bool:
 	return Vector2(truck.global_position.x - c[0], truck.global_position.z - c[2]).length() < 26.0
 func recover() -> void:
 	var p := truck.global_position; var yaw := truck.global_rotation.y
-	if truck.flooded or world.water_depth(p) > 0.6:
+	if truck.flooded or world.water_depth(p - Vector3.UP * 0.5) > 0.3:
 		# back to the nearest dry trail
 		var best := 1e9; var q := p
 		for t in world.data.trails.size():
@@ -229,19 +241,19 @@ func recover() -> void:
 	var n := world.normal(p.x, p.z)
 	p.y = world.height(p.x, p.z) + 1.3
 	truck.place(p, yaw, n)
-	trail_help += 1; net.helped()
+	trail_help += 1; net.helped(); jobs.fell()
 	hud.toast("Truck recovered", "Costs you a clean run" if trail >= 0 else "")
 
 func _on_crash(s: float) -> void:
 	snd.crash.volume_db = clampf(-16 + s * 2.6, -16, 0); snd.crash.pitch_scale = randf_range(0.85, 1.15); snd.crash.play()
-	rumble(clampf(s * 0.1, 0.1, 0.8), clampf(s * 0.16, 0.2, 1.0), 0.25)
+	jobs.hit(s); rumble(clampf(s * 0.1, 0.1, 0.8), clampf(s * 0.16, 0.2, 1.0), 0.25)
 
 # ---------- trails
 func near_start() -> int:
 	if trail >= 0: return -1
 	for t in starts.size():
 		if starts[t].distance_to(truck.global_position) < 9.0: return t
-	return -1
+	return jobs.far_start()      # a trail done the other way round starts at its end
 func gates_of(t: int) -> Array:
 	var n: int = world.data.trails[t].pts.size(); var out := []
 	for i in range(30, n - 14, 27): out.append(i)
@@ -250,16 +262,18 @@ func gates_of(t: int) -> Array:
 ## Side by side in rows of two, facing down the trail. k is the player's place in line.
 func _row(t: int, i: int, k: int) -> void:
 	if net.haul.riding(): return      # strapped on a friend's trailer: they bring us along
-	var p := pt(t, i); var d := pt(t, i + 2) - pt(t, i - 2); d.y = 0; d = d.normalized()
+	var p := rp(t, i); var d := rp(t, i + 2) - rp(t, i - 2); d.y = 0; d = d.normalized()
 	p += d.cross(Vector3.UP) * (2.0 if k % 2 else -2.0); p.y = world.height(p.x, p.z) + 1.1
 	truck.place(p, atan2(-d.x, -d.z), world.normal(p.x, p.z)); cam_pos = p - d * 8 + Vector3.UP * 3; cam_look = p; cam_yaw = 0.0
-func line_up(t: int, k: int) -> void: _row(t, 12 - k / 2 * net.haul.row(), k)
+## A point along the trail in the direction it is being driven.
+func rp(t: int, i: int) -> Vector3: return pt(t, world.data.trails[t].pts.size() - 1 - i if rev else i)
+func line_up(t: int, k: int, how := "") -> void: rev = how == "reverse"; _row(t, 12 - k / 2 * net.haul.row(), k)
 ## Back to the last gate that was cleared, or to the start.
 func to_checkpoint(g := gate, k := 0) -> void:
 	if trail >= 0: _row(trail, (gates[g - 1] if g > 0 else 12) - k / 2 * net.haul.row(), k)
 func use_checkpoint() -> void:
-	net.haul.placed(truck)      # off a friend's trailer first
-	to_checkpoint(gate, maxi(net.run.who.find(net.me()), 0) if net.racing() else 0); trail_help += 1; net.helped()
+	jobs.towed(); net.haul.placed(truck)      # off a friend's trailer first
+	to_checkpoint(gate, maxi(net.run.who.find(net.me()), 0) if net.racing() else 0); trail_help += 1; net.helped(); jobs.fell()
 	hud.toast("Back at the checkpoint", "Costs %s the gold medal" % ("the group" if net.racing() else "you"))
 func set_gate(g: int) -> void:
 	gate = g; snd.chime.play(); _place_gates(); hud.toast("Checkpoint %d of %d" % [gate, gates.size()], "")
@@ -267,23 +281,26 @@ func set_gate(g: int) -> void:
 func quit_trail() -> void:
 	if net.in_run(): net.leave_run()
 	else: end_trail()
-func begin_trail(t: int) -> void:
+func begin_trail(t: int, how := "") -> void:
+	twist = how; twist_ok = true; rev = how == "reverse"; trail_towing = net.haul.mine != null and net.haul.mine.tow == truck; jobs.begin_twist(how)
+	if how == "night" and not net.on: net.set_hour(21.0)
 	trail = t; gate = 0; trail_time = 0.0; trail_hurt = truck.damage; trail_help = 0; waypoint = null; gates = gates_of(t)
 	_place_gates(); snd.chime.play()
-	hud.toast(world.data.trails[t].name, "%d checkpoints. No timer, just make it through." % gates.size())
+	hud.toast(world.data.trails[t].name + jobs.twist_name(how), "%d checkpoints. No timer, just make it through.  Pays up to $%d" % [gates.size(), Pay.trail(world, save, t, 3, trail_conds())], 5.0)
 func _place_gates() -> void:
 	for k in 2:
 		var node: Node3D = [gate_node, next_node][k]; var g := gate + k
 		node.visible = trail >= 0 and g < gates.size()
 		if node.visible:
-			var i: int = gates[g]; var p := pt(trail, i); var d := pt(trail, i + 2) - pt(trail, i - 2); node.position = p; node.rotation.y = atan2(d.x, d.z)
+			var i: int = gates[g]; var p := rp(trail, i); var d := rp(trail, i + 2) - rp(trail, i - 2); node.position = p; node.rotation.y = atan2(d.x, d.z)
 func end_trail() -> void:
-	trail = -1; _told = -1; gate_node.visible = false; next_node.visible = false
+	trail = -1; _told = -1; twist = ""; rev = false; jobs.sandbags = 0.0; gate_node.visible = false; next_node.visible = false
 var _told := -1                 # the gate we already told the host about
 func _run_trail(dt: float) -> void:
 	if trail < 0: return
 	trail_time += dt
-	var p := pt(trail, gates[gate])
+	if twist == "no_winch" and twist_ok and truck.winching: twist_ok = false; hud.toast("Winch used", "That is fine, it just pays like a normal run now")
+	var p := rp(trail, gates[gate])
 	if Vector2(p.x - truck.global_position.x, p.z - truck.global_position.z).length() < 6.5:
 		if net.racing():
 			if not net.run.here.has(net.me()) and net.run.gate == gate and _told != gate + trail * 100: _told = gate + trail * 100; net.at_gate(gate)
@@ -292,20 +309,31 @@ func _run_trail(dt: float) -> void:
 		if gate >= gates.size(): _finish()
 		else:
 			snd.chime.play(); _place_gates(); hud.toast("Checkpoint %d of %d" % [gate, gates.size()], "")
-func _finish(crew := 1) -> void:
-	var t := trail; var info: Dictionary = world.data.trails[t]
-	var hurt := truck.damage - trail_hurt
+func _finish(crew := 1, share := 1.0, id := 0, assist := false) -> void:
+	var t := trail; var hurt := truck.damage - trail_hurt; var time := trail_time; var helps := trail_help
 	var medal := 1
 	if trail_help <= crew and hurt < 0.3: medal = 2
 	if trail_help == 0 and hurt < 0.08: medal = 3
-	var old: Dictionary = save.trails.get(info.name, {})
-	var pay := int(info.stars * 500 * [0, 0.6, 0.8, 1.0][medal]); var first := old.is_empty()
-	if not first: pay = int(pay * (0.5 if int(old.medal) >= medal else 0.8))
-	save.money += pay
-	save.trails[info.name] = {"medal": maxi(medal, int(old.get("medal", 0))), "time": minf(trail_time, float(old.get("time", 1e9)))}
-	snd.fanfare.play(); end_trail()
-	hud.toast("%s complete: %s" % [info.name, ["", "Bronze", "Silver", "Gold"][medal]], "+$%d   Damage taken %d%%   Recoveries %d" % [pay, roundi(maxf(hurt, 0) * 100), trail_help], 6.0)
-	store()
+	var conds := trail_conds(); var done := twist if twist_ok else ""; end_trail(); jobs.twist_done(t, done)
+	trail_pay(t, medal, conds, share, id if id > 0 else randi() & 0x3fffffff | 1, assist and helps == 0, "   Damage taken %d%%   Recoveries %d" % [roundi(maxf(hurt, 0) * 100), helps], time)
+## What makes this run worth more: the twist, a trailer the whole way, the night, the weather.
+func trail_conds() -> Array:
+	var out := [twist] if twist != "" and twist_ok else []
+	if trail_towing and net.haul.mine and net.haul.mine.tow == truck: out.append("trailer")
+	for c in jobs.sky_conds(): if not out.has(c): out.append(c)
+	return out
+func trail_pay(t: int, medal: int, conds: Array, share: float, id: int, assist: bool, note: String, time := 1e9) -> void:
+	if Pay.was_paid(save, id): return
+	var info: Dictionary = world.data.trails[t]; var old: Dictionary = save.trails.get(info.name, {}); var full := share >= 0.5
+	var first := Pay.trail_first(save, info.name, int(info.stars), medal) if full else 0; var pay := Pay.trail(world, save, t, medal, conds, share); var plus := Pay.help(pay) if assist else 0
+	if full:
+		var by: Dictionary = old.get("by", {}); by[save.truck] = maxi(medal, int(by.get(save.truck, 0)))
+		save.trails[info.name] = {"medal": maxi(medal, int(old.get("medal", 0))), "time": minf(time, float(old.get("time", 1e9))), "by": by}
+	Pay.book(save, id, "trail", info.name, pay + plus); snd.fanfare.play()
+	var small := "+$%d" % (pay + plus)
+	if share < 1.0: small += "   For your %d%% of the trail" % roundi(share * 100)
+	elif first > 0: small += "   First time bonus: $%d of that" % first
+	hud.toast("%s complete: %s" % [info.name, ["", "Bronze", "Silver", "Gold"][medal]], small + note, 6.0); jobs.paid_up()
 
 func _discover() -> void:
 	var p := truck.global_position
@@ -320,8 +348,8 @@ func _discover() -> void:
 			c.visible = false; save.crates.append(i); save.money += 150; snd.chime.play(); hud.toast("Supply crate", "+$150   %d of %d crates" % [save.crates.size(), world.crate_nodes.size()]); store()
 
 func target():
-	if trail >= 0: return pt(trail, gates[gate])
-	return waypoint
+	if trail >= 0: return rp(trail, gates[gate])
+	return waypoint if waypoint != null or jobs.tracked == 0 else jobs.goal_at()
 
 # ---------- controller
 ## Picks the right button name for whatever the player is holding.
@@ -358,7 +386,7 @@ func _drive_input() -> void:
 	truck.throttle = maxf(float(key(KEY_W) or key(KEY_UP)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_RIGHT, 0.06))
 	truck.brake = maxf(float(key(KEY_S) or key(KEY_DOWN)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_LEFT, 0.06))
 	truck.handbrake = key(KEY_SPACE) or held(JOY_BUTTON_A)
-	truck.winching = truck.winch_on and (truck.hook == 0 or net.crew.reel) and (key(KEY_F) or held(JOY_BUTTON_X))
+	truck.winching = truck.winch_on and (truck.hook == 0 or net.crew.reel) and not obstacles.strapped() and (key(KEY_F) or held(JOY_BUTTON_X))
 	truck.steer_in = net.haul.guide(truck.steer_in)
 
 func _physics_process(dt: float) -> void:
@@ -369,7 +397,7 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	if state == "play" and not get_tree().paused:
-		_discover(); _daylight()
+		_discover(); _daylight(); world.weather.dim(sun, sky, env)
 		if absf(truck.global_position.x) > 1010 or absf(truck.global_position.z) > 1010 or truck.global_position.y < -20: to_camp()
 		if truck.global_basis.y.y < 0.35 and truck.linear_velocity.length() < 1.0:
 			flip_time += dt
@@ -381,14 +409,14 @@ func _process(dt: float) -> void:
 	var v := truck.linear_velocity.length()
 	if spin > 3.0 and g and state == "play" and snd.crash.get_playback_position() == 0.0: rumble(clampf(spin * 0.03, 0.08, 0.3), 0.0, 0.1)
 	dust.global_position = truck.global_transform * Vector3(0, -0.35, truck.spec.base * 0.5 + 0.2)
-	dust.emitting = g and truck.depth <= 0.0 and (v > 7.0 or spin > 2.5) and not get_tree().paused
+	dust.emitting = g and wet.splash <= 0.0 and world.mud.depth_at(truck.global_position) < 0.03 and world.weather.wetness < 0.3 and (v > 7.0 or spin > 2.5) and not get_tree().paused
 	(dust.mesh.material as StandardMaterial3D).albedo_color = Color(0.92, 0.94, 0.97) if truck.global_position.y > 240 else Color(0.6, 0.5, 0.36)
 
 func _cable() -> void: draw_cable(truck, cable.mesh)
 func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
 	im.clear_surfaces()
 	if not truck.winch_on: return
-	var a := truck.global_transform * truck.hook_from if truck.hook != 0 else truck.global_transform * (truck.spec.cable as Vector3); var b := truck.winch_point
+	var a := truck.global_transform * truck.hook_from if truck.hook != 0 or truck.roped else truck.global_transform * (truck.spec.cable as Vector3); var b := truck.winch_point
 	var s := (b - a).normalized().cross(Vector3.UP).normalized() * 0.022
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for k in 13:
@@ -431,7 +459,7 @@ func _audio(dt: float) -> void:
 	var on: bool = state == "play" and not get_tree().paused
 	var ease_ := func(k: String, db: float) -> void: snd[k].volume_db = lerpf(snd[k].volume_db, db if on else -60.0, 1.0 - exp(-dt * 9.0))
 	var gas := maxf(truck.throttle, truck.brake if truck.reverse else 0.0)
-	snd.engine.pitch_scale = clampf(truck.rpm / 1900.0 * (0.78 if truck.spec.kind == "army" else 1.0), 0.3, 2.8)
+	snd.engine.pitch_scale = clampf(truck.rpm / 1900.0 * (0.78 if truck.spec.kind == "army" else 1.0) * wet.strain, 0.3, 2.8)
 	ease_.call("engine", -60.0 if truck.stalled() else -17.0 + gas * 6.0 + truck.rpm / 1200.0)
 	var v := truck.linear_velocity.length(); var gr := 0
 	var slip := 0.0
@@ -439,7 +467,7 @@ func _audio(dt: float) -> void:
 		gr += int(w.grounded); slip = maxf(slip, w.slip)
 	ease_.call("gravel", -60.0 if gr == 0 or v + slip < 0.6 else -30.0 + minf(v * 0.7 + slip * 1.2, 16.0)); snd.gravel.pitch_scale = clampf(0.7 + v * 0.03, 0.7, 1.5)
 	ease_.call("wind", -30.0 + clampf(truck.global_position.y / 40.0, 0, 9) + v * 0.25)
-	ease_.call("water", -60.0 if truck.depth <= 0.02 else -24.0 + minf(v * 2.5, 14.0)); ease_.call("winch", -14.0 if truck.winching else -60.0)
+	ease_.call("water", -60.0 if wet.splash <= 0.02 else -24.0 + minf(v * 2.5, 14.0)); ease_.call("winch", -14.0 if truck.winching else -60.0)
 
 func _input(e: InputEvent) -> void:
 	_notice_device(e)
@@ -483,16 +511,18 @@ func _unhandled_input(e: InputEvent) -> void:
 		KEY_X: truck.winch_on = false; truck.hook = 0
 		KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0: net.haul.press(k)
 		KEY_F:
-			if net.on and not truck.winch_on and net.crew.hook(truck): snd.click.play(); hud.toast("Winch on %s" % net.who(truck.hook) if net.crew.reel else "Tow strap on %s" % net.who(truck.hook), "")
+			if net.crew.busy() and not truck.winch_on and net.crew.hook(truck): snd.click.play(); hud.toast("Winch on %s" % net.who(truck.hook) if net.crew.reel else "Tow strap on %s" % net.who(truck.hook), "")
 			elif truck.winch_on: pass
+			elif obstacles.hook(truck): snd.click.play(); hud.toast("Winch on a log" if obstacles.rope.reel else "Tow strap on a log", "")
 			elif truck.level("winch") == 0: hud.toast("No winch yet", "Buy one in the garage")
 			elif not truck.winch_on:
 				if truck.winch_attach(): snd.click.play(); hud.toast("Winch hooked", "Hold %s to pull, %s to let go" % [say("F", "X"), say("X", "B")])
 				else: hud.toast("Nothing to hook onto", "Point the truck at a tree or a slope")
 		KEY_E:
 			var t := near_start()
-			if net.press(t): pass
-			elif t >= 0: begin_trail(t)
+			if jobs.press(): pass
+			elif net.press(t): pass
+			elif t >= 0: begin_trail(t, jobs.twist_for(t, jobs.me()))
 			elif trail >= 0: end_trail(); hud.toast("Trail left", "Come back to the board to try again")
 
 func play() -> void:
