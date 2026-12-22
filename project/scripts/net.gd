@@ -156,7 +156,7 @@ func _make_ghost(id: int) -> void:
 	g.setup(main, i.truck, i.up, main.PAINTS[clampi(i.paint, 0, main.PAINTS.size() - 1)], 0.0); g.collision_layer = 0; g.collision_mask = 0
 	g.set_meta("info", i.duplicate(true)); g.visible = snaps.has(id); ghosts[id] = g
 	var l := Label3D.new(); l.name = "Tag"; l.text = i.name; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.fixed_size = true; l.pixel_size = 0.0011; l.font_size = 30; l.outline_size = 10; l.position.y = 2.5; l.modulate = color(id); l.no_depth_test = true; g.add_child(l)
-	var s := AudioStreamPlayer3D.new(); s.name = "Engine"; s.stream = main.snd.engine.stream; s.unit_size = 7.0; s.max_distance = 140.0; s.volume_db = -8.0; g.add_child(s); s.play()
+	var s := AudioStreamPlayer3D.new(); s.name = "Engine"; var own := EngineSound.new(SoundBank.engine_of(g)); s.stream = own.stream; s.set_meta("own", own); s.unit_size = 7.0; s.max_distance = 140.0; s.volume_db = -8.0; g.add_child(s); s.play()
 	var c := MeshInstance3D.new(); c.name = "Cable"; c.top_level = true; c.mesh = ImmediateMesh.new(); c.material_override = main.cable.material_override; g.add_child(c)
 	haul.greet.call_deferred(id)      # after the player list has gone out, or they would not know who is talking
 func _send() -> void:
@@ -209,7 +209,7 @@ func _move_ghosts(dt: float) -> void:
 func _dress_ghosts() -> void:
 	for id in ghosts:
 		var g: Truck = ghosts[id]
-		var e: AudioStreamPlayer3D = g.get_node("Engine"); e.pitch_scale = clampf(g.rpm / 1900.0 * (0.78 if g.spec.kind == "army" else 1.0), 0.3, 2.8); e.volume_db = -60.0 if g.stalled() else -12.0 + g.rpm / 1000.0
+		var e: AudioStreamPlayer3D = g.get_node("Engine"); var own: EngineSound = e.get_meta("own"); var dt := get_physics_process_delta_time() if Engine.is_in_physics_frame() else get_process_delta_time(); own.run(dt, e, g.rpm, own.guess(g.rpm, dt), g.visible and not g.stalled(), 4.0)
 		main.draw_cable(g, g.get_node("Cable").mesh)
 		var far: float = g.global_position.distance_to(main.truck.global_position); g.get_node("Tag").text = players[id].name + trouble(g) + ("   %d m" % roundi(far) if far > 60 else "")
 func trouble(g: Truck) -> String: return "   rolled over" if Crew.rolled(g) else "   broken down" if g.dead() else "   flooded" if g.flooded else "   out of fuel" if g.stalled() else ""

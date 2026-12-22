@@ -15,8 +15,8 @@ var _wood := false
 
 func _ready() -> void:
 	for k in ["thud", "knock", "creak", "scrape"]:
-		var p := AudioStreamPlayer.new(); var s: AudioStreamWAV = load("res://sfx/%s.wav" % k); p.stream = s; add_child(p); snd[k] = p
-		if k == "scrape": s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = s.data.size() / 2; p.volume_db = -60.0; p.play()
+		var p := AudioStreamPlayer.new(); p.stream = SoundBank.loop("body", k) if k == "scrape" else SoundBank.takes("body" if k == "thud" else "wood", k, 1.06); add_child(p); snd[k] = p
+		if k == "scrape": p.volume_db = -60.0; p.play()
 	chips = _spray(26, 0.9); var b := BoxMesh.new(); b.size = Vector3(0.05, 0.015, 0.09); var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 1.0; b.material = m; chips.mesh = b
 	chips.angular_velocity_max = 700.0; chips.initial_velocity_max = 3.6; chips.gravity = Vector3(0, -9.0, 0); chips.scale_amount_min = 0.5; chips.scale_amount_max = 1.7
 	puff = _spray(14, 1.1); puff.mesh = o.main.dust.mesh.duplicate(); puff.mesh.size = Vector2(0.7, 0.7); puff.mesh.material = puff.mesh.material.duplicate(); puff.color_ramp = o.main.dust.color_ramp; puff.gravity = Vector3(0, 0.15, 0); puff.initial_velocity_max = 1.1; puff.scale_amount_min = 0.5; puff.scale_amount_max = 1.5

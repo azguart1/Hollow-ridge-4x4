@@ -18,9 +18,9 @@ const FAR := 6.0               # no place on a truck is further out than this, m
 
 ## The two trucks that truck_model.gd draws in code.
 const BUILT_IN := {
-	"homesteader": {"name": "Homesteader", "kind": "wagon", "order": 10, "paint": 2, "price": 4500, "mass": 1850.0, "torque": 380.0, "base": 2.6, "track": 1.6, "radius": 0.45, "about": "Short and nimble. Best on rocks.",
+	"homesteader": {"name": "Homesteader", "kind": "wagon", "sound": "v6", "order": 10, "paint": 2, "price": 4500, "mass": 1850.0, "torque": 380.0, "base": 2.6, "track": 1.6, "radius": 0.45, "about": "Short and nimble. Best on rocks.",
 		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -0.75), "cable": Vector3(0, 0.22, -2.35), "hitch": {"front": Vector3(0, 0.1, -2.1), "rear": Vector3(0, 0.1, 2.15)}, "cargo": {"roof": {"at": Vector3(0, 1.39, 0.4), "size": Vector2(1.35, 0.95)}}},
-	"oldmule": {"name": "Old Mule", "kind": "army", "order": 40, "paint": 3, "price": 9000, "mass": 3400.0, "torque": 760.0, "base": 3.4, "track": 1.86, "radius": 0.56, "about": "Retired army truck. Slow, strong, hard to stop.",
+	"oldmule": {"name": "Old Mule", "kind": "army", "sound": "diesel", "order": 40, "paint": 3, "price": 9000, "mass": 3400.0, "torque": 760.0, "base": 3.4, "track": 1.86, "radius": 0.56, "about": "Retired army truck. Slow, strong, hard to stop.",
 		"weight_height": -0.02, "spin": Vector3(1.9, 2.1, 0.75), "lift": 0.09, "eye": Vector3(0, 0.98, -1.15), "cable": Vector3(0, 0.22, -2.75), "hitch": {"front": Vector3(0, 0.1, -2.5), "rear": Vector3(0, 0.1, 2.55)}, "cargo": {"roof": {"at": Vector3(0, 1.7, 1.7), "size": Vector2(1.7, 2.2)}}},
 }
 
@@ -114,6 +114,8 @@ class Reader:
 		var d: Dictionary = js.data; var t := {"kind": "model", "id": word(d, "id"), "name": text(d, "name", 32), "about": text(d, "about", 120)}
 		for k in NUMBERS: t[k] = num(d, k, NUMBERS[k][0], NUMBERS[k][1], NUMBERS[k][2] if NUMBERS[k].size() > 2 else null)
 		for k in ["price", "order", "paint"]: t[k] = int(t[k])
+		t.sound = SoundBank.engine_named(d.get("sound"))      # which engine you hear. An unknown one is not a reason to refuse the truck
+		if d.has("sound") and not (d.sound is String and d.sound == t.sound): print("Truck %s: there is no engine sound \"%s\", using %s" % [dir, d.sound, t.sound])
 		var file := text(d, "model", 64)
 		if file != file.get_file() or not file.ends_with(".glb") or not file.is_valid_filename(): no("\"model\" must be the name of a .glb in the same folder")
 		elif not (ResourceLoader.exists(dir.path_join(file), "PackedScene") or FileAccess.file_exists(dir.path_join(file))): no("the model %s is not there" % file)

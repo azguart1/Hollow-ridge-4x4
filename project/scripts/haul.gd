@@ -22,6 +22,7 @@ var _told := {}
 var _me := 1                    # our player number; still good for tidying up after the connection is gone
 var _leaving := false
 var seat: Trailer = null        # the trailer we are sitting on, driving it
+var gas := 0.0                  # our foot while we sit there, for the sound
 var _asked := 0                 # when we asked a friend for their seat
 var _heard := 0                 # when the friend in our seat last said something
 var _say_in := 0.0
@@ -200,8 +201,8 @@ func stand(bring := true) -> void:
 func _lose_seat(tr: Trailer) -> void:
 	if seat == tr: seat = null; main.truck.handbrake = false; stand(false)
 ## Steering and gas while we sit there. Called instead of driving the truck.
-func drive(steer_: float, gas: float) -> void:
-	var d := Vector2(steer_, gas)
+func drive(steer_: float, gas_: float) -> void:
+	var d := Vector2(steer_, gas_); gas = gas_
 	if seat == mine: mine.drv = d
 	elif net.on and net.players.has(seat.owner_id):
 		if Time.get_ticks_msec() > _next_drive: _next_drive = Time.get_ticks_msec() + 45; _drive.rpc_id(seat.owner_id, d)

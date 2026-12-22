@@ -16,6 +16,7 @@ save('snow',(228,234,241),[(tn(2,12),(4,4,3)),(tn(18,13),(7,6,4))])
 save('mud',(74,56,40),[(tn(2,14),(8,7,5)),(tn(9,15),(12,9,7))])
 sr=22050
 def wav(name,x,g=.8):
+    if name in ('engine','gravel','wind','water','crash','winch','rain','squelch','thud','knock','creak','scrape'): return      # these are made by tools/sound now
     x=np.asarray(x,float); x=x/np.abs(x).max()*g; w=wave.open(f'sfx/{name}.wav','wb'); w.setnchannels(1);w.setsampwidth(2);w.setframerate(sr); w.writeframes((x*32767).astype('<i2').tobytes()); w.close()
 def band(L,lo,hi,seed):
     f=np.fft.rfft(np.random.default_rng(seed).standard_normal(L)); q=np.fft.rfftfreq(L,1/sr); f[(q<lo)|(q>hi)]=0; return np.fft.irfft(f,L)/1

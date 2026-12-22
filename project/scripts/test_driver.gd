@@ -56,6 +56,8 @@ func _ready() -> void:
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
 		else: wt.pictures.call_deferred(arg("wetpics"))
+	if arg("sound") != "":      # sounds have their own test file
+		var snt := SoundTest.new(); snt.main = main; snt.bot = self; add_child(snt); set_physics_process(false); snt.run.call_deferred()
 	if arg("trail") != "":
 		active = true; tr = int(arg("trail")); 
 		if arg("truck") != "": main.save.truck = arg("truck")

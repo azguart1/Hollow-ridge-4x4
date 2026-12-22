@@ -301,13 +301,14 @@ func tiller() -> void:
 	ok("The Tiller: a seat to sit on", haul.near_seat() == m); haul.sit_key(); ok("sitting on it", haul.seat == m and m.driver == main.net.me() and m.rider_node != null); var a := m.global_position; var h := m.global_rotation.y; var time := 0.0
 	while time < 6.0: haul.drive(0.0, 1.0); await get_tree().physics_frame; time += 1.0 / 120.0
 	ok("it drives by itself", m.global_position.distance_to(a) > 12.0 and absf(wrapf(m.global_rotation.y - h, -PI, PI)) < 0.5, "%.1f m, %.1f m/s, turned %.2f" % [m.global_position.distance_to(a), haul.show_speed(), m.global_rotation.y - h]); h = m.global_rotation.y; a = m.global_position; time = 0.0
+	var snd: Array = m.get_meta("engine", []); ok("its small engine is heard, louder than the truck's", snd.size() == 3 and snd[0].kind == "i4" and snd[0].db > -7.0 and snd[0].rpm > 1800.0 and main.noise.engine.db < -15.0, "%.1f dB at %d rpm, truck %.1f dB" % [snd[0].db, snd[0].rpm, main.noise.engine.db] if snd.size() == 3 else "none")
 	var turned := 0.0
 	while time < 5.0: haul.drive(1.0, 0.4); await get_tree().physics_frame; time += 1.0 / 120.0; turned += m.angular_velocity.y / 120.0
 	ok("left is left, and it turns tight", turned > 1.5, "%.2f rad in 5 s, %.1f m/s" % [turned, haul.show_speed()]); time = 0.0
 	while time < 3.0: haul.drive(0.0, 0.0); await get_tree().physics_frame; time += 1.0 / 120.0
 	ok("lets go and it stops", m.linear_velocity.length() < 0.15, "%.2f m/s" % m.linear_velocity.length()); time = 0.0
 	while time < 3.0: haul.drive(0.0, -1.0); await get_tree().physics_frame; time += 1.0 / 120.0
-	ok("backwards too", haul.show_speed() < -0.8, "%.1f m/s" % haul.show_speed()); haul.drive(0, 0); await secs(2.5); haul.sit_key(); ok("getting off brings the truck", haul.seat == null and m.driver == 0 and t.global_position.distance_to(m.global_position) < 23.0 and not t.handbrake, "%.1f m" % t.global_position.distance_to(m.global_position))
+	ok("backwards too", haul.show_speed() < -0.8, "%.1f m/s" % haul.show_speed()); haul.drive(0, 0); await secs(2.5); haul.sit_key(); ok("getting off brings the truck", haul.seat == null and m.driver == 0 and t.global_position.distance_to(m.global_position) < 23.0 and not t.handbrake, "%.1f m" % t.global_position.distance_to(m.global_position)); await secs(2.0); ok("and its engine goes quiet", snd.size() == 3 and snd[0].db < -70.0 and main.noise.engine.db > -14.0)
 	# hill
 	var S: SideTrails = main.side; var best := 0; for i in S.list.size(): if S.list[i].kind == "climb" and int(S.list[i].stars) == 2: best = i; break
 	var n: int = S.list[best].pts.size(); var up := S.point(best, n - 1).y > S.point(best, 0).y; var at := func(e: int) -> Vector3: return S.point(best, e if up else n - 1 - e)

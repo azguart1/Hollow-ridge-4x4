@@ -37,6 +37,7 @@ var cam_pos := Vector3.ZERO
 var cam_look := Vector3.ZERO
 var cable: MeshInstance3D
 var snd := {}
+var noise: TruckSounds
 var dust: CPUParticles3D
 var bot: TestDriver
 var net: Net
@@ -167,12 +168,9 @@ func _daylight() -> void:
 	env.fog_light_color = sky.sky_horizon_color * lerpf(0.55, 0.95, day); env.ambient_light_color = Color(0.2, 0.26, 0.4).lerp(Color(0.62, 0.66, 0.7), day); env.ambient_light_sky_contribution = 0.45; env.ambient_light_energy = lerpf(0.75, 0.95, day)
 
 func _sounds() -> void:
-	for k in [["engine", true], ["gravel", true], ["wind", true], ["water", true], ["winch", true], ["crash", false], ["chime", false], ["fanfare", false], ["click", false], ["radio", false], ["shutter", false]]:
-		var p := AudioStreamPlayer.new(); var s: AudioStreamWAV = load("res://sfx/%s.wav" % k[0])
-		if k[1]:
-			s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = s.data.size() / 2; p.volume_db = -60
-		p.stream = s; p.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(p); snd[k[0]] = p
-		if k[1]: p.play()
+	for k in ["chime", "fanfare", "click", "radio", "shutter"]:
+		var p := AudioStreamPlayer.new(); p.stream = load("res://sfx/%s.wav" % k); p.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(p); snd[k] = p
+	noise = TruckSounds.new(); noise.main = self; add_child(noise)      # everything else you hear
 
 func _dust() -> void:
 	dust = CPUParticles3D.new(); dust.amount = 70; dust.lifetime = 1.5; dust.local_coords = false; dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; dust.emission_box_extents = Vector3(0.9, 0.1, 0.3)
@@ -247,7 +245,7 @@ func recover() -> void:
 	hud.toast("Truck recovered", "Costs you a clean run" if trail >= 0 else "")
 
 func _on_crash(s: float) -> void:
-	snd.crash.volume_db = clampf(-16 + s * 2.6, -16, 0); snd.crash.pitch_scale = randf_range(0.85, 1.15); snd.crash.play()
+	snd.crash.volume_db = clampf(-19 + s * 2.6, -19, -3); snd.crash.play()
 	jobs.hit(s); rumble(clampf(s * 0.1, 0.1, 0.8), clampf(s * 0.16, 0.2, 1.0), 0.25)
 
 # ---------- trails
@@ -459,19 +457,7 @@ func _camera(dt: float) -> void:
 	cam_look = cam_look.lerp(p + Vector3.UP * 1.0 + f * 1.2, 1.0 - exp(-dt * 14.0)) if cam_look.distance_to(p) < 20 else p
 	cam.global_position = cam_pos; cam.look_at(cam_look); world.tree_mat.set_shader_parameter("target", p + Vector3.UP * 0.9)
 
-func _audio(dt: float) -> void:
-	var on: bool = state == "play" and not get_tree().paused
-	var ease_ := func(k: String, db: float) -> void: snd[k].volume_db = lerpf(snd[k].volume_db, db if on else -60.0, 1.0 - exp(-dt * 9.0))
-	var gas := maxf(truck.throttle, truck.brake if truck.reverse else 0.0)
-	snd.engine.pitch_scale = clampf(truck.rpm / 1900.0 * (0.78 if truck.spec.kind == "army" else 1.0) * wet.strain, 0.3, 2.8)
-	ease_.call("engine", -60.0 if truck.stalled() else -17.0 + gas * 6.0 + truck.rpm / 1200.0)
-	var v := truck.linear_velocity.length(); var gr := 0
-	var slip := 0.0
-	for w in truck.wheels:
-		gr += int(w.grounded); slip = maxf(slip, w.slip)
-	ease_.call("gravel", -60.0 if gr == 0 or v + slip < 0.6 else -30.0 + minf(v * 0.7 + slip * 1.2, 16.0)); snd.gravel.pitch_scale = clampf(0.7 + v * 0.03, 0.7, 1.5)
-	ease_.call("wind", -30.0 + clampf(truck.global_position.y / 40.0, 0, 9) + v * 0.25)
-	ease_.call("water", -60.0 if wet.splash <= 0.02 else -24.0 + minf(v * 2.5, 14.0)); ease_.call("winch", -14.0 if truck.winching else -60.0)
+func _audio(dt: float) -> void: noise.step(dt, state == "play" and not get_tree().paused)
 
 func _input(e: InputEvent) -> void:
 	_notice_device(e)

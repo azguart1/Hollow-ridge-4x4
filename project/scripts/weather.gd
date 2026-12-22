@@ -21,7 +21,7 @@ func _ready() -> void:
 		var c := CylinderMesh.new(); c.top_radius = r; c.bottom_radius = r; c.height = r * 3.0; c.radial_segments = 20; c.rings = 0; c.cap_top = false; c.cap_bottom = false
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, c.get_mesh_arrays()); am.surface_set_material(am.get_surface_count() - 1, _mat)
 	_streaks.mesh = am; _streaks.visible = false; _streaks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; _streaks.extra_cull_margin = 50.0; add_child(_streaks)
-	_snd = AudioStreamPlayer.new(); var s: AudioStreamWAV = load("res://sfx/rain.wav"); s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_begin = 0; s.loop_end = s.data.size() / 2; _snd.stream = s; _snd.volume_db = -60.0; add_child(_snd)
+	_snd = AudioStreamPlayer.new(); _snd.stream = SoundBank.loop("outside", "rain"); _snd.volume_db = -60.0; add_child(_snd)
 ## Make it rain, 0 to 1. `now` skips the slow change, for tests and for joining a game where it already rains.
 func rain(amount: float, now := false) -> void:
 	_want = clampf(amount, 0.0, 1.0)

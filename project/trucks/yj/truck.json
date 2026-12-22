@@ -5,6 +5,7 @@
   "order": 30,
   "price": 6500,
   "paint": 0,
+  "sound": "i6",
   "model": "yj.glb",
   "drop": -0.36,
   "mass": 1500,

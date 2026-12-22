@@ -29,6 +29,7 @@ Places are three numbers, `[right, up, back]`, in metres, measured in the model.
 | `price` | Dollars | 0 to 1000000 |
 | `order` | Place in the garage list, low first (100 if left out) | 0 to 1000 |
 | `paint` | Colour it comes in: 0 red, 1 cream, 2 blue, 3 green, 4 orange, 5 black, 6 silver, 7 tan (0 if left out) | 0 to 15 |
+| `sound` | The engine you hear: `v8`, `v6`, `i4` (four cylinder), `i6` (straight six) or `diesel` (`v8` if left out) | one of these words |
 | `mass` | Kilograms | 500 to 12000 |
 | `torque` | Engine strength. About 0.2 for each kilogram feels right | 50 to 5000 |
 | `base`, `track` | Between the axles, and between the left and right wheels | 1.5 to 6, 1 to 3 |

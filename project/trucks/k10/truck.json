@@ -5,6 +5,7 @@
   "order": 0,
   "price": 0,
   "paint": 0,
+  "sound": "v8",
   "model": "k10.glb",
   "drop": -0.36,
   "mass": 2450,

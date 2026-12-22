@@ -1,0 +1,15 @@
+{
+  "engine_v8": "B",
+  "engine_v6": "A",
+  "engine_i4": "A",
+  "engine_i6": "A",
+  "engine_diesel": "A",
+  "mud": "A",
+  "water": "A",
+  "wood": "A",
+  "tires": "A",
+  "body": "A",
+  "gear": "A",
+  "outside": "A",
+  "trucks": {}
+}
