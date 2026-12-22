@@ -81,7 +81,7 @@ func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": 
 
 # ---------- who is here
 static func clean(i: Dictionary) -> Dictionary:
-	var truck_id := str(i.get("truck", "")); if not Truck.TRUCKS.has(truck_id): truck_id = "ridgeback"
+	var truck_id := Truck.known(str(i.get("truck", "")))
 	var up := {}; var theirs = i.get("up", {})
 	if theirs is Dictionary:
 		for k in Truck.UPGRADES: up[k] = clampi(int(theirs.get(k, 0)), 0, Truck.UPGRADES[k].costs.size())

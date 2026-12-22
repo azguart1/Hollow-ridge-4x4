@@ -1,0 +1,49 @@
+{
+  "id": "xj",
+  "name": "1994 Cherokee XJ",
+  "about": "Light, roomy and tougher than it looks. Goes anywhere, brings the dog.",
+  "order": 20,
+  "price": 5500,
+  "paint": 0,
+  "model": "xj.glb",
+  "drop": -0.275,
+  "mass": 1600,
+  "torque": 320,
+  "base": 2.576,
+  "track": 1.7,
+  "radius": 0.47,
+  "weight_height": 0.02,
+  "spin": [1.6, 1.8, 0.72],
+  "lift": 0.06,
+  "eye": [0, 1.445, -0.75],
+  "cable": [0.02, 0.615, -2.14],
+  "hitch": {"front": [0, 0.475, -2.1], "rear": [0, 0.445, 2.32]},
+  "headlamp": [0.575, 1.005, -1.93],
+  "roof_light": [0, 1.84, -0.1],
+  "hull": [{"size": [1.8, 0.66, 4.4], "at": [0, 0.89, 0.09]}, {"size": [1.56, 0.5, 2.3], "at": [0, 1.47, 0.8]}, {"size": [0.98, 0.2, 3.6], "at": [0, 0.54, 0]}],
+  "upgrades": {
+    "lights": [{"parts": ["lightbar"]}],
+    "armor": [
+      {"parts": ["sliders"]},
+      {
+        "boxes": [
+          {"size": [0.8, 0.025, 0.5], "at": [0, 0.45, -1.75], "material": "polish", "turn": [0.12, 0, 0]},
+          {"size": [0.52, 0.025, 0.8], "at": [0, 0.295, 0.05], "material": "steel"},
+          {"size": [0.24, 0.025, 0.8], "at": [0.345, 0.365, 0.05], "material": "steel", "turn": [0, 0, 0.635]},
+          {"size": [0.24, 0.025, 0.8], "at": [-0.345, 0.365, 0.05], "material": "steel", "turn": [0, 0, -0.635]}
+        ]
+      }
+    ],
+    "winch": [{"on_bumper": true, "parts": ["winch"]}],
+    "hook": [{"on_bumper": true, "parts": ["hook"]}],
+    "snorkel": [
+      {
+        "rods": [
+          {"from": [0.82, 1.09, -1], "to": [0.91, 1.19, -0.89], "thick": 0.045, "material": "dark"},
+          {"from": [0.91, 1.19, -0.89], "to": [0.8, 1.72, -0.17], "thick": 0.042, "material": "dark"}
+        ],
+        "boxes": [{"size": [0.12, 0.15, 0.13], "at": [0.79, 1.79, -0.17], "material": "dark"}]
+      }
+    ]
+  }
+}

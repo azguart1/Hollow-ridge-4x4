@@ -2,11 +2,8 @@ class_name Truck
 extends RigidBody3D
 ## The truck: suspension, tires, engine, gearbox, water, damage and winch.
 
-const TRUCKS := {
-	"ridgeback": {"name": "1985 K10", "kind": "k10", "price": 0, "mass": 2450.0, "torque": 460.0, "base": 2.985, "track": 1.85, "radius": 0.47, "about": "Your own K10. Lifted, on 37s, good at everything."},
-	"homesteader": {"name": "Homesteader", "kind": "wagon", "price": 4500, "mass": 1850.0, "torque": 380.0, "base": 2.6, "track": 1.6, "radius": 0.45, "about": "Short and nimble. Best on rocks."},
-	"oldmule": {"name": "Old Mule", "kind": "army", "price": 9000, "mass": 3400.0, "torque": 760.0, "base": 3.4, "track": 1.86, "radius": 0.56, "about": "Retired army truck. Slow, strong, hard to stop."},
-}
+## Every truck in the game, by id. Read from res://trucks by truck_library.gd: that is the place to change or add one.
+static var TRUCKS: Dictionary = TruckLibrary.all()
 const UPGRADES := {
 	"engine": {"name": "Engine", "costs": [600, 1400, 3000], "about": "More power for hills"},
 	"tires": {"name": "Tires", "costs": [500, 1200, 2600], "about": "More grip in dirt, mud and snow"},
@@ -73,7 +70,7 @@ var steer_now := 0.0
 var winch_on := false
 var winch_point := Vector3.ZERO
 var body_node: Node3D
-var axles: Array = []         # solid axles that follow the wheels (K10)
+var axles: Array = []         # solid axles that follow the wheels (K10 and Jeeps)
 var lamps: Array = []
 var lights_on := false
 var move_to = null           # applied on the next physics step, so a teleport always sticks
@@ -87,11 +84,15 @@ var sides: Array = []
 var towed := false           # being pulled or pushed, so the brakes let go
 signal crashed(strength: float)
 
+## A save or a friend may name a truck this copy does not have: give them the first one.
+static func known(truck_id) -> String:
+	return truck_id if truck_id is String and TRUCKS.has(truck_id) else TRUCKS.keys()[0]
+
 func level(key: String) -> int:
 	return int(up.get(key, 0))
 
 func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) -> void:
-	world = w; id = truck_id; spec = TRUCKS[id]; up = upgrades; paint = color; damage = dmg
+	world = w; id = known(truck_id); spec = TRUCKS[id]; up = upgrades; paint = color; damage = dmg
 	for c in get_children():
 		c.free()
 	wheels.clear(); lamps.clear(); axles.clear()
@@ -100,18 +101,18 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	collision_layer = 2
 	collision_mask = 1
 	continuous_cd = true
-	var lift: float = (0.06 if spec.kind == "k10" else 0.09) * level("lift")
+	var lift: float = spec.lift * level("lift")
 	radius = spec.radius + 0.035 * level("tires")
 	travel = 0.50 + 0.07 * level("lift")
 	spring = mass * 9.81 / 4.0 / (travel * 0.42)
 	damper = 2.0 * 0.42 * sqrt(spring * mass / 4.0)
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, 0.06 if spec.kind == "k10" else -0.02, 0.05)
-	inertia = Vector3(mass * 1.9, mass * 2.1, mass * 0.75)
+	center_of_mass = Vector3(0, spec.weight_height, 0.05)
+	inertia = spec.spin * mass
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.35; pm.bounce = 0.05
 	physics_material_override = pm
-	body_node = K10.build(self) if spec.kind == "k10" else TruckModel.build(self)
+	body_node = TruckGlb.build(self) if spec.has("model") else TruckModel.build(self)
 	add_child(body_node)
 	var hard_y: float = 0.32 - lift
 	for i in 4:
@@ -119,11 +120,11 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 		wh.front = i < 2
 		var side := -1.0 if i % 2 == 0 else 1.0
 		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base)
-		wh.node = K10.wheel(i, radius) if spec.kind == "k10" else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
+		wh.node = TruckGlb.wheel(spec, i, radius) if spec.has("model") else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
 		add_child(wh.node)
 		wh.length = travel * 0.6
 		wheels.append(wh)
-	for s in (K10.hull() if spec.kind == "k10" else TruckModel.hull(spec)):
+	for s in (TruckGlb.hull(spec) if spec.has("model") else TruckModel.hull(spec)):
 		add_child(s)
 	# solid sides for the wheels, only while lying down: that is what keeps a rolled truck rolled
 	tipped = false; sides.clear()

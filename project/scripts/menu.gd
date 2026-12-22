@@ -85,7 +85,7 @@ func show_saves() -> void:
 		if main.used(n):
 			var s: Dictionary = main.peek(n); var day := Time.get_datetime_dict_from_unix_time(FileAccess.get_modified_time(main.path(n)) + int(Time.get_time_zone_from_system().bias) * 60)
 			var when: String = "Driving now" if now else "Last played %s %d" % [["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][day.month - 1], day.day]
-			b = _btn(row, "Save %d   %s\n%s   $%d   Trails %d of %d   Places %d of %d" % [n, when, Truck.TRUCKS[s.truck].name, int(s.money), s.trails.size(), main.world.data.trails.size(), s.found.size(), main.world.data.landmarks.size()], back if now else _play_slot.bind(n))
+			b = _btn(row, "Save %d   %s\n%s   $%d   Trails %d of %d   Places %d of %d" % [n, when, Truck.TRUCKS[Truck.known(s.truck)].name, int(s.money), s.trails.size(), main.world.data.trails.size(), s.found.size(), main.world.data.landmarks.size()], back if now else _play_slot.bind(n))
 			if not now: _delete_btn(row, n)
 		else: b = _btn(row, "Save %d   Empty\nStart a new game here" % n, _play_slot.bind(n))
 		b.custom_minimum_size.x = 640; b.add_theme_font_size_override("font_size", 18)
@@ -129,13 +129,13 @@ func show_garage() -> void:
 		var u: Dictionary = Truck.UPGRADES[k]; var lv := int(up.get(k, 0)); var full: bool = lv >= u.costs.size(); var cost: int = 0 if full else u.costs[lv]
 		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]
 		_btn(v, "%s%s   %s\n%s" % [u.name, pips, "Installed" if full else "$%d" % cost, _about(u.about)], func(): main.save.money -= cost; up[k] = lv + 1; main.respawn_truck(true); main.store(); show_garage(), not full and money >= cost).add_theme_font_size_override("font_size", 16)
-	var r := _col(560, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
+	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
 	for k in Truck.TRUCKS:
 		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
 		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Owned" if own else "$%d" % t.price, t.about], func():
 			if not own: main.save.money -= t.price; main.save.owned.append(k)
-			main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 17)
-	r = _col(1120, 40, 430); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
+			main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
+	r = _col(1160, 40, 410); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
 	for i in main.PAINTS.size():
 		var b := Button.new(); b.custom_minimum_size = Vector2(47, 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
 		for s in ["normal", "hover", "pressed", "focus"]: b.add_theme_stylebox_override(s, sb)

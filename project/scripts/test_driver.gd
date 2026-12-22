@@ -19,6 +19,7 @@ func arg(k: String) -> String:
 	return ""
 func _ready() -> void:
 	if arg("look") != "": look.call_deferred(arg("look")); set_physics_process(false)
+	if arg("trucks") != "": trucktest.call_deferred(); set_physics_process(false)
 	if arg("self") != "": selftest.call_deferred(); set_physics_process(false)
 	if arg("update") != "": updatetest.call_deferred(); set_physics_process(false)
 	if arg("fix") != "": fixtest.call_deferred(); set_physics_process(false)
@@ -113,11 +114,43 @@ func selftest() -> void:
 	for id in Truck.TRUCKS: main.save.truck = id; main.save.up[id] = {"engine": 3, "tires": 3, "lift": 3, "lockers": 1, "winch": 1, "armor": 2, "snorkel": 1, "lights": 1}; main.respawn_truck(true); active = true; idle.call(); await wait.call(300); ok.call(id + " fully upgraded sits level", t.global_basis.y.y > 0.97 and t.linear_velocity.length() < 0.2)
 	main.new_game(); main.menu.show_garage(); main.menu.back(); main.menu.show_map(); main.menu.back(); main.menu.show_pause(); main.menu.back(); ok.call("menus open and close", not get_tree().paused); DirAccess.remove_absolute(ProjectSettings.globalize_path(main.path(0))); get_tree().quit()
 
-## Close looks at one truck: -- --look=folder
+## Checks the truck folders, and that broken ones are skipped without harm: -- --trucks
+func trucktest() -> void:
+	var ok := func(nm: String, good: bool, note := "") -> void: print("CHECK ", "ok   " if good else "FAIL ", nm, "  ", note)
+	ok.call("all the trucks are there, in order", Truck.TRUCKS.keys() == ["ridgeback", "homesteader", "xj", "yj", "oldmule"], str(Truck.TRUCKS.keys()))
+	for id in Truck.TRUCKS:
+		if not Truck.TRUCKS[id].has("model"): continue
+		var m := TruckLibrary.open_model(Truck.TRUCKS[id].model); var want := TruckLibrary.PARTS.duplicate()
+		for l in Truck.TRUCKS[id].upgrades.values(): for x in l: want.append_array(x.parts)
+		ok.call(id + " model has every part it needs", m != null and want.all(func(p): return m.find_child(p, true, false) != null)); if m: m.free()
+	var root := "user://truck_test"; DirAccess.make_dir_recursive_absolute(root); var good: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://trucks/xj/truck.json")); good.id = "fine"; good.model = "a.glb"
+	var bin := FileAccess.get_file_as_bytes("res://trucks/xj/xj.glb"); var bad := {"nothing": null, "notjson": "{ nope", "list": "[1, 2]", "huge": " ".repeat(70000)}
+	for q in [["taken", "id", "yj"], ["badid", "id", "../x"], ["idnum", "id", 7], ["noname", "name", ""], ["heavy", "mass", 1e9], ["light", "mass", -5], ["words", "torque", "lots"], ["inf", "base", "1e999"], ["point", "eye", [1, 2]], ["far", "cable", [0, 0, 400]], ["path", "model", "../xj/xj.glb"], ["other", "model", "res://trucks/xj/xj.glb"], ["script", "model", "a.gd"], ["gone", "model", "b.glb"],
+			["nohull", "hull", []], ["hull", "hull", [3]], ["hitch", "hitch", 4], ["paint", "paint", 99], ["ups", "upgrades", {"wings": []}], ["level", "upgrades", {"winch": [5]}], ["parts", "upgrades", {"winch": [{"parts": [1]}]}], ["rod", "upgrades", {"winch": [{"rods": [{"from": [0, 0, 0], "to": [0, 0, 0], "thick": 0.1}]}]}], ["mat", "materials", {"x": 1}]]:
+		var d := good.duplicate(true); d[q[1]] = q[2]; bad[q[0]] = JSON.stringify(d).replace('"1e999"', "1e999")
+	for k in good:
+		if not k in ["order", "paint", "spin", "lift", "weight_height", "materials", "upgrades"]: var d := good.duplicate(true); d.erase(k); bad["no_" + k] = JSON.stringify(d)
+	bad.zfine = JSON.stringify(good)
+	for k in bad:
+		DirAccess.make_dir_recursive_absolute(root + "/" + k)
+		if bad[k] != null: FileAccess.open(root + "/" + k + "/truck.json", FileAccess.WRITE).store_string(bad[k])
+		if bin.size() > 0: FileAccess.open(root + "/" + k + "/a.glb", FileAccess.WRITE).store_buffer(bin)
+	var t := Truck.TRUCKS.duplicate(); TruckLibrary.read_root(root, t); TruckLibrary.read_root("user://no_such_place", t)
+	if bin.is_empty(): ok.call("broken truck folders are skipped", t.size() == 5)      # an exported game has no loose .glb to copy
+	else:
+		ok.call("%d broken truck folders are skipped, the good one is read" % (bad.size() - 1), t.size() == 6 and t.has("fine")); Truck.TRUCKS.fine = t.fine
+		var t2: Truck = main.truck; t2.setup(main, "fine", {"winch": 1, "armor": 2}, Color.RED, 0.0); ok.call("a truck from another folder can be built", t2.body_node.find_child("winch", true, false).mesh != null and t2.wheels.size() == 4); Truck.TRUCKS.erase("fine")
+	main.save.truck = "not_here"; main.respawn_truck(true); ok.call("a save with a missing truck gets the first one", main.truck.id == "ridgeback" and main.save.truck == "ridgeback")
+	for k in bad:
+		for f in ["/truck.json", "/a.glb", ""]: DirAccess.remove_absolute(root + "/" + k + f)
+	DirAccess.remove_absolute(root); get_tree().quit()
+
+## Close looks at one truck: -- --look=folder --truck=xj   (the K10 if no truck is named)
 func look(dir: String) -> void:
 	main.menu._go(); main.hud._left = 0.0; active = true; main.hud.modulate.a = 0.0; main.hour = 10.5
-	for q in [["stock_front", {}, 2.5, 0.05], ["stock_rear", {}, 0.65, 0.05], ["built_front", {"lift": 2, "tires": 2, "lights": 1, "winch": 1, "armor": 2, "snorkel": 1}, 3.9, -0.12], ["flex", {"lift": 2, "tires": 2, "lights": 1}, 1.2, -0.2]]:
-		main.set_process(true); main.save.up = {"ridgeback": q[1]}; main.respawn_truck(true)
+	var id := arg("truck") if arg("truck") != "" else "ridgeback"; main.save.truck = id; var built := {"lift": 2, "tires": 2, "lights": 1, "winch": 1, "armor": 2, "snorkel": 1}
+	for q in [["stock_front", {}, 2.5, 0.05], ["stock_side", {}, 1.57, 0.05], ["stock_rear", {}, 0.65, 0.05], ["built_front", built, 3.9, -0.12], ["built_side", built, 1.57, 0.05], ["built_rear", built, 0.65, -0.12], ["flex", {"lift": 2, "tires": 2, "lights": 1}, 1.2, -0.2]]:
+		main.set_process(true); main.save.up = {id: q[1]}; main.respawn_truck(true)
 		if q[0] == "flex": var a: Vector3 = main.pt(3, 120); main.truck.place(a + Vector3.UP * 1.2, 2.2)
 		main.cam_pos = main.truck.global_position + Vector3(4, 2, 4)
 		for k in 90: await get_tree().physics_frame; main.cam_yaw = q[2]; main.cam_pitch = q[3]; main.cam_idle = 0.0
@@ -155,7 +188,7 @@ func padtest(dir: String) -> void:
 		for side in 4:
 			var o := c.find_valid_focus_neighbor(side)
 			if o and not seen.has(o): seen[o] = true; todo.append(o)
-	ok.call("garage stays open and every button can be reached", m.page == "garage" and seen.size() == m._buttons().size(), "%d of %d" % [seen.size(), m._buttons().size()])
+	ok.call("garage stays open and every button can be reached", m.page == "garage" and seen.size() == m._buttons().size(), "%d of %d  %s" % [seen.size(), m._buttons().size(), m._buttons().filter(func(b): return not seen.has(b)).map(func(b): return "%s %s" % [b.text.get_slice("\n", 0), b.get_global_rect()])])
 	for b in m._buttons():
 		if b.text.begins_with("Winch"): b.grab_focus()
 	await snap.call("pad_garage_winch"); await tap.call(JOY_BUTTON_A); ok.call("A buys the winch and stays on it", t.level("winch") == 1 and focus.call().begins_with("Winch"), focus.call().get_slice("\n", 0))
@@ -284,7 +317,10 @@ func crewtest() -> void:
 	var net: Net = main.net; var t: Truck = main.truck; main.settings.name = "Sam" if is_host else "Ben"; active = true
 	var spot := func(x: float, z: float, yaw: float, up := Vector3.UP) -> void: t.throttle = 0.0; t.brake = 0.0; t.handbrake = false; t.place(Vector3(x, main.world.height(x, z) + 0.85, z), yaw, up)
 	var idle := func() -> void: t.throttle = 0.0; t.brake = 0.0; t.steer_in = 0.0; t.winching = false; t.handbrake = false
-	if is_host: main.save.up = {"ridgeback": {"winch": 1}}; main.respawn_truck(true); main.menu._host()
+	if arg("truck") != "": main.save.truck = arg("truck")
+	if is_host: main.save.up = {main.save.truck: {"winch": 1}}
+	main.respawn_truck(true)
+	if is_host: main.menu._host()
 	else: main.menu._go(); net.join(arg("crew"))
 	await until(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 40.0); var g: Truck = net.ghosts.values()[0]
 	ok.call("spawning on top of each other is calm", Vector2(t.linear_velocity.x, t.linear_velocity.z).length() < 1.0); await wait.call(2.0)

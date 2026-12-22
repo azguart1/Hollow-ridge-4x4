@@ -1,4 +1,4 @@
-"""Turns the Dirt Town K10 (k10.mesh, DIGM v4) into models/k10.glb for Hollow Ridge.
+"""Turns the Dirt Town K10 (k10.mesh, DIGM v4) into trucks/k10/k10.glb for Hollow Ridge.
 Usage: python3 tools/k10_import.py <path to k10.mesh>"""
 import struct,sys,json,numpy as np
 from scipy.sparse import coo_matrix
@@ -60,4 +60,4 @@ for part in sorted(T):
     meshes.append(dict(name=part,primitives=prims)); nodes.append(dict(name=part,mesh=len(meshes)-1))
 while len(bin_)%4: bin_.append(0)
 J=json.dumps(dict(asset=dict(version='2.0',generator='k10_import'),scene=0,scenes=[dict(nodes=list(range(len(nodes))))],nodes=nodes,meshes=meshes,materials=[dict(name=x) for x in mn],accessors=acc,bufferViews=views,buffers=[dict(byteLength=len(bin_))])).encode()
-J+=b' '*(-len(J)%4); open('models/k10.glb','wb').write(struct.pack('<4sII',b'glTF',2,28+len(J)+len(bin_))+struct.pack('<I4s',len(J),b'JSON')+J+struct.pack('<I4s',len(bin_),b'BIN\0')+bin_); print('glb MB',(28+len(J)+len(bin_))/1e6)
+J+=b' '*(-len(J)%4); open('trucks/k10/k10.glb','wb').write(struct.pack('<4sII',b'glTF',2,28+len(J)+len(bin_))+struct.pack('<I4s',len(J),b'JSON')+J+struct.pack('<I4s',len(bin_),b'BIN\0')+bin_); print('glb MB',(28+len(J)+len(bin_))/1e6)

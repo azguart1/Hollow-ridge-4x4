@@ -84,7 +84,7 @@ func _bump(t: Truck, g: Truck, id: int) -> void:
 	touching[id] = true
 
 # ---------- ropes
-func hitches(t: Truck) -> Array: return [Vector3(0, 0.1, -t.spec.base * 0.5 - 0.8), Vector3(0, 0.1, t.spec.base * 0.5 + 0.85)]
+func hitches(t: Truck) -> Array: return [t.spec.hitch.front, t.spec.hitch.rear]
 ## Where a rope goes on: the nearest end, or the high side of a truck that is lying down.
 func _best_point(g: Truck, from: Vector3) -> Vector3:
 	var spots := hitches(g)

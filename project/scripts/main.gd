@@ -76,7 +76,7 @@ func peek(n: int) -> Dictionary:
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path(n))) if used(n) else null
 	var s := fresh()
 	if d is Dictionary: s.merge(d, true)
-	return s
+	s.truck = Truck.known(s.truck); return s
 func keep_settings() -> void:
 	settings.slot = slot
 	if slot == 0: return
@@ -113,6 +113,7 @@ func _load() -> void:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(path(slot)))
 		if d is Dictionary:
 			for k in d: save[k] = d[k]
+	save.truck = Truck.known(save.truck)
 	hour = save.hour
 func store() -> void:
 	if bot and bot.active: return
@@ -195,11 +196,11 @@ func _trail_boards() -> void:
 			var l := Label3D.new(); l.text = "%s\n%s" % [world.data.trails[t].name.to_upper(), "★".repeat(int(world.data.trails[t].stars)) + "☆".repeat(4 - int(world.data.trails[t].stars))]; l.font_size = 72; l.pixel_size = 0.0042; l.outline_size = 10; l.modulate = Color(1, 0.9, 0.68); l.position = Vector3(0, 1.9, 0.07 * s); l.rotation.y = 0.0 if s > 0 else PI; n.add_child(l)
 
 # ---------- truck
-func paint_of(id: String) -> int: return int(save.paint.get(id, 0 if id == "ridgeback" else 3 if id == "oldmule" else 2))
+func paint_of(id: String) -> int: return int(save.paint.get(id, mini(Truck.TRUCKS[id].paint, PAINTS.size() - 1)))
 ## Each truck keeps its own tank. This one reads ours from the save that was just opened.
 func _tank() -> void: truck.id = save.truck; truck.fuel = clampf(float(save.fuel.get(save.truck, 1.0)), 0.0, 1.0)
 func respawn_truck(at_camp := false) -> void:
-	var id: String = save.truck
+	var id: String = Truck.known(save.truck); save.truck = id
 	if truck.wheels.is_empty(): _tank()
 	elif truck.id != id: save.fuel[truck.id] = truck.fuel; _tank()
 	truck.setup(self, id, upgrades(id), PAINTS[paint_of(id)], truck.damage if truck.wheels.size() else float(save.damage))
@@ -384,7 +385,7 @@ func _cable() -> void: draw_cable(truck, cable.mesh)
 func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
 	im.clear_surfaces()
 	if not truck.winch_on: return
-	var a := truck.global_transform * truck.hook_from if truck.hook != 0 else truck.global_transform * Vector3(0, 0.33 if truck.spec.kind == "k10" else 0.22, -truck.spec.base * 0.5 - (0.88 if truck.spec.kind == "k10" else 1.05)); var b := truck.winch_point
+	var a := truck.global_transform * truck.hook_from if truck.hook != 0 else truck.global_transform * (truck.spec.cable as Vector3); var b := truck.winch_point
 	var s := (b - a).normalized().cross(Vector3.UP).normalized() * 0.022
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for k in 13:
@@ -407,7 +408,7 @@ func _camera(dt: float) -> void:
 	if cam_idle > 1.6 and truck.linear_velocity.length() > 2.0:
 		cam_yaw = lerp_angle(cam_yaw, 0.0, 1.0 - exp(-dt * 2.0)); cam_pitch = lerpf(cam_pitch, 0.0, 1.0 - exp(-dt * 2.0))
 	if cam_mode == 2:
-		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), Vector3(0, 1.2 if truck.spec.kind == "k10" else 0.98, -truck.spec.base * 0.5 + 0.55)); cam.fov = 74; return
+		cam.global_transform = truck.global_transform * Transform3D(Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.06 - cam_pitch), truck.spec.eye); cam.fov = 74; return
 	cam.fov = 68
 	var dist: float = [7.4, 11.5][cam_mode] * (1.15 if truck.spec.kind == "army" else 1.0)
 	var f := -truck.global_basis.z; f.y = 0; f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD

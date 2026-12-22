@@ -30,7 +30,7 @@ jobs:
       - name: Test
         run: |
           timeout 300 godot --headless --path project --import || true
-          for t in --self --pad --saves --fix=solo; do
+          for t in --self --pad --saves --fix=solo --trucks; do
             timeout 300 godot --headless --path project --fixed-fps 60 -- $t > log.txt 2>&1 || true
             echo "== $t"; grep CHECK log.txt || true
             if grep -qE "CHECK FAIL|SCRIPT ERROR" log.txt || ! grep -q "CHECK ok" log.txt; then cat log.txt; exit 1; fi

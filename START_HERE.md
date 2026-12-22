@@ -2,7 +2,7 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.8 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.9 (2026-12-21). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
@@ -18,7 +18,7 @@ The first start of 0.4 copies the older single save (hollowridge.json, or Backri
 
 ## The game
 Explore a big open forest and mountain map, crawl six trails, build up your truck. Driving is between arcade and sim.
-Trucks: 1985 K10 (starter), Homesteader wagon, Old Mule army truck.
+Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler YJ, Old Mule army truck.
 
 ## Done
 - 0.1: map, six trails, three trucks, upgrades, winch, damage, water, garage, map screen, saving
@@ -28,6 +28,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, Old Mule army truck.
 - 0.5: play together, up to 6. Host and join pages, friends' trucks with names, engine sound, lights and winch cable, friends on the compass and map, shared trail runs with a lineup, countdown and checkpoints, "Back to the last checkpoint" in the pause menu (solo too)
 - 0.6: trucks bump, tow straps (every truck has one), winching friends, rolled trucks stay rolled until a friend pulls them over. In a group R asks twice, then goes to the checkpoint. Solo R is unchanged
 - 0.7 and 0.8 (released together as 0.8): trucks die at 100% damage, repair kits (hold V next to a truck), fuel with an on/off switch, jerry cans, a pump at camp, flooded engines dry out on land, a garage page in three columns, and the game updates itself from GitHub
+- 0.9: the owner's Cherokee XJ and Wrangler YJ. Each model truck is now one folder in project/trucks (truck.json and a .glb), read at start and checked; trucks/README.md explains how to add one
 
 ## Direction
 The owner wants everything built to expand, and may go the Steam Workshop route later. Prefer data files over code for anything there will be more of (trucks, parts, maps). Workshop content must be data only, never scripts.
@@ -40,12 +41,11 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
 
 ## To do, in order
-1. Cherokee XJ and Wrangler YJ from the Dirt Town mods (read only: the newest are in the Garage XJ and Garage YJ folders of the installed Dirt Town mods)
-2. A trailer with ramps that vehicles can be driven onto and strapped down
+1. A trailer with ramps that vehicles can be driven onto and strapped down
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
-- project/scripts/k10.gd: K10 looks, upgrade parts, collision boxes
+- project/scripts/truck_library.gd: reads the truck folders and holds the two trucks drawn in code. truck_glb.gd builds a model truck from its folder
 - project/scripts/truck_model.gd: the other trucks' looks
 - project/scripts/main.gd: input, trails, money, saving, camera, sound
 - project/scripts/net.gd: playing together. Each PC simulates its own truck and sends its position 25 times a second; friends are "ghosts" (frozen Trucks) rolled forward to where they should be now. The host owns the `run` dictionary (group trail state) and sends it whole after each change. UDP port 7777, player limit is MAX
@@ -53,7 +53,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
 - project/scripts/updater.gd: checks GitHub for a newer release and swaps the game file
 - project/scripts/world.gd, places.gd: terrain, trees, rocks, landmarks
-- project/models/k10.glb: made by tools/k10_import.py from the Dirt Town file "Garage A K10/k10.mesh" (that mod is only read, never changed)
+- The truck models came from the owner's Dirt Town mods through tools/k10_import.py and tools/jeep_import.py (those mods are only read, never changed)
 - project/tools/worldgen.py rebuilds the map; tools/assets.py rebuilds textures and sounds
 - The K10's id in code and saves is still "ridgeback", so old saves work. Do not rename it.
 
