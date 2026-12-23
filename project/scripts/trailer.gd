@@ -226,7 +226,7 @@ func _physics_process(dt: float) -> void:
 				var l: float = (q.from - r.position).length() - 0.4 - rise
 				if l < best: best = l; on = true; hit = r.position; n = r.normal; bump = r.collider.has_meta("kind")
 		if not on: f.length = move_toward(f.length, travel, dt * 2.0); f.load = 0.0; f.hold = Vector2.ZERO; f.speed = move_toward(f.speed, 0.0, dt * 20.0); f.angle += f.speed * dt; continue
-		var soft: Array = [best, 0.0] if bump else world.world.mud.roll(hit, f.load, best, v); best = soft[0]      # mud: sinks in and drags
+		var soft: Array = [best, 0.0] if bump else world.world.mud.roll(hit, f.load, best, v, radius); best = soft[0]      # mud: sinks in and drags
 		var old := f.length; f.length = maxf(maxf(best, old - 1.6 * dt) if bump else best, -0.06)      # rocks and logs push a tire in softly, or a light trailer would be thrown over
 		n = (((high - b.y * f.length) - hit).normalized() + n).normalized()
 		if n.dot(b.y) < 0.25: n = (n + b.y).normalized()

@@ -56,8 +56,13 @@ class Wheel:
 	var mud := 0.0         # metres of mud here
 	var sink := 0.0        # how far we are down in it
 	var thick := 0.0       # how hard it holds back, as a share of the load
+	var yields := 0.25     # mud gives way slowly, whatever pushes: below this speed it holds back less, metres a second
 	var pull := 0.0        # a rut pulling us to its middle
 	var clog := 0.0        # tread full of mud, 0 to 1
+	var soil := Vector4(1, 0, 0, 0)      # what kind of mud: slick, clay, bog, slop
+	var churn := 0.0       # how much it spins in it, 0 to 1
+	var weight := 0.0      # the load as the mud feels it: smoother
+	var held := 0.0        # mud that took hold of a tire standing still, 0 to 1
 	var water := 0.0       # how deep this tire stands in water
 
 var world                       # the main script: tells us ground type and water
@@ -118,6 +123,7 @@ var roped := false           # our winch or strap is on a loose log (obstacles.g
 var hit_time := 0.0          # seconds left of the last hard hit, and how much more it may hurt
 var hit_left := 0.0
 signal crashed(strength: float)
+var hung := 0.0              # how much of our weight lies on axles and belly in the mud, 0 to 1
 var load_kg := 0.0           # cargo from an objective, on top of its own weight
 
 ## A save or a friend may name a truck this copy does not have: give them the first one.
@@ -176,7 +182,7 @@ func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; last_vel = Vector3.ZERO
 	for w in wheels:
-		w.spin = 0.0; w.hold = Vector2.ZERO; w.sink = 0.0; w.clog = 0.0
+		w.spin = 0.0; w.hold = Vector2.ZERO; w.sink = 0.0; w.clog = 0.0; w.held = 0.0
 	settle = 1.0; reverse = false; gear = 0; steer_now = 0.0; winch_on = false; hook = 0; roped = false; flooded = false; flood_time = 0.0
 	if world and world.net and world.net.haul: world.net.haul.placed(self)
 
@@ -205,6 +211,8 @@ const SETTLE := 0.95
 func intake() -> float:
 	return world.world.river.rules.intake_snorkel if level("snorkel") > 0 else world.world.river.rules.intake
 
+## Width of a tire. A truck.json may say its own.
+func tire_width() -> float: return float(spec.get("tire_width", spec.radius * 0.68)) + 0.02 * level("tires")
 func ratio() -> float: return ratio_of(-1 if reverse else gear)
 func ratio_of(g: int) -> float: return (-3.6 if g < 0 else LOW_SET[mini(g, 2)] if mode == 2 else GEARS[g]) * FINAL * (LOW * radius / 0.45 if mode == 2 else 1.0) * float(spec.get("gearing", 1.0))
 
@@ -271,6 +279,7 @@ func _physics_process(dt: float) -> void:
 		if dry > 5.0: flooded = false; dry = 0.0      # pulled out and drained
 
 	_springs(dt, b)
+	if world: world.world.mud.belly(self, dt)
 
 	# how the engine's twist is shared between the wheels
 	var use_lock := tied()
@@ -387,14 +396,14 @@ func _springs(dt: float, b: Basis) -> void:
 		var top := global_transform * w.hard
 		var steer_basis := b.rotated(b.y, w.steer)
 		var fwd := -steer_basis.z
-		var best := travel + 0.001
+		var more: float = world.world.mud.thick(top.x, top.z) if world else 0.0; var best := travel + 0.001 + more      # the hard floor lies this much lower under mud, and the feelers have to reach it
 		w.grounded = false; w.on = null; w.kind = ""; w.soft = null; w.fwd = fwd; w.wall = Vector3.ZERO
 		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
 		for k in 0 if rough else 5:
 			var off := (k - 2) * 0.36 * radius
 			var rise := sqrt(radius * radius - off * off)
 			q.from = top + fwd * off + b.y * 0.35
-			q.to = top + fwd * off - b.y * (travel + rise)
+			q.to = top + fwd * off - b.y * (travel + rise + more)
 			var r := space.intersect_ray(q)
 			if r:
 				var len_c: float = (q.from - r.position).length() - 0.35 - rise
@@ -406,6 +415,7 @@ func _springs(dt: float, b: Basis) -> void:
 		else: w.give = 0.0
 		if w.wall != Vector3.ZERO: _shove(w)
 		if w.grounded and w.on == null and w.soft == null and world: best = world.world.mud.under(self, w, best, dt)      # mud holds the wheel up
+		if best > travel + 0.001: w.grounded = false      # above the mud
 		if w.grounded:
 			w.length = maxf(best, -0.05)
 			var center := top - b.y * w.length
@@ -483,7 +493,7 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	w.spin = clampf(s, -110.0, 110.0)
 	w.angle += w.spin * dt
 	f.x -= clampf(vx, -3.0, 3.0) / 3.0 * w.load * (0.012 + w.drag)
-	if w.thick > 0.0: f += Vector2(-clampf(vx / 0.25, -1.0, 1.0) * w.thick, w.pull * clampf(absf(vx), 0.0, 1.0)) * w.load      # plowing through mud
+	if w.thick > 0.0: f += Vector2(-clampf(vx / w.yields, -1.0, 1.0) * w.thick, w.pull * clampf(absf(vx), 0.0, 1.0)) * w.load      # plowing through mud
 	# at speed the sideways grip pulls a bit higher up, so a hard swerve slides before it rolls. At a crawl nothing changes
 	var high := maxf(0.0, (global_basis * center_of_mass - rel).dot(b.y)) * 0.4 * planted() * clampf((linear_velocity.length() - 3.0) / 7.0, 0.0, 1.0)
 	apply_force(fwd * f.x, rel); apply_force(side * f.y, rel + b.y * high)

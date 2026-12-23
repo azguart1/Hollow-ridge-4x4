@@ -6,11 +6,12 @@ uniform mat4 to_truck;
 uniform float dirt = 0.0;
 uniform float gloss = 0.0;
 uniform float wheel = 0.0;
+uniform float cake = 0.0;      // mud packed into the tread: it stands out from the tire
 varying vec3 p;
 varying vec3 pn;
 void vertex() {
 	p = wheel > 0.5 ? VERTEX : (to_truck * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; pn = wheel > 0.5 ? NORMAL : (to_truck * MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	vec3 eye = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz; VERTEX += (eye - VERTEX) * 0.0025;      // a hair closer to the camera than the paint, or the two would flicker
+	vec3 eye = (inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz; VERTEX += (eye - VERTEX) * 0.0025 ; if (wheel > 0.5) VERTEX += NORMAL * cake * 0.028 * smoothstep(0.35, 0.6, mlump(p.xy * 6.0 + p.zz * 5.0));      // a hair closer to the camera than the paint, or the two would flicker
 }
 float tri(vec3 q, vec3 a) { return mlump(q.zy) * a.x + mlump(q.xz) * a.y + mlump(q.xy) * a.z; }
 void fragment() {

@@ -31,6 +31,11 @@ func run() -> void:
 	print("loading screen %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	_files("user://shader_cache", _cache); print("%d shader files" % _cache.size())
 	main.menu._go(); bot.active = true; main.jobs.quiet = true; await frames(20); fresh("start")
+	if bot.arg("perf") == "mud":      # only the mud: digging in, splashing, tread throwing off mud on dry ground, rain
+		main.save.truck = "ridgeback"; main.respawn_truck(true); var t: Truck = main.truck; t.mode = 1; main.hour = 11.0
+		for q in [["a bog", Vector3(-323, 0, 39), Vector3(-334, 0, 42)], ["clay", Vector3(-252.7, 0, -41.3), Vector3(-262, 0, -36)], ["a ford", Vector3(-262, 0, 206), Vector3(-266, 0, 192)]]:
+			t.place(Vector3(q[1].x, main.world.height(q[1].x, q[1].z) + main.world.mud.thick(q[1].x, q[1].z) + 0.9, q[1].z), atan2(q[1].x - q[2].x, q[1].z - q[2].z)); await frames(10); t.throttle = 1.0; await frames(50); t.throttle = 0.0; await frames(5); fresh(q[0])
+		main.world.weather.rain(1.0, true); await frames(10); fresh("rain"); ok("nothing is prepared while playing in mud", late.is_empty(), str(late)); print("PERF TEST DONE"); get_tree().quit(); return
 	while not main.jobs.ready_to_go(): await get_tree().process_frame
 	# work done in one go
 	for id in JobLibrary.TYPES if DisplayServer.get_name() == "headless" else {}:

@@ -60,9 +60,10 @@ func _ready() -> void:
 		var me := MapEditTest.new(); me.main = main; me.bot = self; add_child(me); set_physics_process(false)
 		if arg("mapedit") != "": me.run.call_deferred()
 		else: me.pictures.call_deferred(arg("mapeditpics"))
-	if arg("wet") != "" or arg("wetpics") != "":      # mud and water have their own test file
+	if arg("wet") + arg("wetpics") + arg("mud2") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
+		elif arg("mud2") != "": wt.duo.call_deferred()
 		else: wt.pictures.call_deferred(arg("wetpics"))
 	if arg("vehedit") + arg("vehpics") + arg("vehnet") != "":      # the vehicle editor has its own test file
 		var vt := VehicleTest.new(); vt.main = main; vt.bot = self; add_child(vt); set_physics_process(false)

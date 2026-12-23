@@ -19,6 +19,7 @@ var lag := {}                   # id -> how far their clock is from ours, at bes
 var trip := {}                  # id -> ms a message takes to get here
 var crew: Crew
 var haul: Haul
+var ruts: MudNet
 var jobs: Jobs
 var away := {}                  # host: tag -> what somebody who lost the connection had in the run
 var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
@@ -43,6 +44,7 @@ func _ready() -> void:
 	name = "Net"; process_mode = Node.PROCESS_MODE_ALWAYS
 	haul = Haul.new(); haul.name = "Haul"; haul.main = main; haul.net = self; add_child(haul)
 	jobs = Jobs.new(); jobs.name = "Jobs"; jobs.main = main; jobs.net = self; main.jobs = jobs; add_child(jobs)
+	ruts = MudNet.new(); ruts.name = "Ruts"; ruts.main = main; ruts.net = self; add_child(ruts)
 	report = NetReport.new(); report.name = "Report"; report.net = self; add_child(report)
 	multiplayer.peer_connected.connect(_steady)
 	multiplayer.connected_to_server.connect(func(): _linked = true; report.reach("answer"); report.reach("linked"); _say_hello())
@@ -317,7 +319,7 @@ func _move_ghosts(dt: float) -> void:
 			if held_: g.winch_point = held_.global_transform * g.hook_at
 		if absf(g.damage - f[12]) > 0.04: g.damage = clampf(f[12], 0, 1); TruckModel.dent(g.body_node, g.damage)
 		for i in 4:
-			var w: Truck.Wheel = g.wheels[i]; w.length = lerpf(w.length, clampf(f[16 + i], -0.1, 1.2), k); w.angle += clampf(f[20 + i], -110, 110) * dt; w.steer = g.steer_now if w.front else 0.0
+			var w: Truck.Wheel = g.wheels[i]; w.length = lerpf(w.length, clampf(f[16 + i], -0.1, 1.2), k); w.spin = clampf(f[20 + i], -110, 110); w.angle += w.spin * dt; w.steer = g.steer_now if w.front else 0.0
 func _dress_ghosts() -> void:
 	for id in ghosts:
 		var g: Truck = ghosts[id]
@@ -479,3 +481,5 @@ var test_step := 0              # only the test driver uses this, to keep two co
 func _test_step(n: int) -> void: test_step = maxi(test_step, n)
 @rpc("any_peer", "call_remote", "reliable")
 func _test_spot(a: Vector3, b: Vector3) -> void: set_meta("spot", [a, b])
+@rpc("any_peer", "call_remote", "reliable")
+func _test_list(l: PackedFloat32Array) -> void: set_meta("list", l)

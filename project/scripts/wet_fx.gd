@@ -5,11 +5,13 @@ extends Node3D
 
 const SEEN := 110.0             # metres: further trucks get no effects
 const FOAM := 72
+const CLAY := Color(0.27, 0.185, 0.115); const BOG := Color(0.17, 0.13, 0.1); const SOUP := Color(0.27, 0.19, 0.12, 0.55)      # thrown mud, dry clay to black bog
 class Look:
 	extends RefCounted
 	var body: Node3D
 	var dirt := 0.0             # 0 clean, 1 covered
 	var wheels := 0.0
+	var cake := 0.0             # how thick mud sits in the tread
 	var gloss := 0.0            # still wet
 	var drip := 0.0             # seconds
 	var steam := 0.0
@@ -50,19 +52,23 @@ func trucks() -> Array:
 	return out
 
 # ---------- ruts, on every physics step
+## Our own trucks and trailer press what they feel. Friends' are pressed lightly from where we see them, until the ruts they really made arrive (mud_net.gd).
 func _physics_process(_dt: float) -> void:
 	if main.state != "play": return
-	var mud: Mud = main.world.mud; var here: Vector3 = main.truck.global_position
+	var mud: Mud = main.world.mud; var here: Vector3 = main.truck.global_position; var haul: Haul = main.net.haul; mud.share = main.net.on
 	for t: Truck in trucks():
-		var p := t.global_position
-		if t != main.truck and p.distance_squared_to(here) > SEEN * SEEN or mud.depth_at(p) == 0.0 and mud.depth_at(p - t.global_basis.z * 2.0) == 0.0 and mud.depth_at(p + t.global_basis.z * 2.0) == 0.0: continue
-		var up := t.global_basis.y
-		for w in t.wheels: var at := t.global_transform * (w.hard - Vector3.UP * w.length); mud.press(w, at, at.y - t.radius * up.y, 0.15 if t.spec.kind != "army" else 0.2)
-	var haul: Haul = main.net.haul; var trailers := [haul.mine]
+		var p := t.global_position; var ours: bool = t == main.truck or t == haul.parked
+		if not ours and p.distance_squared_to(here) > SEEN * SEEN or mud.depth_at(p) == 0.0 and mud.depth_at(p - t.global_basis.z * 2.0) == 0.0 and mud.depth_at(p + t.global_basis.z * 2.0) == 0.0: continue
+		if not ours and main.net.on and p.distance_squared_to(main.cam.global_position) > 45.0 * 45.0: continue      # further away their own ruts are soon enough
+		var up := t.global_basis.y; var half := t.tire_width() * 0.5
+		for w in t.wheels:
+			var at := t.global_transform * (w.hard - Vector3.UP * w.length); var f := -t.global_basis.rotated(up, w.steer).z; var way := Vector2(f.x, f.z) * (signf(w.spin) if absf(w.spin) > 0.3 else 1.0)
+			mud.press(w, at, at.y - t.radius * up.y, half, way, w.churn if ours and w.mud > 0.0 else 0.0, ours, not ours and main.net.on)
+	var trailers := [haul.mine]
 	for r in haul.rigs.values(): trailers.append(r.trailer)
 	for tr in trailers:
 		if tr == null or mud.depth_at(tr.global_position) == 0.0: continue
-		for f in tr.wheels: var at: Vector3 = tr.global_transform * (f.at - Vector3.UP * f.length); mud.press(f, at, at.y - tr.radius * tr.global_basis.y.y, 0.11)
+		for f in tr.wheels: var at: Vector3 = tr.global_transform * (f.at - Vector3.UP * f.length); mud.press(f, at, at.y - tr.radius * tr.global_basis.y.y, 0.13, Vector2(tr.global_basis.z.x, tr.global_basis.z.z), 0.0, tr == haul.mine, tr != haul.mine and main.net.on)
 
 # ---------- looks, every frame
 func _process(dt: float) -> void:
@@ -86,22 +92,35 @@ func _forget(t) -> void:
 func _dress(t: Truck, l: Look, dt: float) -> void:
 	var river: River = main.world.river; var v := t.last_vel if t.freeze else t.linear_velocity; var speed := v.length()
 	var muddy := 0.0; var deep := 0.0; var throw := 0.0; var clods := PackedVector3Array(); var spray := PackedVector3Array(); var into := t.global_transform.affine_inverse()
+	var chunks := PackedVector3Array(); var slop := PackedVector3Array(); var lost := PackedVector3Array(); var mud: Mud = main.world.mud; var fling := 0.0; var turns := 0.0; var bog := 0.0; var clog := 0.0
 	for w in t.wheels:
 		var at := t.global_transform * (w.hard - Vector3.UP * w.length); var low := Vector3(at.x, at.y - t.radius, at.z); var spin := absf(w.spin) * t.radius
-		if t.freeze: w.water = river.depth_at(low); w.sink = clampf(main.world.height(low.x, low.z) + main.world.mud.depth_at(low) - low.y, 0.0, main.world.mud.depth_at(low)) if main.world.mud.depth_at(low) > 0.0 else 0.0; spin = speed
-		deep = maxf(deep, w.water)
+		if t.freeze:
+			w.water = river.depth_at(low); var m := mud.depth_at(low); w.mud = m; w.sink = clampf(main.world.height(low.x, low.z) + m - low.y, 0.0, m) if m > 0.0 else 0.0; spin = maxf(spin, speed); w.churn = clampf((spin - speed - 1.0) / 5.0, 0.0, 1.0)
+			if m > 0.0: w.soil = mud.soil(m, low.x, low.z, w.water)
+			w.clog = clampf(w.clog + (0.4 if w.sink > 0.05 else -0.5) * dt, 0.0, 1.0)
+		deep = maxf(deep, w.water); clog += w.clog * 0.25
 		if w.water > 0.06: spray.append(into * (low + Vector3.UP * minf(w.water, t.radius)))
-		elif w.sink > 0.03 and (t.freeze or w.grounded) and maxf(speed, spin) > 1.2: muddy = maxf(muddy, w.sink); throw = maxf(throw, maxf(spin, speed)); clods.append(into * (low + Vector3.UP * 0.12))
+		elif w.sink > 0.03 and (t.freeze or w.grounded) and maxf(speed, spin) > 1.2:
+			muddy = maxf(muddy, w.sink); throw = maxf(throw, maxf(spin, speed)); bog = maxf(bog, w.soil.z); turns += signf(w.spin) if absf(w.spin) > 0.5 else 0.0
+			var tail := into * low + Vector3(0, 0.1 + w.sink * 0.8, t.radius * 0.75 * (signf(w.spin) if absf(w.spin) > 0.5 else 1.0))      # it leaves the tire at the back, at the top of the mud
+			clods.append(tail)
+			if w.churn > 0.15 or spin > 5.0: chunks.append(tail); chunks.append(tail + Vector3(0.1, 0.12, 0)); fling = maxf(fling, spin)
+			if w.sink > float(mud._of.table.dot(w.soil)) - 0.02: slop.append(tail)
+		elif w.mud <= 0.0 and w.clog > 0.12 and spin > 2.5: lost.append(into * low + Vector3(0, 0.15, t.radius * 0.6))      # back on firm ground the tread throws off what it carries
 	# dirt goes on in mud and comes off in water, or slowly in the rain
 	var gain := muddy * clampf(throw / 6.0, 0.0, 1.5) * dt
-	l.dirt = clampf(l.dirt + gain * 0.55, 0.0, 1.0); l.wheels = clampf(l.wheels + gain * 6.0, 0.0, 1.0)
+	l.cake = lerpf(l.cake, clog * l.wheels, 1.0 - exp(-dt * 3.0)); l.dirt = clampf(l.dirt + gain * 0.4, 0.0, 1.0); l.wheels = clampf(l.wheels + gain * 6.0, 0.0, 1.0)
 	if deep > 0.1: var wash := dt * (0.05 + minf(speed, 6.0) * 0.035) * clampf(deep * 1.6, 0.0, 1.6); l.wheels = maxf(0.0, l.wheels - wash * 2.5); l.dirt = maxf(0.0, l.dirt - wash * clampf(deep - 0.15, 0.0, 1.0) * 1.6)
 	l.dirt = maxf(0.0, l.dirt - dt * 0.006 * main.world.weather.falling)
 	l.gloss = maxf(maxf(l.gloss - dt / 25.0, clampf(muddy * 8.0, 0.0, 1.0)), main.world.weather.falling)
 	_paint(t, l)
 	# clods and spray
-	var fwd := -t.global_basis.z; var back := -signf(v.dot(fwd)) if speed > 0.8 else -1.0 if not t.reverse else 1.0
-	_emit(t, l, "clods", clods, throw > 2.0 and muddy > 0.03, back)
+	var fwd := -t.global_basis.z; var back := -signf(v.dot(fwd)) if speed > 0.8 else -1.0 if not t.reverse else 1.0; var out := 1.0 if turns >= 0.0 else -1.0
+	_emit(t, l, "clods", clods if clods.size() > 0 else lost, throw > 1.6 and muddy > 0.03 or lost.size() > 0, out)
+	_emit(t, l, "chunks", chunks, chunks.size() > 0, out, fling)
+	_emit(t, l, "slop", slop, slop.size() > 0 and throw > 1.8, out, throw)
+	for k in ["clods", "chunks", "slop"]: if l.fx.has(k): (l.fx[k].mesh.material as ShaderMaterial).set_shader_parameter("tint", (CLAY if k != "slop" else SOUP).lerp(BOG if k != "slop" else Color(0.1, 0.075, 0.05, 0.5), bog))
 	_emit(t, l, "spray", spray, spray.size() > 0 and maxf(speed, _spin(t)) > 1.6, back)
 	if deep > 0.55: l.drip = 6.0; l.steam = 7.0 if t.rpm > 1000.0 else l.steam
 	elif deep < 0.1: l.drip -= dt; l.steam -= dt
@@ -132,7 +151,7 @@ func _paint(t: Truck, l: Look) -> void:
 		for w in t.wheels: _overlay(w.node, l.rubber if want else null)
 	if not want: return
 	l.paint.set_shader_parameter("to_truck", t.global_transform.affine_inverse()); l.paint.set_shader_parameter("dirt", l.dirt); l.paint.set_shader_parameter("gloss", l.gloss)
-	l.rubber.set_shader_parameter("dirt", l.wheels); l.rubber.set_shader_parameter("gloss", l.gloss)
+	l.rubber.set_shader_parameter("dirt", l.wheels); l.rubber.set_shader_parameter("cake", l.cake); l.rubber.set_shader_parameter("gloss", l.gloss)
 func _exit_tree() -> void:
 	for t in looks:
 		if is_instance_valid(t): bare(t)
@@ -143,7 +162,7 @@ static func _overlay(n: Node, m: Material) -> void:
 	if n is MeshInstance3D: n.material_overlay = m
 	for c in n.get_children(): _overlay(c, m)
 
-func _emit(t: Truck, l: Look, kind: String, spots: PackedVector3Array, go: bool, back: float) -> void:
+func _emit(t: Truck, l: Look, kind: String, spots: PackedVector3Array, go: bool, back: float, fast := -1.0) -> void:
 	var p: CPUParticles3D = l.fx.get(kind)
 	if not go or spots.is_empty():
 		if p: p.emitting = false
@@ -151,14 +170,18 @@ func _emit(t: Truck, l: Look, kind: String, spots: PackedVector3Array, go: bool,
 	if p == null: p = _particles(kind); add_child(p); l.fx[kind] = p
 	if get_tree().get_frame() % 3 == 0 or not p.emitting: p.emission_points = spots
 	p.global_transform = t.global_transform; p.emitting = true
-	if kind in ["clods", "spray"]:
+	if kind in ["chunks", "slop"]:      # as fast as the tread that throws it
+		var s := clampf(fast, 1.5, 14.0); var up := 0.62 if kind == "chunks" else 0.8; p.direction = Vector3(0, up, back); p.initial_velocity_min = s * 0.25; p.initial_velocity_max = 0.8 + s * (0.72 if kind == "chunks" else 0.5)
+	elif kind in ["clods", "spray"]:
 		var s := clampf(maxf(_spin(t), t.linear_velocity.length() if not t.freeze else t.last_vel.length()), 1.5, 11.0); p.direction = Vector3(0, 0.95, back * 0.8); p.initial_velocity_min = s * 0.2; p.initial_velocity_max = 0.8 + s * 0.62
 static func _particles(kind: String) -> CPUParticles3D:
 	var p := CPUParticles3D.new(); p.local_coords = false; p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS; p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; p.visibility_aabb = AABB(Vector3(-7, -3, -7), Vector3(14, 9, 14)); p.emitting = false
 	var c := Curve.new(); c.add_point(Vector2(0, 0.7)); c.add_point(Vector2(0.4, 1.0)); c.add_point(Vector2(1, 0.45)); p.scale_amount_curve = c
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/bits.gdshader"); var q := QuadMesh.new(); q.material = m; p.mesh = q
 	match kind:
-		"clods": p.amount = 64; p.lifetime = 0.95; p.spread = 28.0; p.gravity = Vector3(0, -9.8, 0); p.scale_amount_min = 0.05; p.scale_amount_max = 0.24; m.set_shader_parameter("tint", Color(0.19, 0.13, 0.08, 1.0)); m.set_shader_parameter("ragged", 1.0)
+		"clods": p.amount = 56; p.lifetime = 0.8; p.spread = 26.0; p.gravity = Vector3(0, -9.8, 0); p.scale_amount_min = 0.02; p.scale_amount_max = 0.1; m.set_shader_parameter("tint", CLAY); m.set_shader_parameter("ragged", 1.0)
+		"chunks": p.amount = 150; p.lifetime = 1.15; p.spread = 17.0; p.gravity = Vector3(0, -9.8, 0); p.scale_amount_min = 0.03; p.scale_amount_max = 0.24; p.explosiveness = 0.15; p.randomness = 0.6; m.set_shader_parameter("tint", CLAY); m.set_shader_parameter("ragged", 1.0)
+		"slop": p.amount = 70; p.lifetime = 0.6; p.spread = 30.0; p.gravity = Vector3(0, -9.4, 0); p.scale_amount_min = 0.1; p.scale_amount_max = 0.42; m.set_shader_parameter("tint", SOUP); m.set_shader_parameter("ragged", 0.8)
 		"spray": p.amount = 110; p.lifetime = 0.8; p.spread = 38.0; p.gravity = Vector3(0, -9.0, 0); p.scale_amount_min = 0.1; p.scale_amount_max = 0.55; m.set_shader_parameter("tint", Color(0.86, 0.9, 0.9, 0.42)); m.set_shader_parameter("ragged", 0.75)
 		"drips": p.amount = 26; p.lifetime = 0.45; p.spread = 4.0; p.gravity = Vector3(0, -9.8, 0); p.initial_velocity_max = 0.1; p.scale_amount_min = 0.03; p.scale_amount_max = 0.06; m.set_shader_parameter("tint", Color(0.8, 0.86, 0.88, 0.7))
 		"steam": p.amount = 16; p.lifetime = 1.6; p.spread = 14.0; p.direction = Vector3.UP; p.gravity = Vector3(0, 0.5, 0); p.initial_velocity_min = 0.3; p.initial_velocity_max = 0.8; p.scale_amount_min = 0.4; p.scale_amount_max = 0.9; m.set_shader_parameter("tint", Color(0.9, 0.92, 0.93, 0.13))

@@ -1,11 +1,11 @@
 class_name MudDepth
 ## The colour map of mud depth in the map editor: where each colour starts, what it is called, and what the depth means for a truck.
 ## Light to dark, so it also reads without telling red from green. The shaders get the same numbers (mud_look.gdshaderinc).
-## What the words promise was measured with the plain K10: -- --mapedit --only=sink. Run that again when the mud rules in data/wet.json change.
+## What the words promise was measured with the plain K10: -- --mapedit --only=sink. The kinds of mud go by depth too (soil() in mud.gd). Run that again when the mud rules in data/wet.json change.
 
 const STEPS := [0.10, 0.25, 0.45]      # metres
 const COLORS := [Color("fff2a1"), Color("f59a23"), Color("cf2f5b"), Color("541a8b")]
-const WORDS := ["just slippery", "tires sink a little", "deep: use 4L, keep moving", "up to the axle: a plain truck gets stuck"]
+const WORDS := ["slick: just slippery", "clay: tires sink a little", "deep: use 4L, keep moving", "bog, up to the axle: a plain truck gets stuck"]
 
 static func paint(m: ShaderMaterial, yes: bool) -> void:
 	m.set_shader_parameter("depth_view", float(yes))
