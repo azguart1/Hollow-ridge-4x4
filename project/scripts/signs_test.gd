@@ -1,6 +1,6 @@
 class_name SignsTest
 extends Node
-## Checks for tags, posts, boards and the trail guide. test_driver.gd starts these: -- --signs      Pictures: -- --signpics=FOLDER [--only=day,night,hud,map,log] [--at=12] (needs a window)
+## Checks for the tags, the signs that stand on the map and the trail guide. test_driver.gd starts these: -- --signs      Pictures: -- --signpics=FOLDER [--only=day,night,hud,map,log] [--at=12] (needs a window)
 var main
 var bot: TestDriver
 var fails := 0
@@ -10,7 +10,7 @@ func wait(n: int) -> void:
 func begin() -> void:
 	var t0 := Time.get_ticks_msec(); await wait(5); main.menu._go(); bot.active = true; main.settings.fuel = false; main.jobs.quiet = true
 	while not main.signs.ready_: await get_tree().process_frame
-	print("SIGNS ready after %d ms: %s   %d crossings, %d boards, %d posts" % [Time.get_ticks_msec() - t0, main.signs.took, main.signs.crossings.size(), main.signs.boards.size(), main.signs.posts.size()])
+	print("SIGNS ready after %d ms: %s   %d crossings " % [Time.get_ticks_msec() - t0, main.signs.took, main.signs.crossings.size()])
 func solo() -> void:
 	await begin()
 	if bot.arg("signs") == "bake": main.signs.bake(); print("SIGNS kept in data/signs.bin"); get_tree().quit(); return
@@ -32,40 +32,13 @@ func tags() -> void:
 		for k in range(0, S.trails[u].pts.size(), 5): for v in S.near(S.point(u, k), 30.0): if v > u and S.trails[v].color == S.trails[u].color and S.trails[v].shape == S.trails[u].shape: all[v] = true
 		close += all.size()
 	ok("and close neighbours neither", close == 0, "%d" % close)
+## The signs from before 0.15 and no others.
 func posts() -> void:
-	var S: TrailSigns = main.signs; var w: World = main.world; var near_ := 99.0; var wet := 0; var rock := 0; var hit := 0; var lost := []
-	for u in S.trails.size():
-		for q in ["a", "m", "b"]: if not S.posts.any(func(p): return p.names.any(func(x): return x[0] == u and x[2] == q)): lost.append(S.trails[u].name + " " + q)
-	ok("both ends and the middle of every trail are marked", lost.size() <= 3, str(lost)); ok("and that is all", S.posts.size() <= S.trails.size() * 3 and S.boards.size() <= S.crossings.size(), "%d posts, %d signposts" % [S.posts.size(), S.boards.size()])
-	ok("the words fit the way you drive", TrailSigns.word_of("a", 1) == 0 and TrailSigns.word_of("a", -1) == 2 and TrailSigns.word_of("b", 1) == 2 and TrailSigns.word_of("b", -1) == 0 and TrailSigns.word_of("m", 1) == 1)
-	var all := S.posts.map(func(p): return [p.pos, 0.0])
-	for b in S.boards: all.append([b.pos, 0.0])
-	var ball := SphereShape3D.new(); ball.radius = 0.12; var ask := PhysicsShapeQueryParameters3D.new(); ask.shape = ball; ask.collision_mask = 1; var kinds := {}
-	for a in all:
-		var p: Vector3 = a[0]
-		for u in S.trails.size():      # every trail, the slow way
-			var P: PackedVector3Array = S.trails[u].pts
-			for k in P.size() - 1: if absf(P[k].x - p.x) < 7.0 and absf(P[k].z - p.z) < 7.0: near_ = minf(near_, S._off(u, k, p))
-		wet += int(w.water_depth(Vector3(p.x, w.height(p.x, p.z), p.z)) > 0.02)
-		for up in [0.2, 0.7, 1.3]:
-			ask.transform.origin = Vector3(p.x, w.height(p.x, p.z) + up, p.z)
-			for h in main.get_world_3d().direct_space_state.intersect_shape(ask, 8): if not h.collider is RigidBody3D and h.rid not in S._ground(): rock += 1; kinds[h.collider.get_meta("kind", "other")] = p
-		for q in range(0, w.trees.size(), 5): if absf(w.trees[q] - p.x) < 0.4 and absf(w.trees[q + 2] - p.z) < 0.4: hit += 1
-	ok("nothing stands within 2.2 m of the middle of any trail", near_ > 2.2, "%.2f m, %d places" % [near_, all.size()]); ok("nor in water, rocks or trees", wet + rock + hit == 0, "%d %d %d %s" % [wet, rock, hit, str(kinds)])
-	var solid := S.find_children("*", "CollisionObject3D", true, false).size(); ok("a truck can drive over them", solid == 0)
+	var S: TrailSigns = main.signs; var W: Dictionary = main.world.data; var words: Array = main.find_children("*", "Label3D", true, false).filter(func(l): return l.is_visible_in_tree()); var side: Array = main.side.find_children("*", "Label3D", true, false)
+	ok("no trail signs of the later kind", S.find_children("*", "GeometryInstance3D", true, false).is_empty(), "%d" % S.get_child_count()); ok("a small board at both ends of each side trail, as before 0.15", side.size() == W.paths.size() * 2 and W.paths.all(func(t): return side.filter(func(l): return l.text == t.name).size() == 2), "%d boards, %d words in the whole world" % [side.size(), words.size()])
+	ok("a big board at each big trail", W.trails.all(func(t): return words.any(func(l): return l.text.begins_with(t.name.to_upper()))))
 func boards() -> void:
-	var S: TrailSigns = main.signs; var missing := []; var wrong := 0; var short := 0; var have := {}; var bad := []
-	for b in S.boards: have[b.j] = b
-	for j in S.crossings.size(): if not have.has(j): missing.append(S.crossings[j].at.round())
-	ok("a signpost at every fork", missing.size() <= 2, "%d of %d missing %s" % [missing.size(), S.crossings.size(), str(missing.slice(0, 5))])
-	for b in S.boards:
-		var C: Dictionary = S.crossings[b.j]; var want := 0
-		for v in C.ways: want += v.who.size()
-		short += int(want != b.planks.size())
-		for q in b.planks:      # drive on for a few metres past the crossing and see on which side that is
-			var x: Array = C.ways[q.way].who.filter(func(x): return x[0] == q.u and x[1] == q.dir)[0]; var to: Vector3 = (S.point(q.u, x[2] + q.dir * (2 if S.trails[q.u].big else 4)) - C.at) * Vector3(1, 0, 1)
-			if absf(Vector2(to.x, to.z).angle_to(Vector2(q.out.x, q.out.z))) > 0.75: wrong += 1; bad.append("%s %d" % [S.trails[q.u].name, q.dir])
-	ok("it names every way", short == 0, "%d" % short); ok("and points down it", wrong == 0, "%d wrong %s" % [wrong, str(bad.slice(0, 6))])
+	var S: TrailSigns = main.signs
 	var alone := []      # does every place where trails part have a crossing?
 	for u in S.trails.size():
 		for k in S.trails[u].pts.size(): for v in S.near(S.point(u, k), 3.0): if v != u and not S.crossings.any(func(C): return TrailSigns.flat(C.at, S.point(u, k)) < C.r + 3.0): alone.append([u, v, k])

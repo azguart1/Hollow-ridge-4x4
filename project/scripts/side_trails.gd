@@ -20,7 +20,7 @@ var _tick := 0.0
 func start() -> void:
 	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json"))
 	if d is Dictionary: near = float(d.get("near", near)); pay.merge(d.get("pay", {}), true)
-	list = main.world.data.get("paths", []).duplicate(); _own = list.size()      # a list of its own: map packs add to it
+	list = main.world.data.get("paths", []).duplicate()      # a list of its own: map packs add to it
 	for i in list.size(): _enter(i)
 func _enter(i: int) -> void:
 	for k in list[i].pts.size():
@@ -28,13 +28,12 @@ func _enter(i: int) -> void:
 		if not _cells.has(c): _cells[c] = {}
 		if not _cells[c].has(i): _cells[c][i] = []
 		_cells[c][i].append(k)
-	if i >= _own: _sign(i, false); _sign(i, true)      # the map's own trails have trail_signs.gd
+	_sign(i, false); _sign(i, true)
 ## Trails from map packs (editor/map_layer.gd) come after the first n, the map's own. This puts `more` in the place of those that were there.
 var _extra := []
-var _own := 0
 func swap_extra(n: int, more: Array) -> void:
 	for s in _extra: s.free()
-	list.resize(n); runs.clear(); at = -1; var was := get_child_count()
+	list.resize(n); runs.clear(); _ways.clear(); at = -1; var was := get_child_count()
 	for c in _cells: for i in _cells[c].keys(): if i >= n: _cells[c].erase(i)
 	for a in more: list.append(a); _enter(list.size() - 1)
 	_extra = get_children().slice(was)
@@ -45,7 +44,24 @@ func find(name_: String) -> int:
 	for i in list.size(): if list[i].name == name_: return i
 	return -1
 func done(i: int) -> int: return int(main.save.sides.get(list[i].name, 0))
-func count() -> int: return list.filter(func(a): return int(main.save.sides.get(a.name, 0)) > 0).size()
+## How often we drove it one way: 1 is from its first point to its last, -1 is back. Before 0.19 nobody wrote down which way, so an old ride counts as the harder one.
+func times(i: int, dir: int) -> int:
+	var w = main.save.ways.get(list[i].name)
+	if w is Dictionary: return int(w.get("on" if dir > 0 else "back", 0))
+	return done(i) if dir == (1 if ways(i)[0] >= ways(i)[1] else -1) else 0
+func both(i: int) -> bool: return times(i, 1) > 0 and times(i, -1) > 0
+func count() -> int: return range(list.size()).filter(both).size()
+var _ways := {}
+func ways(i: int) -> Array:
+	var a: Dictionary = list[i]; if not _ways.has(a.name): _ways[a.name] = Pay.ways(a.pts, int(a.stars))
+	return _ways[a.name]
+func part(i: int, dir: int) -> float: return ways(i)[int(dir < 0)]
+## In a word, for the player: uphill, downhill or just this way.
+func way_name(i: int, dir: int) -> String: var c := Pay.climb(list[i].pts); var up := (c.x - c.y) * dir; return "uphill" if up > 8.0 else "downhill" if up < -8.0 else "this way"
+## What is still to be earned for the first time, for the map.
+func left(i: int) -> String:
+	if both(i): return "Done both ways"
+	return "$%d + $%d" % [worth(i, 1), worth(i, -1)] if times(i, 1) + times(i, -1) == 0 else "One way done, $%d left" % worth(i, 1 if times(i, 1) == 0 else -1)
 ## The side trails under this spot, each with its nearest point: {trail: point}.
 func under(p: Vector3) -> Dictionary:
 	var best := {}; var out := {}; var c := _cell(p.x, p.z)
@@ -73,7 +89,7 @@ func _physics_process(dt: float) -> void:
 			if runs[i].away > 25.0: runs.erase(i)      # left it for good
 	if t.global_basis.y.y > 0.3:
 		for i in u:
-			if not runs.has(i): runs[i] = {"seen": {}, "away": 0.0}
+			if not runs.has(i): runs[i] = {"seen": {}, "away": 0.0, "from": u[i]}
 			runs[i].seen[mini(roundi(float(u[i]) / STEP), _need(i) - 1)] = true
 	# the one we are really on: where trails meet, the one we have been on longest
 	var now := -1
@@ -83,24 +99,27 @@ func _physics_process(dt: float) -> void:
 	for i in u:
 		if not runs.has(i): continue
 		var seen: Dictionary = runs[i].seen; var n := _need(i)
-		if seen.size() >= ceili(n * 0.93) and (seen.has(0) or seen.has(1)) and (seen.has(n - 1) or seen.has(n - 2)) and (u[i] < 6 or u[i] > list[i].pts.size() - 7): finish(i); return
+		if seen.size() >= ceili(n * 0.93) and (seen.has(0) or seen.has(1)) and (seen.has(n - 1) or seen.has(n - 2)) and (u[i] < 6 or u[i] > list[i].pts.size() - 7): finish(i, 1 if u[i] > 6 else -1); return
 func hello(i: int) -> void:
 	if runs[i].has("told"): return
 	runs[i].told = true
 	var a: Dictionary = list[i]; var small := "%s   %d m   up to %d°" % [GRADE[int(a.stars)], roundi(length(i) / 10.0) * 10, int(a.steep)]
-	if done(i) == 0: small += "   First time through pays $%d" % worth(i)
+	var dir := 1 if under(main.truck.global_position).get(i, 0) >= int(runs[i].from) else -1; var way := way_name(i, dir)
+	if times(i, dir) == 0: small += "   First time %s pays $%d" % [way, worth(i, dir)]
+	elif times(i, -dir) == 0: small += "   Done %s. The other way still pays $%d" % [way, worth(i, -dir)]
 	main.hud.toast(a.name, small, 4.0); main.snd.click.play()
 func par(i: int) -> float: return length(i) / float(pay.speed[clampi(int(list[i].stars), 1, 4) - 1]) * Pay.D.par.slack / 60.0
-func first(i: int) -> int: return int(pay.first) * int(list[i].stars) if done(i) == 0 else 0
-func worth(i: int) -> int: return Pay.sum(par(i), int(list[i].stars), main.jobs.sky_conds(), 2, Pay.freshness(main.save, "side", list[i].name), first(i))
-func finish(i: int) -> void:
+func first(i: int, dir := 1) -> int: return int(int(pay.first) * int(list[i].stars) * part(i, dir)) if times(i, dir) == 0 else 0
+func worth(i: int, dir := 1) -> int: return Pay.sum(par(i) * part(i, dir), int(list[i].stars), main.jobs.sky_conds(), 2, Pay.freshness(main.save, "side", Pay.dest(list[i].name, dir < 0)), first(i, dir))
+func finish(i: int, dir := 1) -> void:
 	at = -1; runs.erase(i)
 	var a: Dictionary = list[i]; var called := false
 	for j in main.jobs.open(): if main.jobs.of(j).def.logic == "side" and j.dest == a.name: called = true; main.jobs.tell(j.id, "rode")
-	var fresh := done(i) == 0; var got := first(i) if called else worth(i)      # an objective pays for the driving itself
+	var fresh := times(i, dir) == 0; var got := first(i, dir) if called else worth(i, dir)      # an objective pays for the driving itself
+	main.save.ways[a.name] = {"on": times(i, 1) + int(dir > 0), "back": times(i, -1) + int(dir < 0)}
 	main.save.sides[a.name] = done(i) + 1
-	if got > 0: Pay.book(main.save, randi() & 0x3fffffff | 1, "side", a.name, got)
-	main.snd.fanfare.play(); main.hud.toast("%s: made it" % a.name, "+$%d%s   %d of %d side trails" % [got, "   First time" if fresh else "", count(), list.size()], 5.0); main.jobs.paid_up(); driven.emit(i)
+	if got > 0: Pay.book(main.save, randi() & 0x3fffffff | 1, "side", Pay.dest(a.name, dir < 0), got)
+	main.snd.fanfare.play(); main.hud.toast("%s: %s" % [a.name, "done both ways" if both(i) else "one way done"], "+$%d%s   %s" % [got, "   First time" if fresh else "", "%d of %d side trails finished" % [count(), list.size()] if both(i) else "Now drive it back the other way. It pays $%d" % worth(i, -dir)], 6.0); main.jobs.paid_up(); driven.emit(i)
 
 # ---------- how hard: a colour and a shape, the way ski runs do it. The signs themselves are in trail_signs.gd
 static func shape(stars: int) -> PackedVector2Array:

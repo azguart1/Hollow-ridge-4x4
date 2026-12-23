@@ -84,7 +84,7 @@ func _ready() -> void:
 		active = true; tr = int(arg("trail")); 
 		if arg("truck") != "": main.save.truck = arg("truck")
 		main.save.up = {main.save.truck: {"engine": 1, "tires": 1, "lift": 1, "lockers": 1, "winch": 1} if arg("upg") != "" else {}}; main.truck.damage = 0.0; main.respawn_truck(true)
-		main.menu._go(); var a: Vector3 = main.pt(tr, 6); var b: Vector3 = main.pt(tr, 9); main.truck.place(a + Vector3.UP * 1.2, atan2(-(b.x - a.x), -(b.z - a.z))); main.begin_trail(tr); i = 8; last = a
+		main.menu._go(); main.rev = arg("back") != ""; var a: Vector3 = main.rp(tr, 6); var b: Vector3 = main.rp(tr, 9); main.truck.place(a + Vector3.UP * 1.2, atan2(-(b.x - a.x), -(b.z - a.z))); main.begin_trail(tr, "reverse" if arg("back") != "" else ""); i = 8; last = a
 		main.truck.mode = 2 if main.world.data.trails[tr].stars >= 3 else 1; main.truck.locked = arg("upg") != ""
 func _physics_process(dt: float) -> void:
 	if not active: return
@@ -98,10 +98,10 @@ func _physics_process(dt: float) -> void:
 	if main.net.racing():      # wait at checkpoints like a person would
 		var wait_: bool = main.net.run.here.has(main.net.me()); t.handbrake = wait_
 		if wait_: t.throttle = 0.0; t.brake = 0.0; stuck = 0.0; return
-	while i < L - 1 and Vector2(main.pt(tr, i).x - p.x, main.pt(tr, i).z - p.z).length() < 6.0: i += 1
-	var g: Vector3 = main.pt(tr, i); var loc := t.global_transform.affine_inverse() * g
+	while i < L - 1 and Vector2(main.rp(tr, i).x - p.x, main.rp(tr, i).z - p.z).length() < 6.0: i += 1
+	var g: Vector3 = main.rp(tr, i); var loc := t.global_transform.affine_inverse() * g
 	t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1)
-	var a: Vector3 = (main.pt(tr, i + 3) - main.pt(tr, i)).normalized(); var b: Vector3 = (main.pt(tr, i) - main.pt(tr, i - 3)).normalized(); var bend := 1.0 - a.dot(b)
+	var a: Vector3 = (main.rp(tr, i + 3) - main.rp(tr, i)).normalized(); var b: Vector3 = (main.rp(tr, i) - main.rp(tr, i - 3)).normalized(); var bend := 1.0 - a.dot(b)
 	var want := (9.0 if main.world.data.trails[tr].stars < 3 else 4.5) / (1.0 + bend * 7.0)
 	var v := t.speed(); t.throttle = clampf((want - v) * 0.7 + 0.12, 0, 1) if v < want else 0.0; t.brake = clampf((v - want - 1.0) * 0.5, 0, 0.8) if v > 1.0 else 0.0
 	stuck += dt
@@ -111,7 +111,7 @@ func _physics_process(dt: float) -> void:
 		for w in t.wheels: o.append("L%.0f mu%.2f sp%.1f slip%.1f len%.2f n%.2f" % [w.load, w.mu, w.spin, w.slip, w.length, w.normal.y])
 		print("STUCK i=", i, " v=", snappedf(v,.01), " gas=", snappedf(t.throttle,.01), " gear=", t.gear, " rev=", t.reverse, " steer=", snappedf(t.steer_in,.1), " pitch=", snappedf(-t.global_basis.z.y,.01), " roll=", snappedf(t.global_basis.x.y,.01), " contacts=", t.get_contact_count(), " ", o)
 	if stuck > 9.0:
-		helps += 1; stuck = 0.0; log_.append([i, "up%.2f" % t.global_basis.y.y]); var q: Vector3 = main.pt(tr, i + 1); var q2: Vector3 = main.pt(tr, i + 3); t.place(q + Vector3.UP * 1.3, atan2(-(q2.x - q.x), -(q2.z - q.z)))
+		helps += 1; stuck = 0.0; log_.append([i, "up%.2f" % t.global_basis.y.y]); var q: Vector3 = main.rp(tr, i + 1); var q2: Vector3 = main.rp(tr, i + 3); t.place(q + Vector3.UP * 1.3, atan2(-(q2.x - q.x), -(q2.z - q.z)))
 	if clock > 1500: print("RESULT trail=%d TIMEOUT at %d/%d helps=%d %s" % [tr, i, L, helps, str(log_)]); get_tree().quit()
 
 ## Pictures for checking the look: -- --shots=folder
@@ -243,6 +243,12 @@ func padtest(dir: String) -> void:
 	for b in m._buttons():
 		if b.text.begins_with("Winch"): b.grab_focus()
 	await snap.call("pad_garage_winch"); await tap.call(JOY_BUTTON_A); ok.call("A buys the winch and stays on it", t.level("winch") == 1 and focus.call().begins_with("Winch"), focus.call().get_slice("\n", 0))
+	await tap.call(JOY_BUTTON_DPAD_RIGHT); ok.call("right of a part is its minus", focus.call() == "−", focus.call()); await tap.call(JOY_BUTTON_A); ok.call("minus takes the winch off, free", t.level("winch") == 0 and Shop.next(main.save, main.save.truck, "winch").state == "free"); var cash: int = main.save.money; await tap.call(JOY_BUTTON_DPAD_LEFT); await tap.call(JOY_BUTTON_A); ok.call("and it goes back on for nothing", t.level("winch") == 1 and int(main.save.money) == cash, "%d, %s" % [t.level("winch"), focus.call().get_slice("\n", 0)])
+	var shelf := {"money": 99999, "up": {}, "have": {}}; var id_ := "ridgeback"; var say := func(k: String) -> String: return Shop.next(shelf, id_, k).state
+	ok.call("tires 1 fit without lift, tires 2 do not", Shop.up(shelf, id_, "tires") and say.call("tires") == "locked" and not Shop.up(shelf, id_, "tires") and Shop.next(shelf, id_, "tires").need == "Suspension lift 1", str(Shop.next(shelf, id_, "tires")))
+	ok.call("tires 2 with lift 1, tires 3 with lift 2", Shop.up(shelf, id_, "lift") and Shop.up(shelf, id_, "tires") and say.call("tires") == "locked" and Shop.up(shelf, id_, "lift") and Shop.up(shelf, id_, "tires") and Shop.on(shelf, id_, "tires") == 3)
+	var paid_: int = 99999 - int(shelf.money); var told := Shop.down(shelf, id_, "lift"); ok.call("less lift takes the tires down with it, and says so", Shop.on(shelf, id_, "lift") == 1 and Shop.on(shelf, id_, "tires") == 2 and "Tires" in told, told); Shop.up(shelf, id_, "lift"); Shop.up(shelf, id_, "tires"); ok.call("what was bought goes back on free", Shop.on(shelf, id_, "tires") == 3 and 99999 - int(shelf.money) == paid_ and paid_ == 500 + 1200 + 2600 + 700 + 1500, "$%d" % paid_)
+	ok.call("everything else goes on in any order", ["engine", "lockers", "winch", "armor", "snorkel", "lights"].all(func(k): return Shop.up(shelf, id_, k)))
 	await tap.call(JOY_BUTTON_B); ok.call("B leaves the garage", not m.is_open())
 	await until(func(): return main.jobs.known(), 30.0); await tap.call(JOY_BUTTON_BACK); ok.call("Back opens the map", m.page == "map"); var a0: Vector2 = m.map_rect.aim; await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(40); await push.call(JOY_AXIS_LEFT_X, 0.0); ok.call("stick moves the crosshair", m.map_rect.aim.x > a0.x + 0.05); await tap.call(JOY_BUTTON_A); ok.call("A sets a marker", main.waypoint != null); await snap.call("pad_map"); await tap.call(JOY_BUTTON_X); ok.call("X clears it", main.waypoint == null)
 	var jobs: Jobs = main.jobs; jobs.wipe(); jobs.quiet = true

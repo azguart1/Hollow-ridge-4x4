@@ -21,6 +21,8 @@ func start() -> void:
 	var plain := func(n: Node) -> Array: return n.get_children().filter(func(c): return num.has(c))
 	var signs: Array = L.obs.places.filter(func(p): return p.has("sign")); var a: Array = plain.call(L.obs)
 	for i in mini(signs.size(), a.size()): _boards.append([num[a[i]], str(signs[i].name), true])
+	a = plain.call(L.side)      # two for each side trail
+	for i in mini(L._side_n * 2, a.size()): _boards.append([num[a[i]], str(L.side.list[i / 2].name), true, true])
 	var fords: Array = L.world.data.get("fords", []); a = plain.call(L.river)
 	for i in mini(fords.size(), a.size()): _boards.append([num[a[i]], str(fords[i].name), false])
 static func key(e: Array) -> String: return "%s %s %.2f %.2f" % [e[0], e[1], e[2], e[3]]
@@ -107,7 +109,7 @@ func thing(e: Dictionary) -> Dictionary:
 			else: x = l.home.origin.x; z = l.home.origin.z; var q := l.home.basis.get_rotation_quaternion(); out = _put(x, z, l.home.origin.y, [q.x, q.y, q.z, q.w]); out.t = l.type
 			out.k = "loose"
 		"tree": var i: int = e.n; var q := Basis(Vector3.UP, L._trees0[i] * 7.0).get_rotation_quaternion(); out = _put(x, z, L._trees0[i + 1] + L.lift(x, z), [q.x, q.y, q.z, q.w]); out.k = "tree"; out.t = e.id[1]; out.s = [snappedf(L._trees0[i + 3], 0.001)]
-		"board": var b: Array = _boards[e.n]; var n: Node3D = L._stand0[b[0]][0]; var q := n.basis.get_rotation_quaternion(); out = _put(x, z, n.position.y, [q.x, q.y, q.z, q.w]); out.k = "sign" if b[2] else "board"; if b[2]: out.text = MapPacks.text(b[1].to_upper(), 60)
+		"board": var b: Array = _boards[e.n]; var n: Node3D = L._stand0[b[0]][0]; var q := n.basis.get_rotation_quaternion(); out = _put(x, z, n.position.y, [q.x, q.y, q.z, q.w]); out.k = "sign" if b[2] else "board"; if b[2]: out.text = MapPacks.text(b[1].to_upper(), 60) if b.size() < 4 else ""; if b.size() > 3: out.planks = [{"text": MapPacks.text(b[1], PlankSign.LETTERS), "arrow": "", "tag": MapPacks.text(b[1], 24)}]
 	return out
 func _put(x: float, z: float, y: float, q: Array) -> Dictionary:
 	return {"at": [snappedf(x, 0.001), snappedf(y - L.top(x, z), 0.001), snappedf(z, 0.001)], "q": q.map(func(v): return snappedf(v, 0.0001))}

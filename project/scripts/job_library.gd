@@ -35,6 +35,7 @@ static func money() -> Dictionary:
 	if not (o.grades is Array and o.grades.size() == 3 and o.grades.all(func(x): return x is float and x >= 0.0)): r.no("\"grades\" needs three numbers"); o.grades = [0.6, 0.8, 1.0]
 	o.conditions = {}; var c := r.group(d, "conditions")
 	for k in c: o.conditions[k] = r.num(c, k, 0.0, 5.0)
+	var y := r.group(d, "ways"); o.ways = {"right": r.num(y, "right", 0.0, 5.0, 0.7), "wrong": r.num(y, "wrong", 0.0, 5.0, 0.5), "both_from": r.num(y, "both_from", 1, 9, 3), "both_climb": r.num(y, "both_climb", 0.0, 1.0, 0.5)}
 	o.trail_par = {}; var t := r.group(d, "trail_par")
 	for k in t: o.trail_par[k] = r.num(t, k, 1.0, 36000.0)
 	var p := r.group(d, "par"); o.par = {"speed": r.num(p, "speed", 0.5, 50.0, 5.0), "slack": r.num(p, "slack", 0.1, 10.0, 1.25), "tow_speed": r.num(p, "tow_speed", 0.5, 50.0, 3.0), "stop": r.num(p, "stop", 0.0, 60.0, 0.5)}

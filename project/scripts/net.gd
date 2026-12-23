@@ -391,7 +391,7 @@ func line(near: int) -> String:
 ## The start button was pressed. True means it was used up here.
 func press(near: int) -> bool:
 	if not on: return false
-	if run.state == "gather" or near >= 0 and not in_run(): _to_host(_want, [maxi(near, 0)]); return true
+	if run.state == "gather" or near >= 0 and not in_run(): _to_host(_want, [maxi(near, 0), main.at_end(near)]); return true
 	return in_run()
 func leave_run() -> void: _to_host(_leave_run)
 func at_gate(g: int) -> void: _to_host(_here, [g])
@@ -403,11 +403,11 @@ func _to_host(f: Callable, args := []) -> void:
 func _sender() -> int:
 	var id := multiplayer.get_remote_sender_id(); return 1 if id == 0 else id
 @rpc("any_peer", "call_remote", "reliable")
-func _want(t: int) -> void:
+func _want(t: int, back := false) -> void:
 	var id := _sender()
 	if not hosting or not players.has(id) or t < 0 or t >= main.world.data.trails.size(): return
 	match run.state:
-		"": run = _empty(); run.state = "gather"; run.trail = t; run.by = id; run.who = [id]; run.id = randi() & 0x3fffffff | 1; run.twist = jobs.twist_for(t, jobs.tag_of(id)); run.of = main.gates_of(t).size(); away.clear()
+		"": run = _empty(); run.state = "gather"; run.trail = t; run.by = id; run.who = [id]; run.id = randi() & 0x3fffffff | 1; run.twist = "reverse" if back else jobs.twist_for(t, jobs.tag_of(id)); run.of = main.gates_of(t).size(); away.clear()
 		"gather":
 			if not run.who.has(id): run.who.append(id)
 			elif run.by == id: _start(); return

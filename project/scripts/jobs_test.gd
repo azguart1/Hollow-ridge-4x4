@@ -145,7 +145,7 @@ func rules() -> void:
 	print("PAY TABLE, trails: gold, nothing special"); for t in main.world.data.trails.size(): var i: Dictionary = main.world.data.trails[t]; var pm := Pay.trail_par(main.world, t); print("   %-15s %s  par %4.1f min   normal $%d   first gold $%d   again right away $%d" % [i.name, "*".repeat(int(i.stars)), pm, Pay.sum(pm, int(i.stars), [], 2, 1.0), Pay.trail(main.world, main.fresh(), t, 3), Pay.sum(pm, int(i.stars), [], 2, 0.5)])
 	# a save from before all this
 	var old := {"money": 5400, "truck": "xj", "owned": ["ridgeback", "xj"], "up": {"xj": {"tires": 2}}, "paint": {"xj": 3}, "found": ["Fire Lookout"], "crates": [3, 7], "trails": {"Timber Run": {"medal": 3, "time": 131.0}, "Muddy Creek": {"medal": 1, "time": 200.0}}, "damage": 0.2, "hour": 14.0, "kits": 2, "cans": 0, "fuel": {"xj": 0.5}, "trailer": {}, "parked": {}}
-	FileAccess.open(main.path(0), FileAccess.WRITE).store_string(JSON.stringify(old)); main._load(); var n: Dictionary = main.save; ok("an old save keeps everything", int(n.money) == 5400 and n.truck == "xj" and n.owned.size() == 2 and int(n.up.xj.tires) == 2 and n.found.size() == 1 and n.crates.size() == 2 and int(n.trails["Timber Run"].medal) == 3 and int(n.kits) == 2 and n.board == [] and n.paid == [])
+	FileAccess.open(main.path(0), FileAccess.WRITE).store_string(JSON.stringify(old)); main._load(); var n: Dictionary = main.save; ok("an old save keeps everything", int(n.money) == 5400 and n.truck == "xj" and n.owned.size() == 2 and int(n.up.xj.tires) == 1 and int(n.have.xj.tires) == 2 and n.found.size() == 1 and n.crates.size() == 2 and int(n.trails["Timber Run"].medal) == 3 and int(n.kits) == 2 and n.board == [] and n.paid == [])
 	ok("medals it already has count as claimed", Pay.trail_first(n, "Timber Run", 2, 3) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 2) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 3) == 400 and Pay.trail_first(n, "Ridge Line", 3, 3) == 1500)
 	bot.active = false; main.respawn_truck(true); jobs.load_board(); main.store(); main._load(); bot.active = true; ok("and it saves and loads again", int(main.save.money) == 5400 and main.save.found.size() == 1)
 	FileAccess.open(main.path(0), FileAccess.WRITE).store_string(JSON.stringify({"money": 10, "recent": "junk", "paid": 4, "board": {"a": 1}, "jobs": []})); main._load(); ok("damaged new keys are ignored", main.save.recent == [] and main.save.paid == [] and main.save.board == [] and int(main.save.money) == 10)
@@ -253,7 +253,7 @@ func play_scout() -> void:
 		fresh(); main.hour = q[1]; var j := make("scout", q[0]); if j.is_empty(): ok("a %s photo comes up" % q[0], false); continue
 		var s := started(j); await to(Jobs.vec(j.at)); main.hour = 19.4 if q[0] == "night" else 9.0; ok("%s photo: says when to come if it is not time" % q[0], "not right" in jobs.hint(), jobs.hint()); jobs.press(); await secs(0.3); ok("and takes no picture", not j.done); main.hour = 21.2 if q[0] == "night" else 12.0; jobs.press(); await secs(0.6); done("photo", s)
 func play_twist() -> void:
-	for q in ["no_winch", "night", "heavy_load", "reverse"]:
+	for q in ["no_winch", "night", "heavy_load"]:
 		fresh(); var j := {}
 		for k in 300:
 			var r := RandomNumberGenerator.new(); r.seed = k; var c := jobs.offer("twist", Vector3.ZERO, 0, 0, r)
@@ -262,7 +262,20 @@ func play_twist() -> void:
 		ok("%s: can be started from there" % q, near == tr or Jobs.flat(main.starts[tr], a) < 30.0 and q != "reverse", jobs.start_line(tr)); main.begin_trail(tr, jobs.twist_for(tr, jobs.me())); await secs(0.5); ok("%s: the trail starts with the twist" % q, main.twist == q and (q != "night" or jobs.is_night()) and (q != "heavy_load" or main.truck.load_kg > 400.0))
 		var way := PackedVector3Array(); for i in range(12, main.world.data.trails[tr].pts.size()): way.append(main.rp(tr, i))
 		await drive(way, 3.0, 8.5, 700.0, true) if main.trail >= 0 else null; await secs(1.0); s.j.done = main.trail < 0; done("trail", s, main.trail < 0 and jobs.open().is_empty() and main.truck.load_kg == 0.0)
+	fresh(); await both_ways()
 	fresh(); var m0 := int(main.save.money); main.begin_trail(1); main.end_trail(); ok("leaving a trail pays nothing", int(main.save.money) == m0)
+## A big trail is done when both ways are driven. From its far end it starts the other way by itself.
+func both_ways() -> void:
+	var W: World = main.world; var t := 1; var i: Dictionary = W.data.trails[t]; var n: int = i.pts.size(); var name_: String = i.name; main.save.trails = {}; main.save.recent = []; var clean: Dictionary = main.save.duplicate(true)
+	var plain := Pay.sum(Pay.trail_par(W, t), int(i.stars), [], 2, 1.25, 1000); var on := Pay.trail(W, clean, t, 3); var back := Pay.trail(W, clean, t, 3, ["reverse"]); ok("the right way pays 70% of before, the other 50%", absf(on - plain * 0.7) <= 50 and absf(back - plain * 0.5) <= 50, "$%d before, $%d and $%d" % [plain, on, back])
+	put(main.pt(t, n - 5), 0.0); await secs(0.5); ok("at its far end the trail is offered the other way", main.near_start() == t and main.how_here(t) == "reverse" and "other way" in jobs.start_line(t) and "$%d" % Pay.trail(W, main.save, t, 3, ["reverse"] + jobs.sky_conds()) in jobs.start_line(t), jobs.start_line(t)); put(main.starts[t], 0.0); await secs(0.3); ok("at its board as always", main.near_start() == t and main.how_here(t) == "", jobs.start_line(t))
+	for back_ in [false, true]:
+		var m := int(main.save.money); var say := Pay.trail(W, main.save, t, 3, (["reverse"] if back_ else []) + jobs.sky_conds()); main.begin_trail(t, "reverse" if back_ else ""); var first_: Vector3 = main.rp(t, main.gates[0]); ok("the gates run %s" % ("back" if back_ else "on"), first_.distance_to(main.pt(t, n - 1 if back_ else 0)) < first_.distance_to(main.pt(t, 0 if back_ else n - 1)))
+		for g in main.gates.duplicate(): main.truck.place(main.rp(t, g) + Vector3.UP, 0.0); await secs(0.1)
+		await secs(0.3); ok("it pays what it said", main.trail < 0 and int(main.save.money) - m == say, "$%d of $%d" % [int(main.save.money) - m, say]); ok("done both ways only after the second", Pay.both_done(main.save, name_) == back_ and Pay.medal_of(main.save, name_, back_) > 0)
+	var old := {"trails": {name_: {"medal": 3, "time": 100.0}}}; ok("a medal from before counts for the way from the board", Pay.medal_of(old, name_, false) == 3 and Pay.medal_of(old, name_, true) == 0 and Pay.trail_first(old, name_, 2, 3, true) == 1000)
+	print("BOTH WAYS, big trails"); for q in W.data.trails.size(): var a: Dictionary = W.data.trails[q]; print("   %-15s stars %d  climbs %3d / %3d m   %d%% and %d%%   $%d + $%d" % [a.name, int(a.stars), Pay.climb(a.pts).x, Pay.climb(a.pts).y, Pay.trail_way(W, q, false) * 100, Pay.trail_way(W, q, true) * 100, Pay.trail(W, clean, q, 3), Pay.trail(W, clean, q, 3, ["reverse"])])
+	main.save.sides = {}; main.save.ways = {}; print("BOTH WAYS, side trails"); var S: SideTrails = main.side; for q in S.list.size(): var c := Pay.climb(S.list[q].pts); print("   %-18s stars %d  climbs %3d / %3d m   %d%% and %d%%   $%d + $%d" % [S.list[q].name, int(S.list[q].stars), c.x, c.y, S.part(q, 1) * 100, S.part(q, -1) * 100, S.worth(q, 1), S.worth(q, -1)])
 func table() -> void:
 	if paid.is_empty(): return
 	print("WHAT A CAREFUL TEST DRIVER EARNED (includes first time bonuses)"); var t := 0.0; var m := 0; var pt := 0.0

@@ -76,14 +76,16 @@ func rules() -> void:
 	for q in range(0, w.trees.size(), 5): var u := S.under(Vector3(w.trees[q], w.trees[q + 1], w.trees[q + 2])); for e in u: var p := S.point(e, u[e]); trees += int(Vector2(p.x - w.trees[q], p.z - w.trees[q + 2]).length() < 1.6)
 	ok("no tree stands in the way", trees == 0, "%d" % trees)
 	var i := S.list.size() - 1; for q in S.list.size(): if S.length(q) < S.length(i): i = q
-	main.save.sides = {}; var m0: int = main.save.money; var hop := func(i: int, from: int, to: int, by: int) -> void:
+	main.save.sides = {}; main.save.ways = {}; var m0: int = main.save.money; var hop := func(i: int, from: int, to: int, by: int) -> void:
 		for k in range(from, to, by): var p := S.point(i, k); var q := S.point(i, k + 1) - S.point(i, k - 1); t.place(p + Vector3.UP * 0.9, atan2(-q.x, -q.z), main.world.normal(p.x, p.z)); await wait(14)
 	var n: int = S.list[i].pts.size(); var promise := S.worth(i); await hop.call(i, 18, n, 3); ok("skipping the start does not count", S.done(i) == 0, "%.2f" % S.share())
 	t.place(Vector3(main.world.data.camp[0], main.world.data.camp[1] + 1, main.world.data.camp[2] + 10), 0.0); await wait(120 * 27); ok("driving off forgets it", not S.runs.has(i)); promise = S.worth(i)
 	await hop.call(i, 0, n, 3); await wait(20); ok("end to end pays once, as promised", S.done(i) == 1 and int(main.save.money) - m0 == promise and promise > 100, "%s  $%d of $%d" % [S.list[i].name, int(main.save.money) - m0, promise])
-	m0 = main.save.money; await wait(120 * 5); await hop.call(i, n - 1, -1, -3); await wait(20); ok("and back again pays less", S.done(i) == 2 and int(main.save.money) - m0 > 0 and int(main.save.money) - m0 < promise, "$%d" % (int(main.save.money) - m0))
+	ok("one way is not done yet", S.count() == 0 and not S.both(i) and S.times(i, 1) == 1 and S.times(i, -1) == 0, S.left(i)); var back_ := S.worth(i, -1); m0 = main.save.money; await wait(120 * 5); await hop.call(i, n - 1, -1, -3); await wait(20); ok("and back again is the other way, with its own pay", S.done(i) == 2 and S.both(i) and S.count() == 1 and int(main.save.money) - m0 == back_, "$%d of $%d, %s" % [int(main.save.money) - m0, back_, str(S.ways(i))])
+	m0 = main.save.money; await wait(120 * 5); await hop.call(i, 0, n, 3); await wait(20); ok("the same way again pays much less", S.done(i) == 3 and int(main.save.money) - m0 > 0 and int(main.save.money) - m0 < promise, "$%d" % (int(main.save.money) - m0))
+	main.save.ways = {}; ok("a ride from before counts as the harder way", S.times(i, 1 if S.ways(i)[0] >= S.ways(i)[1] else -1) == 3 and not S.both(i))
 	main.jobs.board.clear(); var L: JobType = main.jobs.logic.side; var rng := RandomNumberGenerator.new(); var made := 0; for q in 20: rng.seed = q; made += int(not main.jobs.offer("side", t.global_position, 130.0, 900.0, rng).is_empty())
-	ok("objectives send you to them", made > 14, "%d of 20" % made); rng.seed = 3; var j: Dictionary = main.jobs.offer("side", t.global_position, 130.0, 900.0, rng); main.jobs.add(j); i = S.find(j.dest); n = S.list[i].pts.size(); main.save.sides = {j.dest: 1}; m0 = main.save.earned; var say: int = main.jobs.quote(j); await wait(120 * 5); await hop.call(i, 0, n, 3); await wait(150)
+	ok("objectives send you to them", made > 14, "%d of 20" % made); rng.seed = 3; var j: Dictionary = main.jobs.offer("side", t.global_position, 130.0, 900.0, rng); main.jobs.add(j); i = S.find(j.dest); n = S.list[i].pts.size(); main.save.sides = {j.dest: 2}; main.save.ways = {j.dest: {"on": 1, "back": 1}}; m0 = main.save.earned; var say: int = main.jobs.quote(j); await wait(120 * 5); await hop.call(i, 0, n, 3); await wait(150)
 	ok("riding it finishes the objective", main.jobs.job(j.id).is_empty() or main.jobs.job(j.id).done, "%s  %s %s" % [L.title(j), str(main.save.sides), str(S.share(i))]); ok("and pays for it once", int(main.save.earned) - m0 == say, "$%d of $%d" % [int(main.save.earned) - m0, say])
 
 ## Pictures: -- --sidepics=FOLDER [--list=12,40] (needs a window)

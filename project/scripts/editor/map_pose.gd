@@ -27,7 +27,7 @@ func points(o: Dictionary) -> PackedVector3Array:
 			return out
 		"tree": var r: float = 0.24 * o.s[0]; return PackedVector3Array([Vector3(-r, 0, 0), Vector3(r, 0, 0), Vector3(0, 0, -r), Vector3(0, 0, r), Vector3(0, 10.0 * o.s[0], 0)])
 		"board": return PackedVector3Array([Vector3.ZERO, Vector3.UP * 2.3])
-		"sign": return PackedVector3Array([Vector3(-1.35, 0, 0), Vector3(1.35, 0, 0), Vector3(-1.35, 2.28, 0), Vector3(1.35, 2.28, 0)])
+		"sign": var h := PlankSign.high(o) - 0.02; var w := 0.08 if o.has("planks") else 1.35; return PackedVector3Array([Vector3(-w, 0, 0), Vector3(w, 0, 0), Vector3(-1.35, h, 0), Vector3(1.35, h, 0)])
 	var b: Vector3 = ed.box(o)[0]; var tire: bool = b.y == b.z      # a tire has its axle along x, a log lies along z
 	for i in 12:
 		var a := TAU * i / 12

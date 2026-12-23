@@ -537,10 +537,7 @@ func twist_on(t: int) -> Dictionary:
 func twist_for(t: int, tag: String) -> String:
 	if t < 0: return ""
 	var j := twist_on(t); return j.kind if not j.is_empty() and (j.eyes.has(tag) or tag == me() and tracked == j.id) else ""
-func far_start() -> int:
-	for j in open(): if j.kind == "reverse" and tracked == j.id and flat(vec(j.at), main.truck.global_position) < 9.0: return j.data.trail
-	return -1
-func twist_name(how: String) -> String: return {"night": ", by night", "no_winch": ", no winch", "heavy_load": ", fully loaded", "reverse": ", the other way round"}.get(how, "")
+func twist_name(how: String) -> String: return {"night": ", by night", "no_winch": ", no winch", "heavy_load": ", fully loaded", "reverse": ", the other way"}.get(how, "")
 func begin_twist(how: String) -> void:
 	sandbags = 0.0
 	if how == "heavy_load":
@@ -558,5 +555,5 @@ func sky_conds() -> Array:
 func trail_receipt(run: Dictionary) -> void:
 	receipts.append({"id": run.id, "type": "trail", "kind": "", "dest": "", "par": 0.0, "stars": 1, "conds": sky_conds() + ([run.twist] if run.twist != "" and run.twist != "no_winch" else []), "grade": 2, "assist": false, "who": [], "got": run.got.duplicate(), "of": run.of, "helps": run.helps, "trail": run.trail})
 func start_line(t: int) -> String:
-	var how := twist_for(t, me()); var name_: String = main.world.data.trails[t].name; var s := "Press %s to start %s%s.  Pays up to $%d" % [main.say("E", "B"), name_, twist_name(how), Pay.trail(main.world, main.save, t, 3, ([how] if how != "" else []) + sky_conds())]
+	var how: String = main.how_here(t); var name_: String = main.world.data.trails[t].name; var s := "Press %s to start %s%s.  Pays up to $%d" % [main.say("E", "B"), name_, twist_name(how), Pay.trail(main.world, main.save, t, 3, ([how] if how != "" else []) + sky_conds())]
 	return s

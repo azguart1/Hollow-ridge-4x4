@@ -20,7 +20,7 @@ var brush: MapBrush
 var pose: MapPose               # turning, and pushing into the ground
 var info := {}                  # id, name, author, about of the pack
 var tool := "pick"
-var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right",
+var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right", "planked": true, "planks": [PlankSign.fresh()], "plank": 0,
 	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
 	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0}, "wild": 1, "stamp_wild": false,
 	"rub": {"rocks": true, "stones": true, "logs": true, "tires": true, "trees": true, "signs": false, "mine": false}, "rub_size": 5.0}
@@ -193,7 +193,6 @@ func why_not(from: Vector3, d: Vector3, most: float) -> String:
 	var near := most + 6.0; var out := ""
 	for f in layer.own.fixed_places():
 		var t: float = (f[0] - from).dot(d); if t > 0.0 and t < near and (from + d * t).distance_to(f[0]) < f[1]: near = t; out = f[2]
-	if out == "" and main.signs: for s in main.signs.posts + main.signs.boards: var t: float = (s.pos + Vector3.UP * 1.3 - from).dot(d); if t > 0.0 and t < near and (from + d * t).distance_to(s.pos + Vector3.UP * 1.3) < 0.9: return "Trail signs are put up by the game itself. They cannot be deleted here"
 	return out
 func show_ghosts(yes: bool) -> void:
 	ghosts = yes; _red_from = Vector3.INF
@@ -309,7 +308,7 @@ static func size_of(o: Dictionary) -> Array:
 	match o.k:
 		"rock": var a: AABB = RockModel.all()[MapPacks.shapes()[o.t]].mesh.get_aabb(); var s := Vector3(o.s[0], o.s[1], o.s[2]); return [a.size * s * 0.5, a.get_center() * s]
 		"log": return [Vector3(o.s[0], o.s[0], o.s[1] * 0.5), Vector3.ZERO]
-		"sign": return [Vector3(1.4, 1.15, 0.12), Vector3(0, 1.15, 0)]
+		"sign": var h := PlankSign.high(o) * 0.5; return [Vector3(1.4, h, 0.12), Vector3(0, h, 0)]
 		"tree": return [Vector3(1.1, 5.2, 1.1) * o.s[0], Vector3(0, 5.1, 0) * o.s[0]]
 		"board": return [Vector3(0.9, 1.2, 0.9), Vector3(0, 1.2, 0)]
 	var T := MapPacks.types()
@@ -590,7 +589,9 @@ func make(p: Vector3) -> Dictionary:
 		"tire":
 			o.k = "tire" if opt.soft else "loose"; o.t = opt.tire
 			if opt.flat: frame = Basis(Quaternion(Vector3.UP, ground_normal(p))) * frame; own = Basis(Vector3.BACK, PI * 0.5)
-		"sign": o.text = opt.text
+		"sign":
+			o.text = opt.text
+			if opt.planked: o.text = ""; o.planks = opt.planks.duplicate(true); frame = Basis(Vector3.UP, yaw_ + snappedf(yaw, PI / 12.0))      # it looks at you, so left is left
 	o.q = quat(frame * turned * own)
 	if wild == 2: var r := RandomNumberGenerator.new(); r.seed = int(_roll.seed); pose.wild(o, r)      # the same number gives the same turn, so what you see is what you get
 	else: pose.put_share(o, minf(float(opt.under[tool]), 0.0) if o.k == "loose" else float(opt.under[tool]))
@@ -760,11 +761,11 @@ func drop_ghost() -> void:
 	_ghost_key = ""
 func _show_ghost() -> void:
 	if not tool in ["rock", "log", "tire", "sign"] or not aim.ok or looking: drop_ghost(); return
-	var o := make(aim.pos); var key := "%s %s %s %s %s %s" % [o.k, o.get("t"), o.get("s"), o.get("root"), o.get("seed"), o.get("text")]
+	var o := make(aim.pos); var key := "%s %s %s %s %s %s %s" % [o.k, o.get("t"), o.get("s"), o.get("root"), o.get("seed"), o.get("text"), o.get("planks")]
 	if key != _ghost_key or ghost == null: drop_ghost(); _ghost_key = key; ghost = _look_of(o); main.world.add_child(ghost)
 	ghost.global_transform = layer.place_of(o)
 func _look_of(o: Dictionary) -> Node3D:
-	if o.k == "sign": return MapLayer.sign_board(o.text)
+	if o.k == "sign": return MapLayer.sign_of(o, main.signs)
 	if o.k == "tree": return layer.tree(o, false)
 	var n := Node3D.new(); var i := MeshInstance3D.new(); n.add_child(i); var obs: Obstacles = main.obstacles
 	if o.k == "rock": i.mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; i.material_override = RockModel.mat(); i.scale = Vector3(o.s[0], o.s[1], o.s[2])

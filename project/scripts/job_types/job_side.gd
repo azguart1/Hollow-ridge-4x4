@@ -12,13 +12,13 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 	for k in 12:
 		if fit.is_empty(): return {}
 		var i: int = fit[rng.randi() % fit.size()]
-		if S.done(i) > 0 and k < 4: continue      # one you have not driven yet comes first
+		if S.both(i) and k < 4: continue      # one that is not finished yet comes first
 		var ends := [S.point(i, 2), S.point(i, S.list[i].pts.size() - 3)].filter(easy)      # not one that starts halfway up another side trail
 		if ends.is_empty(): fit.erase(i); continue
 		ends.sort_custom(func(x, y): return Jobs.flat(x, from) < Jobs.flat(y, from)); var a: Vector3 = ends[0]; var b := S.point(i, 0); if Jobs.flat(a, b) < 12.0: b = S.point(i, 99999)
 		var ok := true
 		for w in jobs.away(): ok = ok and a.distance_to(w[0]) > w[1]
-		if ok: return {"kind": "ride", "at": Jobs.arr(a), "to": Jobs.arr(b), "stars": int(S.list[i].stars), "par": minf(Pay.trip(a.distance_to(from) * 1.8), 6.0) + S.par(i), "dest": S.list[i].name}
+		if ok: return {"kind": "ride", "at": Jobs.arr(a), "to": Jobs.arr(b), "stars": int(S.list[i].stars), "par": minf(Pay.trip(a.distance_to(from) * 1.8), 6.0) + S.par(i) * S.part(i, 1 if Jobs.flat(a, S.point(i, 0)) < Jobs.flat(a, S.point(i, 99999)) else -1), "dest": S.list[i].name}
 	return {}
 func easy(p: Vector3) -> bool: return jobs.ground.reach(p) and jobs.ground.steep(p) < 0.34 and jobs.ground.off_trail(p) < 9.0
 func fits(j: Dictionary) -> bool: return side().find(j.dest) >= 0

@@ -1,10 +1,10 @@
 class_name TrailSigns
 extends Node3D
-## Every trail has its own tag: a colour, a shape and a number. Here the tags are handed out, and the posts and arrow boards that carry them are put up along the trails.
+## Every trail has its own tag: a colour, a shape and a number. Here the tags are handed out.
 ## Big trails: a shield, 1 to 6. Side trails: a plate with a shape, from 10. Trails that meet or run close together never share a colour. Green, blue, orange and red stay with "how hard".
-## Few signs, on purpose: a post at each end and halfway, and one signpost at every fork whose planks point down each way. The guide on the screen (trail_guide.gd) says the rest.
+## Nothing of this stands on the ground: the owner found it too much. The tags show on the map, in the Logbook and on the card on the screen (trail_guide.gd), and players can put them on signs of their own in the map editor (plank_sign.gd).
 ## Everything is worked out from the trails in world.json when the game starts, a little each frame, the same on every PC. Numbers are under "marks" in data/side.json.
-## Useful from outside: trails, num(u), near(p, r), crossings, stops, posts, boards, picture(), draw_tag(), ready_ (all of it stands). trails[u]: u is the big trails first, then the side trails.
+## Useful from outside: trails, num(u), near(p, r), crossings, stops, picture(), plate(u), draw_tag(), ready_ (all of it stands). trails[u]: u is the big trails first, then the side trails.
 
 const NAMES := ["white", "yellow", "aqua", "pink", "violet", "black"]
 const COLORS := [Color(0.97, 0.96, 0.92), Color(1.0, 0.89, 0.1), Color(0.2, 0.88, 0.84), Color(1.0, 0.36, 0.66), Color(0.46, 0.22, 0.78), Color(0.07, 0.07, 0.08)]
@@ -14,38 +14,29 @@ const SHIELD := 6
 const BIG := [2, 1, 3, 0, 4, 5]        # the colours of the big trails, in order
 const CELL := 8.0
 const TAG := Vector2(0.6, 0.75)
-const PLANK := Vector2(2.7, 0.53)
-const LABEL := Vector2(1.7, 0.4)
 var main
 var rules := {}
 var trails: Array = []          # {name, stars, big, i, pts, run (metres to each point), num, color, shape, ends: [what is at the start, at the end]}
 var crossings: Array = []       # where trails meet: {at, r, ways: [{at, out, who: [[trail, +1 or -1, point]]}]}
 var stops: Array = []           # for each trail, the crossings along it: {a, b, mid (points), j, from, to (ways, or -1)}
 var shared: Array = []          # long ground that two trails share: [the later trail, first point, last point]
-var posts: Array = []           # {pos, yaw, tags: [trail], names: [[trail, front text, back text, "a" start, "m" half or "b" end]], s: {trail: metres}}
-var boards: Array = []          # one at each crossing: {pos, low, high, j, planks: [{u, dir, way, out: where it points}]}
 var known := false              # who meets whom and which tag is whose has been worked out: the map and the guide can start
 var ready_ := false
 var took := {}                  # milliseconds, for the tests
 var guide: TrailGuide
 var _grid := {}                 # 8 m squares -> [trail, point] pairs in a row
-var _holes := {}                # 32 m squares -> where logs and pits are: [x, z, metres]
-var _stand := {}                # 16 m squares -> the posts and boards there
-var _skip: Array[RID] = []
-var _until := 0
 var _mat: ShaderMaterial
 var _atlas: ImageTexture
 var _high := 1.0
 var _round := 0                 # goes up when it all starts over
 
 func start() -> void:
-	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json")); rules = {"every": 29.0, "bend": 0.22, "side": [2.75, 3.1, 3.6, 4.2, 5.0], "main": [4.0, 4.6, 5.3, 6.2], "keep": 2.4, "keep_main": 3.2, "meet": 4.2, "see": 95.0, "see_boards": 120.0, "hint": 34.0, "fixed": {}}
+	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json")); rules = {"meet": 4.2, "hint": 34.0, "fixed": {}}
 	if d is Dictionary: rules.merge(d.get("marks", {}), true)
 	_mat = ShaderMaterial.new(); _mat.shader = load("res://shaders/sign.gdshader"); guide = TrailGuide.new(); guide.main = main; guide.signs = self; guide.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(guide); rebuild()
 ## Start over, for example after the trails changed.
 func rebuild() -> void:
-	_round += 1; known = false; ready_ = false; guide.cur = -1; guide.chosen = -1; trails = []; crossings = []; stops = []; shared = []; posts = []; boards = []; _grid = {}; _holes = {}; _stand = {}
-	for c in get_children(): if c is MeshInstance3D: c.queue_free()
+	_round += 1; known = false; ready_ = false; guide.cur = -1; guide.chosen = -1; trails = []; crossings = []; stops = []; shared = []; _grid = {}
 	var W: Dictionary = main.world.data; var M: int = W.trails.size()
 	for u in M + W.get("paths", []).size():
 		var a: Dictionary = W.trails[u] if u < M else W.paths[u - M]
@@ -62,11 +53,11 @@ func along(u: int, s: float) -> Vector3:
 	var r: PackedFloat32Array = trails[u].run; var k := clampi(r.bsearch(s), 1, r.size() - 1); return (trails[u].pts[k - 1] as Vector3).lerp(trails[u].pts[k], clampf((s - r[k - 1]) / maxf(r[k] - r[k - 1], 0.01), 0.0, 1.0))
 func way(u: int, s: float) -> Vector3: var d := along(u, s + 3.0) - along(u, s - 3.0); d.y = 0.0; return d.normalized() if d.length() > 0.01 else Vector3.FORWARD
 
-## Finding room for 1800 signs takes half a minute, so what comes out is kept in data/signs.bin: `-- --signs=bake` writes it. When the map is not the one it was made for, it is all worked out again while the game runs.
+## Who meets whom is kept in data/signs.bin: `-- --signs=bake` writes it. When the trails are not the ones it was made for, it is worked out again in the background.
 const KEPT := "res://data/signs.bin"
 func stamp() -> int:
-	var W: Dictionary = main.world.data; var D: Dictionary = main.obstacles.data; return hash([3, W.trails, W.get("paths"), W.landmarks, W.creek, W.get("pools"), W.camp, W.get("yard"), D.rocks, D.fixed, D.spots, D.get("tires"), D.get("loose"), main.world.trees, main.world.h, rules])
-func bake() -> void: var f := FileAccess.open(KEPT, FileAccess.WRITE); f.store_var({"stamp": _stamp, "crossings": crossings, "shared": shared, "stops": stops, "posts": posts, "boards": boards, "tags": trails.map(func(t): return [t.color, t.shape, t.ends])})
+	var W: Dictionary = main.world.data; return hash([4, W.trails, W.get("paths"), W.landmarks, rules])
+func bake() -> void: var f := FileAccess.open(KEPT, FileAccess.WRITE); f.store_var({"stamp": _stamp, "crossings": crossings, "shared": shared, "stops": stops, "tags": trails.map(func(t): return [t.color, t.shape, t.ends])})
 var _stamp := 0
 var kept := false               # it came from the file
 func _build(mine: int) -> void:
@@ -75,23 +66,10 @@ func _build(mine: int) -> void:
 	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(job); took.think = (Time.get_ticks_usec() - t0) / 1000.0
 	if mine != _round: return
-	if kept: crossings = d.crossings; shared = d.shared; stops = d.stops; posts = d.posts; boards = d.boards; for u in trails.size(): trails[u].color = d.tags[u][0]; trails[u].shape = d.tags[u][1]; trails[u].ends = d.tags[u][2]
+	if kept: crossings = d.crossings; shared = d.shared; stops = d.stops; for u in trails.size(): trails[u].color = d.tags[u][0]; trails[u].shape = d.tags[u][1]; trails[u].ends = d.tags[u][2]
 	known = true; _paint()
-	for k in 3: await get_tree().physics_frame      # so that rocks and trees can be felt
-	t0 = Time.get_ticks_usec(); _until = t0 + 5000
-	if not kept:
-		_look_around(); await _put_boards(mine)
-		if mine != _round: return
-		await _put_posts(mine)
-	if mine != _round: return
-	took.place = (Time.get_ticks_usec() - t0) / 1000.0; t0 = Time.get_ticks_usec(); await _show(mine); took.show = (Time.get_ticks_usec() - t0) / 1000.0
 	if mine == _round: ready_ = true; built.emit()
 signal built
-## Lets the game draw a frame when we have been busy long enough.
-func _breath() -> void:
-	if Time.get_ticks_usec() < _until or main.bot.active: return
-	await get_tree().process_frame; _until = Time.get_ticks_usec() + (3000 if main.state == "play" else 9000)
-
 # ---------- sums: where trails meet, and who gets which tag
 func _think() -> void:
 	for u in trails.size():
@@ -252,117 +230,14 @@ func _ends() -> void:
 			var d := P[-1] - P[0]; var s := ["west", "east"] if absf(d.x) > absf(d.z) else ["north", "south"]; var up := (d.x if absf(d.x) > absf(d.z) else d.z) > 0.0; E = [E[0] + (", " + s[0] if up else ", " + s[1]), E[1] + (", " + s[1] if up else ", " + s[0])]
 		trails[u].ends = E
 
-# ---------- finding room for them
-## The bare ground: checks for things in the way leave it out.
-func _ground() -> Array[RID]:
-	if not _skip.is_empty(): return _skip
-	for b in main.world.get_children(): if b is StaticBody3D and b.get_child_count() > 0 and b.get_child(0) is CollisionShape3D and b.get_child(0).shape is HeightMapShape3D: _skip.append(b.get_rid())
-	return _skip
-func _look_around() -> void:
-	_ground()
-	for s in main.obstacles.data.get("spots", []): _hole(s.pos[0], s.pos[1], 2.5)      # loose logs lie there
-	for a in main.world.data.get("paths", []):
-		for z in a.get("pits", []): var q: Array = a.pts[clampi(int(z[1] / 2.0), 0, a.pts.size() - 1)]; _hole(q[0], q[2], z[2] * 0.5 + 1.5)
-	var Y = main.world.data.get("yard"); if Y is Dictionary and Y.has("pos"): _hole(Y.pos[0], Y.pos[2], 21.0)
-	for p in main.starts: _hole(p.x, p.z, 7.0)
-	_hole(main.world.data.camp[0], main.world.data.camp[2] - 6.0, 15.0)
-func _hole(x: float, z: float, r: float) -> void:
-	for a in range(floori((x - r) / 32.0), floori((x + r) / 32.0) + 1):
-		for b in range(floori((z - r) / 32.0), floori((z + r) / 32.0) + 1): _holes.get_or_add(Vector2i(a, b), []).append([x, z, r])
-## Posts or boards ("tags" or "planks") within r metres.
-func _beside(q: Vector3, r: float, what: String) -> bool: return _around(q).any(func(b): return b.has(what) and flat(b.pos, q) < r)
-func _around(q: Vector3) -> Array:
-	var out := []; var c := Vector2i(floori(q.x / 16.0), floori(q.z / 16.0))
-	for x in [-1, 0, 1]: for z in [-1, 0, 1]: out.append_array(_stand.get(c + Vector2i(x, z), []))
-	return out
-func _keep(into: Array, a: Dictionary) -> void: into.append(a); _stand.get_or_add(Vector2i(floori(a.pos.x / 16.0), floori(a.pos.z / 16.0)), []).append(a)
-var _tube := CylinderShape3D.new()
-## Nothing solid within r metres, no water, no pit, and far enough from the middle of every trail.
-func _free(q: Vector3, r: float) -> bool:
-	for h in _holes.get(Vector2i(floori(q.x / 32.0), floori(q.z / 32.0)), []): if absf(q.x - h[0]) < h[2] and absf(q.z - h[1]) < h[2] and Vector2(q.x - h[0], q.z - h[1]).length() < h[2]: return false
-	var c := room(q); if c.x < rules.keep or c.y < rules.keep_main: return false
-	return main.world.water_depth(q) < 0.02 and _nothing(q, r)
-func _nothing(q: Vector3, r: float) -> bool:
-	_tube.radius = r; _tube.height = 2.6; var s := PhysicsShapeQueryParameters3D.new(); s.shape = _tube; s.transform.origin = q + Vector3.UP * 1.35; s.collision_mask = 1; s.exclude = _skip
-	for h in get_world_3d().direct_space_state.intersect_shape(s, 6): if not h.collider is RigidBody3D: return false      # loose logs lie somewhere else next time
-	return true
-## Is a sign at b hidden from a driver at a?
-func _hidden(a: Vector3, b: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(a, b, 1); return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
-func _on(p: Vector3) -> Vector3: return Vector3(p.x, main.world.height(p.x, p.z), p.z)
-
-## One signpost at each crossing, off the road, with a plank for every trail that leads away. The planks point where the trail goes.
-func _put_boards(mine: int) -> void:
-	for j in crossings.size():
-		var C: Dictionary = crossings[j]; var planks := []
-		for w in C.ways.size():
-			var out: Vector3 = ((C.ways[w].at - C.at) * Vector3(1, 0, 1)).normalized() + C.ways[w].out
-			for x in C.ways[w].who: planks.append({"u": x[0], "dir": x[1], "way": w, "out": out.normalized()})
-		var best := 1e9; var at := Vector3.ZERO
-		for far in [0.0, 3.0, 4.0, 5.0, 6.0, 7.5, 9.0, 11.0, 13.0, 16.0, 20.0]:
-			for k in 20:
-				var bad: float = far; if bad >= best: continue
-				if mine != _round: return
-				await _breath(); var q := _on(C.at + Vector3(sin(k * TAU / 20.0), 0, cos(k * TAU / 20.0)) * far); bad += absf(q.y - C.at.y) * 1.5
-				if bad >= best or absf(q.y - C.at.y) > 4.0 or not _free(q, 0.4): continue
-				if not _nothing(q, 1.5): bad += 2.0
-				if _beside(q, 5.0, "planks"): bad += 8.0
-				for w in C.ways: if _hidden(w.at + w.out * 9.0 + Vector3.UP * 2.4, q + Vector3.UP * 2.2): bad += 2.5
-				if bad < best: best = bad; at = q
-		if best < 1e8: _keep(boards, {"pos": at, "low": maxf(at.y, C.at.y - 0.5) + 1.25, "high": planks.size() * PLANK.y, "j": j, "planks": planks})
-
-## A post at each end of every trail and one halfway.
-func _put_posts(mine: int) -> void:
-	for u in trails.size():
-		var L := length(u); var side := 1.0; var half := L * 0.5
-		for d in [0.0, 12.0, -12.0, 24.0, -24.0, 36.0, -36.0]:      # not in the middle of a fork
-			var t: float = L * 0.5 + d; if t > L * 0.3 and t < L * 0.7 and not stops[u].any(func(x): return trails[u].run[x.a] < t + 12.0 and trails[u].run[x.b] > t - 12.0): half = t; break
-		for w in [[minf(9.0, L * 0.1), "a"], [half, "m"], [L - minf(9.0, L * 0.1), "b"]]:
-			await _put_post(u, w[0], side, w[1], mine); if mine != _round: return
-			side = -side
-func _put_post(u: int, s: float, side: float, what: String, mine: int) -> void:
-	var L := length(u); var p := along(u, s); var d := way(u, s)
-	for q in _around(p):      # trails that share the ground share the post
-		if not q.has("tags") or flat(q.pos, p) > 10.0 or q.tags.size() > 2 or q.tags.has(u): continue
-		var n: Dictionary = near(q.pos, 5.6); if not n.has(u): continue
-		var e: float = trails[u].run[n[u][0]]
-		if absf(e - s) > 9.0 or absf(way(u, e).dot(Vector3(sin(q.yaw), 0, cos(q.yaw)))) < 0.8: continue
-		q.tags.append(u); q.s[u] = e
-		_name(q, u, e, what); return
-	var best := 1e9; var at := {}; var offs: Array = rules.main if trails[u].big else rules.side
-	for ds in [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0, 11.0, -11.0, 15.0, -15.0]:
-		var t: float = s + ds; if t < 0.5 or t > L - 0.5: continue
-		p = along(u, t); d = way(u, t); var right := d.cross(Vector3.UP); var inner := stops[u].any(func(x): return trails[u].run[x.a] < t and trails[u].run[x.b] > t) as bool
-		for sd in [side, -side]:
-			for off in offs:
-				var bad: float = absf(ds) * 0.35 + off * 1.3 + (0.0 if sd == side else 1.3) + (6.0 if inner else 0.0); if bad >= best: continue
-				if mine != _round: return
-				await _breath(); var q := _on(p + right * sd * off); bad += absf(q.y - p.y) * 1.4; if bad >= best or absf(q.y - p.y) > 3.5 or not _free(q, 0.35): continue
-				if not _nothing(q, 1.3): bad += 1.5
-				if _beside(q, 2.2, "planks") or _beside(q, 1.6, "tags"): bad += 8.0
-				elif _beside(q, 6.0, "planks"): bad += 2.5      # not in front of a board
-				if _hidden(p - d * 16.0 + Vector3.UP * 2.6, q + Vector3.UP * 1.5) or _hidden(p + d * 16.0 + Vector3.UP * 2.6, q + Vector3.UP * 1.5): bad += 2.0
-				if bad < best: best = bad; at = {"pos": q, "low": maxf(q.y, p.y - 0.3), "yaw": atan2(-d.x, -d.z) - sd * 0.2, "tags": [u], "names": [], "s": {u: t}}
-	if at.is_empty(): return
-	_name(at, u, at.s[u], what); _keep(posts, at)
-## The name goes under the tag. Each side says where you end up going that way.
-func _name(q: Dictionary, u: int, s: float, what: String) -> void: q.names.append([u, way(u, s).dot(Vector3(sin(q.yaw), 0, cos(q.yaw))) < 0.0, what])
-## The word on a post, for someone who drives that way.
-static func word_of(what: String, dir: int) -> int: return 1 if what == "m" else 0 if (what == "a") == (dir > 0) else 2
-const WORDS := ["START", "HALFWAY", "END"]
-
 # ---------- the picture everything is printed from
 const WIDE := 2048.0
 const TAG_PX := Vector2(128, 160)
-const PLANK_PX := Vector2(512, 100)
 func _spot(u: int) -> Rect2: return Rect2(Vector2(u % 16, u / 16) * TAG_PX, TAG_PX)
-func _strip(u: int, dir: int) -> Rect2: var i := u * 2 + int(dir > 0); return Rect2(Vector2((i % 4) * PLANK_PX.x, (trails.size() - 1) / 16 * TAG_PX.y + TAG_PX.y + (i / 4) * PLANK_PX.y), PLANK_PX)
-func _extra() -> Rect2: return Rect2(Vector2(0, _high - 104.0), Vector2(100, 100))      # the arrow. Next to it plain board
-func _said(k: int) -> Rect2: return Rect2(Vector2(600 + k * 440, _high - 104.0), Vector2(420, 100))
 func _uv(r: Rect2, in_ := 1.0) -> Rect2: r = r.grow(-in_); return Rect2(r.position / Vector2(WIDE, _high), r.size / Vector2(WIDE, _high))
 func picture() -> Texture2D: return _atlas
 func _paint() -> void:
-	_high = (trails.size() - 1) / 16 * TAG_PX.y + TAG_PX.y + ceilf(trails.size() / 2.0) * PLANK_PX.y + 108.0
+	_high = (trails.size() - 1) / 16 * TAG_PX.y + TAG_PX.y
 	if DisplayServer.get_name() == "headless": return
 	var v := SubViewport.new(); v.size = Vector2i(int(WIDE), int(_high)); v.transparent_bg = true; v.disable_3d = true; v.render_target_update_mode = SubViewport.UPDATE_ONCE; var b := Brush.new(); b.signs = self; v.add_child(b); add_child(v)
 	await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
@@ -382,16 +257,6 @@ class Brush extends Control:
 			for k in [[Vector2(63, 79), Color(0.03, 0.03, 0.03)], [Vector2(59, 75), Color.WHITE], [Vector2(51, 67), ink if t.color == 0 else c], [Vector2(48, 64), c]]: poly(m, k[0], plate, k[1])
 			var z := 104 if t.big else 72; var wide := f.get_string_size(t.num, 0, -1, z).x; var low := m + Vector2(-wide * 0.5, 30 if t.big else 57); draw_string_outline(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, 6, ink); draw_string(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, ink)
 			if not t.big: for p in TrailSigns.glyph(t.shape): poly(m + Vector2(0, -34), Vector2.ONE * 25.0, p, ink)
-			for dir in [-1, 1]:
-				var b := signs._strip(u, dir); draw_rect(b, Color(0.93, 0.87, 0.7)); draw_rect(b.grow(-5), Color(0.17, 0.115, 0.07)); var at := b.position
-				tag(at + Vector2(130, 50), 0.52, t, plate, c, ink)
-				word(at + Vector2(172, 53), t.name, 326.0, 50, Color(1, 0.96, 0.84), 2); poly(at + Vector2(185, 77), Vector2.ONE * 10.5, SideTrails.shape(t.stars), SideTrails.COLOR[t.stars].lightened(0.12)); word(at + Vector2(206, 87), "to " + t.ends[int(dir > 0)], 292.0, 29, Color(0.93, 0.87, 0.7))
-		for k in 3:
-			var b := signs._said(k); draw_rect(b, Color(0.05, 0.05, 0.05)); draw_rect(b.grow(-4), [Color(0.12, 0.42, 0.2), Color(0.85, 0.6, 0.1), Color(0.62, 0.1, 0.08)][k]); var wide := f.get_string_size(WORDS[k], 0, -1, 76).x; draw_string_outline(f, Vector2(b.get_center().x - wide * 0.5, b.position.y + 77), WORDS[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 76, 4, Color.WHITE); draw_string(f, Vector2(b.get_center().x - wide * 0.5, b.position.y + 77), WORDS[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 76, Color.WHITE)
-		var e := signs._extra(); poly(e.get_center(), Vector2(47, 47), TrailSigns.ARROW, Color(1, 0.96, 0.84))
-	func tag(m: Vector2, k: float, t: Dictionary, plate: PackedVector2Array, c: Color, ink: Color) -> void:
-		var f := ThemeDB.fallback_font; poly(m, Vector2(61, 77) * k, plate, Color.WHITE); poly(m, Vector2(50, 66) * k, plate, c); var z := int((104 if t.big else 72) * k); var wide := f.get_string_size(t.num, 0, -1, z).x; var low := m + Vector2(-wide * 0.5, (30 if t.big else 57) * k); draw_string_outline(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, 3, ink); draw_string(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, ink)
-		if not t.big: for p in TrailSigns.glyph(t.shape): poly(m + Vector2(0, -34 * k), Vector2.ONE * 25.0 * k, p, ink)
 static var ARROW := PackedVector2Array([Vector2(0, -1), Vector2(0.8, -0.1), Vector2(0.3, -0.1), Vector2(0.3, 1), Vector2(-0.3, 1), Vector2(-0.3, -0.1), Vector2(-0.8, -0.1)])
 static var SHIELD_EDGE := PackedVector2Array([Vector2(-0.98, -0.82), Vector2(-0.5, -0.86), Vector2(0, -1), Vector2(0.5, -0.86), Vector2(0.98, -0.82), Vector2(1, -0.1), Vector2(0.86, 0.36), Vector2(0.52, 0.74), Vector2(0, 1), Vector2(-0.52, 0.74), Vector2(-0.86, 0.36), Vector2(-1, -0.1)])
 static func _round_box() -> PackedVector2Array:
@@ -422,58 +287,8 @@ class Icon extends Control:
 	var u := 0
 	func _draw() -> void: signs.draw_tag(self, size * 0.5, custom_minimum_size.y, u)
 
-# ---------- wood and paint: all signs in one 64 m square are one thing to draw
-var _v := PackedVector3Array(); var _n := PackedVector3Array(); var _c := PackedColorArray(); var _t := PackedVector2Array(); var _t2 := PackedVector2Array(); var _i := PackedInt32Array()
-const WOOD := Color(0.36, 0.25, 0.15, 0.0)
-func _quad(at: Vector3, right: Vector3, up: Vector3, n: Vector3, uv: Rect2, col: Color, off := Vector2.ZERO, big := Vector2.ZERO) -> void:
-	var b := _v.size()
-	for k in [[-1, 1, 0, 0], [1, 1, 1, 0], [1, -1, 1, 1], [-1, -1, 0, 1]]: _v.append(at + right * k[0] + up * k[1]); _n.append(n); _c.append(col); _t.append(uv.position + uv.size * Vector2(k[2], k[3])); _t2.append(off + Vector2(k[0], k[1]) * big)
-	_i.append_array([b, b + 1, b + 2, b, b + 2, b + 3])
-func _stick(from: Vector3, to: float, x: Vector3, z: Vector3, r: float) -> void:
-	var h := (to - from.y) * 0.5; var m := Vector3(from.x, from.y + h, from.z)
-	for q in [[x, z], [-x, -z], [z, -x], [-z, x]]: _quad(m + q[1] * r, q[0] * r, Vector3.UP * h, q[1], Rect2(), WOOD)
-	_quad(Vector3(from.x, to, from.z), x * r, -z * r, Vector3.UP, Rect2(), WOOD)
-func _show(mine: int) -> void:
-	var cells := {}
-	for kind in 2:
-		for a in [posts, boards][kind]:
-			var c := Vector2i(floori(a.pos.x / 64.0), floori(a.pos.z / 64.0))
-			if not cells.has(c): cells[c] = [[], []]
-			cells[c][kind].append(a)
-	for c in cells:
-		var o := Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0)
-		for kind in 2:
-			if cells[c][kind].is_empty(): continue
-			_v.clear(); _n.clear(); _c.clear(); _t.clear(); _t2.clear(); _i.clear()
-			for a in cells[c][kind]:
-				if kind == 0: _post(a, o)
-				else: _board(a, o)
-			_mesh(o, float([rules.see, rules.see_boards][kind]) + 45.0); await _breath(); if mine != _round: return
-	_v.clear(); _n.clear(); _c.clear(); _t.clear(); _t2.clear(); _i.clear()      # the tags on the big boards at the start of each trail
-	for u in main.starts.size():
-		var k: int = 7 + (u % 3) * 3 if u in [0, 1] else 7; var p := point(u, k); var d := (point(u, k + 2) - point(u, k - 2)).normalized(); var q := _on(p + d.cross(Vector3.UP).normalized() * 5.2); var z := Vector3(d.x, 0, d.z).normalized()
-		_stick(q + Vector3.UP * 2.3, q.y + 3.1, z.cross(Vector3.UP), z, 0.06)
-		for s in [1.0, -1.0]: _plate(u, q + Vector3.UP * 3.15 + z * s * 0.075, z * s, 1.35)
-	if _v.size() > 0: _mesh(Vector3.ZERO, 0.0)
-func _mesh(o: Vector3, far: float) -> void:
-	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = _v; arr[Mesh.ARRAY_NORMAL] = _n; arr[Mesh.ARRAY_COLOR] = _c; arr[Mesh.ARRAY_TEX_UV] = _t; arr[Mesh.ARRAY_TEX_UV2] = _t2; arr[Mesh.ARRAY_INDEX] = _i
-	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var i := MeshInstance3D.new(); i.mesh = m; i.material_override = _mat; i.position = o; i.visibility_range_end = far; add_child(i)
-func _plate(u: int, at: Vector3, n: Vector3, big := 1.0, off := Vector2.ZERO) -> void: _quad(at, Vector3.UP.cross(n) * TAG.x * 0.5 * big, Vector3.UP * TAG.y * 0.5 * big, n, _uv(_spot(u)), Color(1, 1, 1, 0.8), off, TAG * 0.5 * big)
-func _post(a: Dictionary, o: Vector3) -> void:
-	var z := Vector3(sin(a.yaw), 0, cos(a.yaw)); var x := Vector3.UP.cross(z); var y: float = a.low + 1.1; var top: float = y + a.names.size() * (LABEL.y + 0.04) * 2.0 + a.tags.size() * (TAG.y + 0.05); _stick(a.pos - o - Vector3.UP * 0.6, top - 0.1, x, z, 0.055)
-	for nm in a.names:
-		for s in [1.0, -1.0]:      # the part of the printed plank behind its arrow
-			var r := _strip(nm[0], 1 if nm[1] == (s > 0.0) else -1); r = Rect2(r.position + Vector2(168, 4), r.size - Vector2(174, 8)); _quad(Vector3(a.pos.x - o.x, y + LABEL.y * 0.5, a.pos.z - o.z) + z * s * 0.065, x * s * LABEL.x * 0.5, Vector3.UP * LABEL.y * 0.5, z * s, _uv(r, 0.0), Color(1, 1, 1, 0.7), Vector2.ZERO, LABEL * 0.5)
-			_quad(Vector3(a.pos.x - o.x, y + LABEL.y * 1.5 + 0.04, a.pos.z - o.z) + z * s * 0.065, x * s * LABEL.x * 0.5, Vector3.UP * LABEL.y * 0.5, z * s, _uv(_said(word_of(nm[2], 1 if nm[1] == (s > 0.0) else -1))), Color(1, 1, 1, 0.7), Vector2(0, LABEL.y + 0.04), LABEL * 0.5)
-		y += (LABEL.y + 0.04) * 2.0
-	for t in a.tags:
-		for s in [1.0, -1.0]: _plate(t, Vector3(a.pos.x - o.x, y + TAG.y * 0.5, a.pos.z - o.z) + z * s * 0.07, z * s, 1.0, Vector2(0, y + TAG.y * 0.5 - a.low - 1.1))
-		y += TAG.y + 0.05
-func _board(a: Dictionary, o: Vector3) -> void:
-	var p := Vector3(a.pos.x - o.x, 0, a.pos.z - o.z); _stick(a.pos - o * Vector3(1, 0, 1) - Vector3.UP * 0.6, a.low + a.high + 0.15, Vector3.RIGHT, Vector3.BACK, 0.075)
-	for k in a.planks.size():
-		var up: float = a.high - (k + 0.5) * PLANK.y; var off := Vector2(0, up); var q: Dictionary = a.planks[k]; var at: Vector3 = p + Vector3.UP * (a.low + up) + q.out * 0.45; var z: Vector3 = q.out.cross(Vector3.UP)
-		for s in [1.0, -1.0]:      # the same on both sides, and the arrow follows the plank
-			var n: Vector3 = z * s; var x := Vector3.UP.cross(n); var right: float = signf(x.dot(q.out)); _quad(at + n * 0.1, x * PLANK.x * 0.5, Vector3.UP * (PLANK.y * 0.5 - 0.012), n, _uv(_strip(q.u, q.dir)), Color(1, 1, 1, 0.5), off, PLANK * 0.5)
-			var b := _v.size(); _quad(at + n * 0.115 - x * (PLANK.x * 0.5 - 0.25), -Vector3.UP * right * 0.19, x * right * 0.19, n, _uv(_extra()), Color(1, 1, 1, 0.5))
-			for m in 4: var w: Vector3 = _v[b + m] - at; _t2[b + m] = Vector2(w.dot(x), w.y + up)
+# ---------- a tag to put on a sign in the world
+func plate(u: int) -> MeshInstance3D:
+	var s := SurfaceTool.new(); var r := _uv(_spot(u)); s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in [[-1, 1, 0, 0], [1, 1, 1, 0], [1, -1, 1, 1], [-1, 1, 0, 0], [1, -1, 1, 1], [-1, -1, 0, 1]]: s.set_normal(Vector3.BACK); s.set_color(Color(1, 1, 1, 0.02)); s.set_uv(r.position + r.size * Vector2(k[2], k[3])); s.set_uv2(Vector2.ZERO); s.add_vertex(Vector3(k[0] * TAG.x, k[1] * TAG.y, 0) * 0.29)
+	var i := MeshInstance3D.new(); i.mesh = s.commit(); i.material_override = _mat; return i

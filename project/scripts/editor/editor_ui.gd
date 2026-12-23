@@ -158,7 +158,11 @@ func build() -> void:
 			else: _pick_row("Log", "log", T.logs.keys().map(func(k): return [k, "%s, %.1f m" % [_nice(k), T.logs[k].length]]))
 			_pose_rows()
 		"tire": _pick_row("Kind", "soft", [[true, "Soft, stays put"], [false, "Loose, can be pushed"]]); _pick_row("Tire", "tire", tires); _pick_row("Lies", "flat", [[true, "Flat"], [false, "Standing"]]); _pose_rows()
-		"sign": rows.append({"name": "Text", "kind": "text", "get": func(): return o.text, "set": func(v): o.text = v, "list": MapEditor.SIGNS, "most": 60}); _pose_rows()
+		"sign":
+			rows.append({"name": "Kind", "kind": "pick", "get": func(): return o.planked, "set": func(v): o.planked = v; build(), "list": [[true, "Trail sign"], [false, "Big board"]]})
+			if o.planked: _plank_rows(func(): return o.planks, func(f: Callable, _key): f.call(o.planks))
+			else: rows.append({"name": "Text", "kind": "text", "get": func(): return o.text, "set": func(v): o.text = v, "list": MapEditor.SIGNS, "most": 60})
+			_pose_rows()
 		"stamp":
 			_pick_row("Stamp", "stamp", [["rocks", "Rock garden"], ["boulders", "Boulders"], ["tires", "Pile of soft tires"], ["loose", "Pile of loose tires"], ["clear", "Clearing without trees"], ["erase", "Delete brush"]]); 
 			if o.stamp == "erase":
@@ -175,16 +179,28 @@ func build() -> void:
 	row = clampi(row, 0, maxi(rows.size() - 1, 0))
 	for c in _right.get_children(): _right.remove_child(c); c.queue_free()
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 7); _right.add_child(v); var head := MapEditor.NAMES[ed.tool] as String; var about: String = MapEditor.ABOUT[ed.tool]
-	if ed.tool == "pick" and ed.sel.size() > 0: head = "%d chosen" % ed.sel.size() if ed.sel.size() > 1 else "Chosen: %s" % {"rock": "rock", "log": "fixed log", "loose": "loose thing", "tire": "soft tire", "sign": "sign", "tree": "tree", "board": "ford markers"}[ed.thing(ed.sel[0]).k] if not ed.loan.has(ed.sel[0]) else "On the map: " + MapOwn.words(ed.loan[ed.sel[0]].e.id); about = "Drag it to move it. Rings turn it, the arrow lifts it or pushes it in."
+	if ed.tool == "pick" and ed.sel.size() > 0: head = "%d chosen" % ed.sel.size() if ed.sel.size() > 1 else "Chosen: %s" % {"rock": "rock", "log": "fixed log", "loose": "loose thing", "tire": "soft tire", "sign": "sign", "tree": "tree", "board": "ford markers"}[ed.thing(ed.sel[0]).k] if not ed.loan.has(ed.sel[0]) else "On the map: " + MapOwn.words(ed.loan[ed.sel[0]].e.id); about = "Drag it to move it. Rings turn it, the arrow lifts it or pushes it in." if ed.sel.size() > 1 or not ed.thing(ed.sel[0]).has("planks") else ""
 	if ed.tool == "trail" and ed.trail != 0: head = ed.layer.trails[ed.trail].name; about = "Click to make it longer. Drag a white point to move it. Click on the line to add a point."
 	if main.using_pad: about = about.replace("Click", "Press " + say("", "A")).replace("click", "press " + say("", "A")).replace("the button", say("", "A"))
-	_label(v, head, 26, TITLE); var a := _label(v, about, 18, INK); a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.custom_minimum_size.x = 330
+	_label(v, head, 26, TITLE); var a := _label(v, about, 18, INK); a.visible = about != ""; a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.custom_minimum_size.x = 330
 	for r in rows: _make_row(v, r)
 	if ed.tool == "stamp" and ed.opt.stamp == "erase": about = "Hold the button and wipe over what has to go. The map itself is not harmed: this pack leaves them out."; a.text = about
 	elif ed.tool == "stamp": var n := _label(v, "One undo takes the whole stamp back.", 16, SOFT); n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; n.custom_minimum_size.x = 330
 	_right.size = Vector2(350, 0); _right.offset_left = -364; _right.offset_right = -14
 ## With Ctrl held a slider goes in steps.
 func _to(v: float, step: float) -> float: return snappedf(v, step) if Input.is_key_pressed(KEY_CTRL) else v
+## The planks of a trail sign. `planks` gives them, `change` runs something on them.
+func _plank_rows(planks: Callable, change: Callable) -> void:
+	var o := ed.opt; var n: int = planks.call().size(); o.plank = clampi(o.plank, 0, n - 1); var i: int = o.plank; var it := func() -> Dictionary: var l: Array = planks.call(); return l[mini(i, l.size() - 1)]
+	if n > 1: rows.append({"name": "Plank", "kind": "pick", "get": func(): return int(o.plank), "set": func(v): o.plank = v; _build_soon(), "list": range(n).map(func(k): return [k, "%d of %d, %s" % [k + 1, n, "top" if k == 0 else "bottom" if k == n - 1 else "middle"]])})
+	rows.append({"name": "Text (type anything)", "kind": "text", "get": func(): return it.call().text, "set": func(v): change.call(func(l): l[i].text = MapPacks.text(v, PlankSign.LETTERS), "text"), "list": MapEditor.SIGNS, "most": PlankSign.LETTERS})
+	rows.append({"name": "Arrow", "kind": "pick", "get": func(): return it.call().arrow, "set": func(v): change.call(func(l): l[i].arrow = v, ""), "list": PlankSign.ARROWS})
+	var tags := [["", "None"]]; for t in main.signs.trails: tags.append([str(t.name), "%s  %s" % [t.num, t.name]])
+	var now: String = it.call().tag; if now != "" and not tags.any(func(t): return t[0] == now): tags.append([now, now + " (not here)"])
+	rows.append({"name": "Trail tag", "kind": "pick", "get": func(): return it.call().tag, "set": func(v): change.call(func(l): var was: String = l[i].text; l[i].tag = v; if v != "" and (was in ["", "Trail name"] or tags.any(func(t): return t[0] == was)): l[i].text = v, "tag"), "list": tags})
+	if n < PlankSign.MOST: _do_row("Add a plank", func(): change.call(func(l): l.append(PlankSign.fresh("Trail name", "left" if l[-1].arrow == "right" else "right")), ""); o.plank = n; _build_soon())
+	if n > 1: _do_row("Remove plank", func(): change.call(func(l): l.remove_at(i), ""); _build_soon())
+func _build_soon() -> void: build.call_deferred()
 ## How the next thing will stand: for every tool that puts things down.
 func _pose_rows() -> void:
 	var t: String = ed.tool; var loose: bool = t == "log" and not ed.opt.fixed or t == "tire" and not ed.opt.soft
@@ -201,12 +217,18 @@ func _rows_for_chosen() -> void:
 		return
 	if ed.sel.all(func(k): return ed.thing(k).k == "board"): _do_row("Delete", func(): ed.remove()); return
 	var one: Dictionary = ed.thing(ed.sel[0]) if ed.sel.size() == 1 else {}
-	if one.get("k") == "sign": rows.append({"name": "Text", "kind": "text", "get": func(): return ed.thing(ed.sel[0]).text if ed.sel.size() == 1 else "", "set": func(v): var s := MapPacks.text(v, 60); if ed.sel.size() == 1: ed._each("change the text", func(o): o.text = s, "text"), "list": MapEditor.SIGNS, "most": 60})
+	var planks_ := []
+	if one.has("planks"): _plank_rows(func(): return ed.thing(ed.sel[0]).planks if ed.sel.size() == 1 and ed.thing(ed.sel[0]).has("planks") else [PlankSign.fresh()], func(f: Callable, key: String): if ed.sel.size() == 1 and ed.thing(ed.sel[0]).has("planks"): ed._each("change the sign", func(t): f.call(t.planks), key))
+	if one.has("planks"): planks_ = rows.filter(func(r): return r.kind == "do"); rows = rows.filter(func(r): return r.kind != "do")
+	elif one.get("k") == "sign": rows.append({"name": "Text", "kind": "text", "get": func(): return ed.thing(ed.sel[0]).text if ed.sel.size() == 1 else "", "set": func(v): var s := MapPacks.text(v, 60); if ed.sel.size() == 1: ed._each("change the text", func(o): o.text = s, "text"), "list": MapEditor.SIGNS, "most": 60})
 	var first := func() -> Dictionary: return ed.thing(ed.sel[0]) if ed.sel.size() > 0 and (ed.loan.has(ed.sel[0]) or ed.layer.things.has(ed.sel[0])) else {}
 	rows.append({"name": "In the ground", "kind": "slide", "get": func(): var o: Dictionary = first.call(); return ed.pose.share(o) * 100.0 if not o.is_empty() else 0.0, "set": func(v): ed._each("raise or lower", func(o): ed.pose.put_share(o, _to(v, 10.0) * 0.01), "share"), "show": func(): var o: Dictionary = first.call(); return ed.pose.words(o) if not o.is_empty() else "", "from": -100.0, "to": 100.0 * MapPose.MOST, "step": 1.0, "unit": "", "times": 1.0})
 	for i in [1, 0, 2]: rows.append({"name": ["Tip, X", "Turn, Y", "Roll, Z"][i], "color": MapPose.COLORS[i], "kind": "slide", "get": func(): return ed.pose.angles(ed.sel[0])[i] if ed.sel.size() > 0 and (ed.loan.has(ed.sel[0]) or ed.layer.things.has(ed.sel[0])) else 0.0, "set": func(v): ed.pose.put_angle(i, _to(v, 15.0)), "from": -180.0, "to": 180.0, "step": 1.0, "pad": 15.0, "unit": "°", "times": 1.0})
 	if ed.sel.any(func(k): return ed.thing(k).k in ["rock", "log", "tree"]): rows.append({"name": "Size", "kind": "nudge", "set": func(d): ed.grow(1.1 if d > 0 else 1.0 / 1.1)})
-	_do_row("Level", func(): ed.level()); _do_row("Drop to ground", func(): ed.drop()); _do_row("Random", func(): ed.random_turn()); _do_row("Put it back", func(): ed.pose.put_back()); _do_row("Copy", func(): ed.copy()); _do_row("Delete", func(): ed.remove())
+	_do_row("Level", func(): ed.level()); _do_row("Drop to ground", func(): ed.drop())
+	if not one.has("planks"): _do_row("Random", func(): ed.random_turn()); _do_row("Put it back", func(): ed.pose.put_back())      # a sign needs the room
+	else: for r in planks_: rows.append(r)
+	_do_row("Copy", func(): ed.copy()); _do_row("Delete", func(): ed.remove())
 func _rows_for_trail() -> void:
 	if ed.trail == 0: _pick_row("Difficulty", "stars", [[1, "1  Easy"], [2, "2  Medium"], [3, "3  Hard"], [4, "4  Extreme"]]); _slide_row("Width", "width", 2.4, 8.0, 0.2); return
 	var get_ := func(k: String): return func(): return ed.layer.trails[ed.trail][k] if ed.layer.trails.has(ed.trail) else 0

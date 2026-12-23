@@ -89,7 +89,7 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
+	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "have": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "ways": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
 		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
 func path(n: int) -> String: return "user://save%d.json" % n
 func used(n: int) -> bool: return FileAccess.file_exists(path(n))
@@ -135,7 +135,7 @@ func _load() -> void:
 		if d is Dictionary:
 			var plain := fresh()
 			for k in d: if not (plain.get(k) is Array or plain.get(k) is Dictionary) or typeof(d[k]) == typeof(plain[k]): save[k] = d[k]
-	save.truck = Truck.known(save.truck)
+	save.truck = Truck.known(save.truck); Shop.tidy(save)
 	hour = save.hour
 func store() -> void:
 	if bot and bot.active or editor: return
@@ -260,7 +260,14 @@ func near_start() -> int:
 	if trail >= 0: return -1
 	for t in starts.size():
 		if starts[t].distance_to(truck.global_position) < 9.0: return t
-	return jobs.far_start()      # a trail done the other way round starts at its end
+	for t in starts.size(): if at_end(t): return t
+	return -1
+## Are we at the far end of a trail? From there it is driven the other way.
+func at_end(t: int) -> bool:
+	if t < 0 or trail >= 0 or starts[t].distance_to(truck.global_position) < 9.0: return false
+	var n: int = world.data.trails[t].pts.size(); for i in range(n - 17, n): if pt(t, i).distance_to(truck.global_position) < 9.0: return true
+	return false
+func how_here(t: int) -> String: return "reverse" if at_end(t) else jobs.twist_for(t, jobs.me())
 func gates_of(t: int) -> Array:
 	var n: int = world.data.trails[t].pts.size(); var out := []
 	for i in range(30, n - 14, 27): out.append(i)
@@ -332,15 +339,17 @@ func trail_conds() -> Array:
 func trail_pay(t: int, medal: int, conds: Array, share: float, id: int, assist: bool, note: String, time := 1e9) -> void:
 	if Pay.was_paid(save, id): return
 	var info: Dictionary = world.data.trails[t]; var old: Dictionary = save.trails.get(info.name, {}); var full := share >= 0.5
-	var first := Pay.trail_first(save, info.name, int(info.stars), medal) if full else 0; var pay := Pay.trail(world, save, t, medal, conds, share); var plus := Pay.help(pay) if assist else 0
+	var back := conds.has("reverse"); var first := int(Pay.trail_first(save, info.name, int(info.stars), medal, back) * Pay.trail_way(world, t, back)) if full else 0; var pay := Pay.trail(world, save, t, medal, conds, share); var plus := Pay.help(pay) if assist else 0
 	if full:
 		var by: Dictionary = old.get("by", {}); by[save.truck] = maxi(medal, int(by.get(save.truck, 0)))
-		save.trails[info.name] = {"medal": maxi(medal, int(old.get("medal", 0))), "time": minf(time, float(old.get("time", 1e9))), "by": by}
-	Pay.book(save, id, "trail", info.name, pay + plus); snd.fanfare.play()
+		save.trails[info.name] = {"medal": maxi(medal, int(old.get("medal", 0))), "time": minf(1e9 if back else time, float(old.get("time", 1e9))), "by": by, "ways": {"on": maxi(Pay.medal_of(save, info.name, false), 0 if back else medal), "back": maxi(Pay.medal_of(save, info.name, true), medal if back else 0)}}
+	Pay.book(save, id, "trail", Pay.dest(info.name, back), pay + plus); snd.fanfare.play()
 	var small := "+$%d" % (pay + plus)
 	if share < 1.0: small += "   For your %d%% of the trail" % roundi(share * 100)
 	elif first > 0: small += "   First time bonus: $%d of that" % first
-	hud.toast("%s complete: %s" % [info.name, ["", "Bronze", "Silver", "Gold"][medal]], small + note, 6.0); jobs.paid_up()
+	hud.toast("%s complete: %s" % [info.name, ["", "Bronze", "Silver", "Gold"][medal]], small + note, 6.0)
+	if full: jobs.news.append(["%s: %s" % [info.name, "done both ways" if Pay.both_done(save, info.name) else "one way done"], "That trail is finished" if Pay.both_done(save, info.name) else "Drive it %s to finish it. Pays up to $%d" % ["from its start" if back else "back the other way", Pay.trail(world, save, t, 3, [] if back else ["reverse"])]])
+	jobs.paid_up()
 
 func _discover() -> void:
 	var p: Vector3 = net.haul.focus().global_position
@@ -557,7 +566,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif jobs.press(): pass
 			elif t < 0 and net.haul.sit_key(): pass
 			elif net.press(t): pass
-			elif t >= 0: begin_trail(t, jobs.twist_for(t, jobs.me()))
+			elif t >= 0: begin_trail(t, how_here(t))
 			elif trail >= 0: end_trail(); hud.toast("Trail left", "Come back to the board to try again")
 
 func play() -> void:

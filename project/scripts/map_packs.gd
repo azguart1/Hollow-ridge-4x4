@@ -7,7 +7,7 @@ class_name MapPacks
 ##
 ## Playing together: everybody needs the same packs. MapPacks.list_hash() is what to send when joining, MapPacks.missing(theirs) says in plain words what is different ("" when nothing is).
 
-const FORMAT := 2                            # 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
+const FORMAT := 3                            # 3: has signposts with planks. 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
 const OWN := "user://maps"                   # what the player made or imported
 const ROOTS := ["user://maps", "res://maps"]      # the Workshop folder can be added here
 const AUTO := "user://maps_auto"             # work that was not saved yet
@@ -200,7 +200,10 @@ class Check extends TruckLibrary.Reader:
 		var u := Quaternion(q[0], q[1], q[2], q[3])
 		if absf(u.length() - 1.0) > 0.05: no("a %s is turned in a way that cannot be" % k); return {}
 		var o := {"k": k, "at": at.map(func(v): return snappedf(v, 0.001)), "q": q.map(func(v): return snappedf(v, 0.0001))}
-		if k == "sign": o.text = line(x, "text", 60); return o
+		if k == "sign":
+			o.text = line(x, "text", 60)
+			if x.has("planks"): o.planks = PlankSign.clean(x.planks, line); if o.planks.is_empty(): no("a sign has planks that cannot be")
+			return o
 		o.t = x.get("t") if x.get("t") is String else ""
 		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES}[k]
 		if not known: no("there is no %s called \"%s\"" % [k, str(o.t).left(20)]); return {}
@@ -259,7 +262,7 @@ static func mud_squares(p: Dictionary) -> int:      # of 16 m, the size mud.gd w
 
 # ---------- writing
 static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}.merged({"gone": p.gone} if p.get("gone", []).size() > 0 else {}), "", true)
-static func format_of(p: Dictionary) -> int: return 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
+static func format_of(p: Dictionary) -> int: return 3 if p.things.any(func(o): return o.has("planks")) else 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
 ## Water squares joined into as few blocks as possible: [x, z, wide, long, height].
 static func rects(water: Dictionary) -> Array:
 	var left := water.duplicate(); var out := []; var keys := water.keys(); keys.sort_custom(func(a, b): return a.y < b.y or a.y == b.y and a.x < b.x)

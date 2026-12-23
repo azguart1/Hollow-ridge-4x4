@@ -11,6 +11,8 @@ A pack is data only. The game reads these three files and nothing else, and chec
 
 One of the `things`: `k` is rock, log, loose, tire, sign or tree (pine or birch, `s` is its size). `t` is its type from `data/obstacle_types.json` or `data/rock_shapes.json`. `at` is x, height above the ground, z. `q` is how it is turned, any way round. A thing pushed into the ground just has a lower height, so nothing new had to be added to the format. `s` is its size: three numbers for a rock, thickness and length for a log.
 
+A `sign` is a big board with `text`, or a trail sign with `planks`, 1 to 4: `{"text": up to 40 letters, "arrow": "", left, right, both or ahead, "tag": the name of a trail, or ""}`. Left and right are as seen from its front. A pack with planks is format 3 (game 0.19 or newer).
+
 One of the `trails`: `name`, `stars` 1 to 4, `width` in metres, `pts` the clicked points (x, z). The game makes the line, the ribbon and the signs from them.
 
 `ground.bin`: `HRZ1`, the unpacked size, then deflate. Inside: `HRG1`, how many ground squares, how many mud squares, then for each its place (2 bytes) and 256 whole numbers: centimetres up or down, or steps of mud. A square is 16 x 16 points, 2 m apart.
@@ -30,5 +32,5 @@ Turning and sinking things (`scripts/editor/map_pose.gd`): `-- --mapedit --only=
 
 ## Deleting and moving what belongs to the map
 One of `gone`: kind, type, x, z, as in `["rock", "block_b", -37.58, -51.39]`. Kinds are in `scripts/editor/map_own.gd`. It is a place and a type, never a number in a list, so it still fits after the map was built again: the same type within half a metre counts as the same thing. What is not found is left alone, and the Map editor page and Check say how many. A thing that was moved is one of `gone` plus a changed copy in `things`; `x` on such a log keeps its finer looks (bend, moss, stubs, ends, notch).
-Gone in any pack that is on is gone. The game's own trail signs, camp, job stops, supply crates, landmarks and trail boards cannot be deleted.
+Gone in any pack that is on is gone. Camp, job stops, supply crates, landmarks and trail boards cannot be deleted.
 Checks for this alone: `-- --mapedit --only=gone`.

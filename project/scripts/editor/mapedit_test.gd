@@ -41,6 +41,7 @@ func run() -> void:
 	if bot.arg("only") == "example": await example(); get_tree().quit(); return
 	if bot.arg("only") == "sink": await sink(); get_tree().quit(); return
 	if bot.arg("only") == "poses": await poses(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
+	if bot.arg("only") == "typed": await typed(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "gone": await gone(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "together": await together(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "big": await big(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
@@ -62,7 +63,7 @@ func run() -> void:
 	ok("a rock is solid right away", hit)
 	ed.use("log"); await aim_at(ground(spot.x - 8, spot.z - 4)); await tap(JOY_BUTTON_A); ed.opt.fixed = false; ed.opt.log = "small"; await aim_at(ground(spot.x, spot.z - 4)); await tap(JOY_BUTTON_A)
 	ed.use("tire"); await aim_at(ground(spot.x + 6, spot.z - 4)); await tap(JOY_BUTTON_A); ed.opt.flat = false; await aim_at(ground(spot.x + 8.5, spot.z - 4)); await tap(JOY_BUTTON_A); ed.opt.soft = false; ed.opt.flat = true; await aim_at(ground(spot.x + 11, spot.z - 4)); await tap(JOY_BUTTON_A)
-	ed.use("sign"); ed.opt.text = "Hello there"; await aim_at(ground(spot.x - 12, spot.z)); await tap(JOY_BUTTON_A)
+	ed.use("sign"); ed.opt.planked = false; ed.opt.text = "Hello there"; await aim_at(ground(spot.x - 12, spot.z)); await tap(JOY_BUTTON_A)
 	ok("fixed and loose logs, soft and loose tires, a sign", ed.used("log") == 1 and ed.used("loose") == 2 and ed.used("tire") == 2 and ed.used("sign") == 1, "%d %d %d %d" % [ed.used("log"), ed.used("loose"), ed.used("tire"), ed.used("sign")])
 	ok("loose ones are real logs of the game", main.obstacles.data.loose.size() == L._loose0.size() + 2 and main.obstacles.logs.has(Obstacles.LOOSE + L._loose0.size() + 1))
 	ed.use("stamp"); ed.opt.many = 0.7; await aim_at(ground(spot.x - 8, spot.z + 9)); await tap(JOY_BUTTON_A); var n1 := ed.used("rock"); ed.opt.stamp = "tires"; await aim_at(ground(spot.x + 6, spot.z + 9)); await tap(JOY_BUTTON_A)
@@ -126,7 +127,7 @@ func run() -> void:
 	await wait(20); ok("its trail pays like a side trail", main.side.done(si) == 1 and int(main.save.money) > 50, "$%d" % int(main.save.money)); main.save.board = [{"type": "side", "dest": nm}]; bot.active = false; main.store()
 	# ---- the pack goes away: the save must live on
 	main.menu.show_title(); MapPacks.set_on(id, false); main.packs.play(); main._load(); main.jobs.load_board(); main.menu.log_page = 4; main.menu.show_log(); await wait(10); main.menu.show_title(); ok("a save with a trail from a pack that is gone still loads", main.side.find(nm) < 0 and main.save.sides.has(nm) and main.save.sides[nm] == 1 and main.side.count() == 0); d = differ(start, print_of(true)); ok("and the map is the old one", d in ["", "logs"], d)
-	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await gone(); await big()
+	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await typed(); await gone(); await big()
 	print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0))
 
 func sharing(id: String, h: String) -> void:
@@ -198,7 +199,7 @@ func build_example() -> void:
 	ed.use("stamp"); ed.opt.stamp = "rocks"; ed.opt.stamp_size = 4.0; ed.opt.many = 0.6; ed.opt.high = 0.2; ed.aim = {"ok": true, "pos": ground(18.5, -61), "thing": 0}; ed._stamp(); ed.opt.stamp = "tires"; ed.opt.tire = "tractor"; ed.opt.stamp_size = 3.2; ed.opt.many = 0.5; ed.aim.pos = ground(-7.5, -76.0); ed._stamp(); ed.opt.stamp = "loose"; ed.opt.tire = "mudder"; ed.opt.stamp_size = 2.2; ed.opt.many = 0.4; ed.aim.pos = ground(42, -51); ed._stamp()
 	ed.use("log"); for q in [[50.5, -58.6, 60.0, 0.14, 4.6], [47.4, -57.2, 65.0, 0.17, 5.0], [26.0, -66.5, 95.0, 0.26, 6.5]]: ed.opt.turn = q[2] - 90.0; ed.opt.thick = q[3]; ed.opt.length = q[4]; ed.aim.pos = ground(q[0], q[1]); ed._put_one()
 	ed.use("rock"); for q in [[14.0, -55.5, 1.5], [22.5, -66.6, 1.1], [57.0, -72.5, 1.7], [75.0, -73.0, 1.4], [40.6, -61.8, 0.9], [8.5, -69.0, 1.2]]: ed.opt.shape = "any"; ed.opt.size = q[2]; ed.aim.pos = ground(q[0], q[1]); ed._put_one()
-	ed.use("sign"); ed.opt.turn = 150.0; ed.opt.text = "Penny Loop Mind the pond"; ed.aim.pos = ground(57.5, -91.0); ed._put_one(); ed.opt.turn = 200.0; ed.opt.text = "Rocks! Go slow"; ed.aim.pos = ground(27.0, -54.4); ed._put_one(); ed.use("pick"); ed.layer.finish(); await frames(4)
+	ed.use("sign"); ed.opt.planked = false; ed.opt.turn = 150.0; ed.opt.text = "Penny Loop Mind the pond"; ed.aim.pos = ground(57.5, -91.0); ed._put_one(); ed.opt.turn = 200.0; ed.opt.text = "Rocks! Go slow"; ed.aim.pos = ground(27.0, -54.4); ed._put_one(); ed.use("pick"); ed.layer.finish(); await frames(4)
 func example() -> void:
 	var p := MapPacks.fresh("Penny Loop"); p.id = "penny_loop"; await edit(p); await build_example(); ed.info.about = "A small loop behind camp with a hill, a mud hole, rocks, a pond and tires. Open it to see how a pack is made."; ed.info.author = "Hollow Ridge"
 	for a in MapCheck.look(ed): print("CHECKER ", a.bad, " ", a.text)
@@ -210,6 +211,7 @@ func pictures(dir: String) -> void:
 	var mouse := func(p: Vector3) -> void: main.using_pad = false; var q: Vector2 = main.cam.unproject_position(p); Input.warp_mouse(q); var m := InputEventMouseMotion.new(); m.position = q; m.global_position = q; m.relative = Vector2(5, 0); Input.parse_input_event(m); await frames(3)
 	if bot.arg("only") == "playing,map": await playing(snap); get_tree().quit(); return
 	if bot.arg("only") in ["together", "combine"]: only.clear(); await together_pictures(snap, mouse); get_tree().quit(); return
+	if bot.arg("only") == "typed": only.clear(); await typed_pictures(snap); get_tree().quit(); return
 	if bot.arg("only") == "gone": only.clear(); await gone_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "poses": only.clear(); await pose_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "depth": only.clear(); await edit(MapPacks.read(MapPacks.dir_of("penny_loop")).pack); main.using_pad = false; await depth_pictures(snap, mouse); get_tree().quit(); return
@@ -368,6 +370,35 @@ func mismatch(k: int) -> float:
 		if [[0.06, 0.0], [-0.06, 0.0], [0.0, 0.06], [0.0, -0.06]].any(func(d): var q := seen_at(mesh, at, x + d[0], z + d[1]); return is_nan(q) or absf(q - s) > 0.12): continue      # not at the very rim: rubber is rounder than its solid pieces
 		n += 1; worst = maxf(worst, absf(s - solid_at(x, z, s)))
 	return worst if n > 1 else 99.0
+## Signs that look like trail signs, with words of the player's own.
+func typed() -> void:
+	await edit(MapPacks.fresh("Signs")); var L := ed.layer; var at := ground(34, -58); L.set_bare([[34.0, -58.0, 20.0]]); L.finish(); main.using_pad = true; ed.use("sign"); await frames(2)
+	var find_row := func(nm: String) -> Dictionary: var l: Array = ed.ui.rows.filter(func(r): return r.name == nm); return l[0] if l.size() > 0 else {}
+	var type := func(t: String) -> void: var e: LineEdit = find_row.call("Text (type anything)").value; e.text = t; e.text_changed.emit(t)
+	var shown := func(k: int) -> Array: return L._nodes[k].find_children("*", "Label3D", true, false).map(func(l): return l.text.replace("\n", " "))
+	var arrows := func(k: int) -> int: return L._nodes[k].find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.mesh == PlankSign._arrow).size()
+	ok("the Sign tool starts with a trail sign", ed.opt.planked and ed.opt.planks.size() == 1); type.call("Uncle Bob's Mud Hole"); find_row.call("Arrow").set.call("both"); ed.look_from(at + Vector3(0, 3, 7), at); await aim_at(at); await tap(JOY_BUTTON_A); L.finish(); var k: int = L.things.keys()[-1]
+	ok("typed words stand on it, on both sides", shown.call(k) == ["Uncle Bob's Mud Hole", "Uncle Bob's Mud Hole"], str(shown.call(k))); ok("both ways: two arrows on each side", arrows.call(k) == 4, "%d" % arrows.call(k)); var face: Vector3 = L.place_of(L.things[k]).basis.z; ok("it looks at you when you put it down", face.dot(((ed.eye - L.place_of(L.things[k]).origin) * Vector3(1, 0, 1)).normalized()) > 0.9, "%.2f" % face.dot(((ed.eye - L.place_of(L.things[k]).origin) * Vector3(1, 0, 1)).normalized()))
+	for q in [["", 0, 0], ["left", 1, 0], ["right", 0, 1], ["both", 1, 1], ["ahead", 1, 0]]: var p := PlankSign.plan({"arrow": q[0]}, 1.0, false); var b := PlankSign.plan({"arrow": q[0]}, -1.0, false); ok("arrow \"%s\" is where it should be, and points the same way from behind" % q[0], int(p.has("left")) == q[1] and int(p.has("right")) == q[2] and (q[0] == "ahead" or int(b.has("right")) == q[1] and int(b.has("left")) == q[2]))
+	# more planks, a tag, and changing one that stands
+	ed.use("pick"); ed.sel = [k]; ed.pose.chosen(); ed.ui.build(); find_row.call("Add a plank").set.call(); await frames(3); ok("a second plank, and the panel shows it", L.things[k].planks.size() == 2 and ed.opt.plank == 1 and not find_row.call("Plank").is_empty()); find_row.call("Arrow").set.call("left"); find_row.call("Trail tag").set.call("Tailbone"); L.finish(); await frames(2)
+	ok("a tag brings the name of its trail", L.things[k].planks[1] == {"text": "Tailbone", "arrow": "left", "tag": "Tailbone"} and L.things[k].planks[0].arrow == "both", str(L.things[k].planks)); type.call("Turn here"); L.finish(); ok("and it can be typed over", "Turn here" in shown.call(k), str(shown.call(k)))
+	var st := ed.undo.size(); type.call("Turn here now"); ok("typing on is one undo step", ed.undo.size() == st); ed.step(true); L.finish(); ok("undo takes it back", L.things[k].planks[1].text != "Turn here now", str(L.things[k].planks[1])); ed.step(false); L.finish()
+	for n in 2: find_row.call("Add a plank").set.call(); await frames(3)
+	ok("at most four planks", L.things[k].planks.size() == 4 and find_row.call("Add a plank").is_empty()); find_row.call("Remove plank").set.call(); await frames(3); ok("one can be taken away", L.things[k].planks.size() == 3); type.call("<x>[b]" + "W".repeat(90)); L.finish(); ok("very long words are cut and still fit", L.things[k].planks[ed.opt.plank].text.length() <= PlankSign.LETTERS)
+	for t in ["Hi", "Uncle Bob's Mud Hole", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Big rocks ahead, keep left and go slow"]: var w := PlankSign.words(t, 1.7); var f := ThemeDB.fallback_font; var wide := 0.0; for l in w[0].split("\n"): wide = maxf(wide, f.get_string_size(l, 0, -1, 64).x * w[1]); ok("\"%s\" stays on its plank" % t.left(20), wide <= 1.71 and w[0].split("\n").size() * 78 * w[1] < 0.5, "%.2f m wide" % wide)
+	# files
+	var p := L.pack(ed.info); var again := MapPacks.parse(MapPacks.to_files(p)); ok("kept in the pack", again.wrong == "" and words(again.pack) == words(p) and again.pack.things.any(func(o): return o.has("planks") and o.planks.size() == 3), again.wrong); ok("older games refuse it instead of showing it wrong", MapPacks.format_of(p) == 3)
+	for bad in [["no planks", []], ["not a list", "x"], ["five planks", range(5).map(func(_i): return PlankSign.fresh())], ["an arrow that is not there", [{"text": "a", "arrow": "up"}]], ["a number for words", [{"text": 5, "arrow": ""}]], ["a list for a tag", [{"text": "a", "arrow": "", "tag": []}]]]:
+		var f := MapPacks.to_files(p); var j = JSON.parse_string(f["things.json"].get_string_from_utf8()); for o in j.things: if o.has("planks"): o.planks = bad[1]
+		f["things.json"] = JSON.stringify(j).to_utf8_buffer(); var got := MapPacks.parse(f); ok("refused: " + bad[0], got.wrong != "", got.wrong)
+	# the map's own trail signs can go, and can be moved
+	ed.sel = []; var e: Array = own_near("board", Vector3(30, 0, -58), 2500.0).filter(func(q): return L.own.thing(q).has("planks")); ok("the boards of the side trails can be chosen", e.size() == W_PATHS() * 2, "%d" % e.size()); var n0 := L.things.size(); ed.sel = [ed.lend(e[0])]; ed._each("x", func(q): q.at[0] += 1.0); L.finish(); ok("moved: it becomes one of ours", L.things.size() == n0 + 1 and L.gone.size() == 1 and not L.own.there(e[0])); ed.step(true); L.finish(); ed.sel = [ed.lend(e[0])]; ed.remove(); L.finish(); ok("deleted", L.gone.size() == 1 and not L.own.there(e[0])); ed.leave()
+func W_PATHS() -> int: return main.world.data.paths.size()
+func typed_pictures(snap: Callable) -> void:
+	await edit(MapPacks.fresh("Signs")); var L := ed.layer; var at := ground(34, -58); L.set_bare([[34.0, -58.0, 22.0]]); L.finish(); main.using_pad = false; ed.use("sign"); ed.look_from(at + Vector3(0, 2.6, 7.5), at + Vector3(0, 1.5, 0)); var x := -3.6
+	for P in [[{"text": "Uncle Bob's Mud Hole", "arrow": "both", "tag": ""}], [{"text": "Tailbone", "arrow": "left", "tag": "Tailbone"}, {"text": "Camp", "arrow": "right", "tag": ""}, {"text": "Boulder Alley", "arrow": "both", "tag": "Boulder Alley"}, {"text": "Big rocks ahead, keep left and go slow", "arrow": "ahead", "tag": ""}], [{"text": "Dead end", "arrow": "", "tag": ""}]]: ed.opt.planks = P; ed.aim.pos = ground(at.x + x, at.z); ed.aim.ok = true; ed._put_one(); x += 3.6
+	L.finish(); ed.use("pick"); ed.opt.plank = 0; ed.sel = [L.things.keys()[1]]; ed.pose.chosen(); ed.ui.build(); await frames(12); await snap.call("signs_chosen"); ed.sel = []; ed.ui.build(); ed.look_from(at + Vector3(0, 2.6, -7.5), at + Vector3(0, 1.5, 0)); await frames(6); await snap.call("signs_back"); ed.look_from(at + Vector3(1, 3.2, 26), at + Vector3(0, 1.5, 0)); await frames(6); await snap.call("signs_far")
 func poses() -> void:
 	var W: World = main.world; ok("a pack from before is read as it was", words(MapPacks.read("res://maps/penny_loop").pack) == "6e98f15d61d9e497", words(MapPacks.read("res://maps/penny_loop").pack)); await edit(MapPacks.fresh("Poses")); var L := ed.layer; var P := ed.pose; var c := ground(30, -58); L.set_bare([[30.0, -58.0, 30.0]]); L.finish(); main.using_pad = true
 	# ---- every kind, turned three ways and sunk while it is put down
@@ -446,7 +477,7 @@ func gone() -> void:
 			total[e.id[0]] = total.get(e.id[0], 0) + 1
 			if seen.has(e.key): twins[e.key] = true
 			seen[e.key] = true
-	ok("every thing of the map has its own name", total.size() == 8 and twins.is_empty() and total.log == o.data.fixed.size() and total.tire == o.data.tires.size() and total.loose == o.data.loose.size(), "%s, twice: %s" % [total, twins.keys().slice(0, 5)]); ok("each playground sign and ford marker is known", L.own._boards.size() == o.places.filter(func(p): return p.has("sign")).size() + W.data.fords.size(), str(L.own._boards.map(func(b): return b[1])))
+	ok("every thing of the map has its own name", total.size() == 8 and twins.is_empty() and total.log == o.data.fixed.size() and total.tire == o.data.tires.size() and total.loose == o.data.loose.size(), "%s, twice: %s" % [total, twins.keys().slice(0, 5)]); ok("each playground sign, trail sign and ford marker is known", L.own._boards.size() == o.places.filter(func(p): return p.has("sign")).size() + W.data.paths.size() * 2 + W.data.fords.size(), str(L.own._boards.map(func(b): return b[1])))
 	# ---- each kind: choose, delete, undo, redo
 	var pit := Vector3(o.data.loose[0][1], 0, o.data.loose[0][3]); var took := {}
 	for kind in ["rock", "stone", "log", "tire", "loose", "spot", "tree", "board"]:
@@ -510,7 +541,6 @@ func gone() -> void:
 	for what in [["the camp", ground(W.data.camp[0], W.data.camp[2] - 8.0)], ["a supply crate", W.crate_nodes[0].position], ["a trail start", main.starts[0]], ["a place jobs go to", main.jobs.stops.values()[0].at]]:
 		var from: Vector3 = what[1] + Vector3(0, 7, 6); var dir: Vector3 = (what[1] + Vector3.UP * 0.6 - from).normalized(); var why := ed.why_not(from, dir, 9.5); ok("%s has to stay, and it says why" % what[0], why != "", why)
 	if no_stops: main.jobs.stops.erase("test")
-	var tag: Vector3 = (main.signs.posts + main.signs.boards)[0].pos; var eye_: Vector3 = tag + Vector3(0, 4, 5); var said := ed.why_not(eye_, (tag + Vector3.UP * 1.3 - eye_).normalized(), 9.0); ok("a trail sign has to stay, and it says why", "Trail signs" in said, said)
 	# ---- how long it takes
 	ed.use("pick"); var worst := 0; var t := 0; for e in [took.rock, took.tree, took.tire]: ed.look_from(ground(e.id[2], e.id[3]) + Vector3(0, 10, 30), ground(e.id[2], e.id[3])); await frames(2); t = Time.get_ticks_usec(); for q in 10: ed._aim(true); worst = maxi(worst, (Time.get_ticks_usec() - t) / 10)
 	ok("pointing at things is quick", worst < 25000, "%.1f ms" % (worst / 1000.0)); ed.leave(); await wait(3); d2 = differ(start, print_of(true)); ok("at the end it is the plain map", d2 in ["", "logs"], d2); MapPacks.erase(id)

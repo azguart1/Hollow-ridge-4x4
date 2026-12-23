@@ -170,20 +170,23 @@ func show_pause() -> void:
 	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
-		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else ["", "Bronze", "Silver", "Gold"][int(d.medal)] + (", best %d:%02d" % [int(d.time) / 60, int(d.time) % 60] if float(d.time) < 1e8 else "") + ("" if Pay.both_done(main.save, t.name) else ", one way")], 20)
 	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
 var log_page := 0
 func show_maps() -> void: PacksPage.show(self)      # editor/packs_page.gd
 func show_log() -> void: Logbook.show(self)
 func _about(s: String) -> String:
 	return s.replace("Press L", "Press " + main.say("L", "Left bumper")).replace("Hold F", "Hold " + main.say("F", "X")).replace("Press H", "Press " + main.say("H", "D-pad up"))
+var _shop_said := ""
 func show_garage() -> void:
-	var was := _open("garage"); _shade(0.74); var id: String = main.save.truck; var up: Dictionary = main.upgrades(id); var money := int(main.save.money)
+	var was := _open("garage"); _shade(0.74); var id: String = main.save.truck; var money := int(main.save.money)
 	var v := _col(50, 40, 470); _label(v, "Garage", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); _label(v, "Upgrades for the " + Truck.TRUCKS[id].name, 23, Color(1, 0.7, 0.35))
+	_label(v, _shop_said if _shop_said != "" else "Minus takes a part off, free. Putting it back is free too.", 15, Color(1, 0.75, 0.4) if _shop_said != "" else Color(0.75, 0.85, 0.65)); _shop_said = ""
 	for k in Truck.UPGRADES:
-		var u: Dictionary = Truck.UPGRADES[k]; var lv := maxi(int(up.get(k, 0)), int(Truck.TRUCKS[id].get("comes", {}).get(k, 0))); var full: bool = lv >= u.costs.size(); var cost: int = 0 if full else u.costs[lv]
-		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]
-		_btn(v, "%s%s   %s\n%s" % [u.name, pips, "Installed" if full else "$%d" % cost, _about(u.about)], func(): main.save.money -= cost; up[k] = lv + 1; main.respawn_truck(true); main.store(); show_garage(), not full and money >= cost).add_theme_font_size_override("font_size", 16)
+		var u: Dictionary = Truck.UPGRADES[k]; var lv := Shop.on(main.save, id, k); var q := Shop.next(main.save, id, k); var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 6); v.add_child(row)
+		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]; var state: String = {"full": "Installed", "locked": "Needs %s" % str(q.get("need", "")).to_lower(), "free": "Yours, put it on", "buy": "$%d" % q.cost}[q.state]
+		var b := _btn(row, "%s%s   %s\n%s" % [u.name, pips, state, _about(u.about)], func(): Shop.up(main.save, id, k); main.respawn_truck(true); main.store(); show_garage(), q.state in ["free", "buy"] and money >= q.cost); b.add_theme_font_size_override("font_size", 16); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var less := _btn(row, "−", func(): _shop_said = Shop.down(main.save, id, k); main.respawn_truck(true); main.store(); show_garage(), lv > Shop.comes(id, k)); less.custom_minimum_size.x = 52; less.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
 	for k in VehicleFiles.game:      # players' trucks have a page of their own
 		if Secrets.hidden(main.save, k): continue

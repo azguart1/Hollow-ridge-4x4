@@ -392,7 +392,7 @@ func put(k: int, o) -> void:
 		elif d.k == "loose": _loose_due = true
 		elif d.k == "tree": _trees_due = true
 	if was != null and _nodes.has(k):
-		if o != null and was.k == o.k and was.get("t") == o.get("t") and was.get("s") == o.get("s") and was.get("root") == o.get("root") and was.get("seed") == o.get("seed") and was.get("text") == o.get("text") and was.get("x") == o.get("x"): _move(k, o); return
+		if o != null and was.k == o.k and was.get("t") == o.get("t") and was.get("s") == o.get("s") and was.get("root") == o.get("root") and was.get("seed") == o.get("seed") and was.get("text") == o.get("text") and was.get("planks") == o.get("planks") and was.get("x") == o.get("x"): _move(k, o); return
 		_drop(k, was)
 	if o != null: _make(k, o)
 func _drop(k: int, was: Dictionary) -> void:
@@ -411,7 +411,7 @@ func _make(k: int, o: Dictionary) -> void:
 		"log":
 			var d := log_of(o); var q := at.basis.get_rotation_quaternion(); d.pos = [at.origin.x, at.origin.y, at.origin.z]; d.rot = [q.x, q.y, q.z, q.w]; _nodes[k] = obs.add_fixed(d)
 		"tire": _nodes[k] = obs.tires.add(o.t, at)
-		"sign": var n := sign_board(o.text); n.transform = at; add_child(n); _nodes[k] = n
+		"sign": var n := sign_of(o, main.signs); n.transform = at; add_child(n); _nodes[k] = n
 		"tree": var n := tree(o); n.transform = at; add_child(n); _nodes[k] = n
 	if k > 0 or not _nodes.has(k): return
 	if o.k == "tire": _nodes[k].node.material_overlay = tint()
@@ -434,6 +434,7 @@ func _list_trees() -> void:
 		var c := Vector2i(floori(o.at[0] / 128.0), floori(o.at[2] / 128.0)); if not world.tree_cells.has(c): world.tree_cells[c] = []
 		world.tree_cells[c].append(T.size()); T.append_array([o.at[0], place_of(o).origin.y, o.at[2], o.s[0], 9.0])
 	world.trees = T
+static func sign_of(o: Dictionary, signs: TrailSigns) -> Node3D: return PlankSign.build(o, signs) if o.has("planks") else sign_board(o.text)
 ## A wooden board on two posts, like the ones at the playgrounds.
 static func sign_board(text: String) -> Node3D:
 	var n := Node3D.new(); var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
