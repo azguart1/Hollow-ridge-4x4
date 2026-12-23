@@ -402,7 +402,7 @@ func _board(b: Array) -> void:
 	for d in b:
 		var j := JobLibrary.clean(d)
 		if not j.is_empty(): j.age = 0.0; board.append(j)
-	_dress(); var new := board.filter(func(j): return not had.has(j.id) and not j.done)
+	net.report.reach("jobs", ": %d" % board.size()); _dress(); var new := board.filter(func(j): return not had.has(j.id) and not j.done)
 	if had.size() > 0 and new.size() > 0: _call(new[-1])
 ## Make the world match the board: build what is new, take away what is gone.
 func _dress() -> void:

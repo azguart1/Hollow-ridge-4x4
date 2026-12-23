@@ -24,6 +24,11 @@ var away := {}                  # host: tag -> what somebody who lost the connec
 var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
 var go_at := 0
 var fuel_on := true             # the host decides if the group uses fuel
+var report: NetReport
+var link: NetLink               # while we are a guest: what carries our messages, see net_link.gd
+var _try := 0                   # goes up with every try to join, so an old one stops
+var _dead := false
+var _linked := false
 var _lent := {}
 var _count := 0
 var _tick := 0.0
@@ -38,16 +43,22 @@ func _ready() -> void:
 	name = "Net"; process_mode = Node.PROCESS_MODE_ALWAYS
 	haul = Haul.new(); haul.name = "Haul"; haul.main = main; haul.net = self; add_child(haul)
 	jobs = Jobs.new(); jobs.name = "Jobs"; jobs.main = main; jobs.net = self; main.jobs = jobs; add_child(jobs)
+	report = NetReport.new(); report.name = "Report"; report.net = self; add_child(report)
 	multiplayer.peer_connected.connect(_steady)
-	multiplayer.connected_to_server.connect(func(): _hello.rpc_id(1, version(), my_info()))
-	multiplayer.connection_failed.connect(func(): _drop.call_deferred("Could not reach that game. Check the address, and that your friend is hosting."))
-	multiplayer.server_disconnected.connect(func(): _drop.call_deferred(note if note != "" and not on else "The host closed the game."))
+	multiplayer.connected_to_server.connect(func(): _linked = true; report.reach("answer"); report.reach("linked"); _hello.rpc_id(1, version(), my_info()))
+	multiplayer.connection_failed.connect(func(): _dead = true)
+	multiplayer.server_disconnected.connect(_cut_off)
 	multiplayer.peer_disconnected.connect(_gone)
 
 ## The network layer holds position messages back when timing gets uneven, which makes trucks jump. Ours are tiny: never hold them.
 func _steady(id: int) -> void:
 	var p = multiplayer.multiplayer_peer
-	if p is ENetMultiplayerPeer and (hosting or id == 1): p.get_peer(id).throttle_configure(5000, 32, 0)
+	if p is ENetMultiplayerPeer and (hosting or id == 1): p.get_peer(id).throttle_configure(5000, 32, 0); patience(id, true)
+	if hosting: report.knock(id)
+## A PC that is still loading may be quiet for a while. Once somebody is in, the usual 5 seconds are enough.
+func patience(id: int, more: bool) -> void:
+	var p = multiplayer.multiplayer_peer
+	if p is ENetMultiplayerPeer and (hosting or id == 1) and p.get_peer(id): p.get_peer(id).set_timeout(32 if more else 0, 15000 if more else 0, 45000 if more else 0)
 
 # ---------- starting and stopping
 var _id := 1
@@ -61,21 +72,86 @@ func host() -> bool:
 	var p := ENetMultiplayerPeer.new()
 	if p.create_server(PORT, MAX - 1) != OK:
 		note = "Could not host. Another game or program is already using port %d." % PORT; return false
-	multiplayer.multiplayer_peer = p; on = true; hosting = true; note = ""; players = {1: my_info()}
+	multiplayer.multiplayer_peer = p; on = true; hosting = true; note = ""; players = {1: my_info()}; report.start(true)
 	return true
+## Whatever was pasted, as [name or number, port], or [] when there is no address in it.
+static func address_of(s: String) -> Array:
+	var clean_ := ""
+	for c in s.replace("\uff1a", ":"): clean_ += c if c.unicode_at(0) > 32 and c.unicode_at(0) < 127 and not c in "\"'<>`" else " " if c.unicode_at(0) <= 32 or c == "\u00a0" else ""
+	while " :" in clean_ or ": " in clean_: clean_ = clean_.replace(" :", ":").replace(": ", ":")
+	for w in clean_.split(" ", false):
+		var a := w.get_slice("://", 1) if "://" in w else w
+		a = a.get_slice("/", 0).rstrip(".,;)").lstrip("("); var port := 0
+		if a.begins_with("["): port = int(a.get_slice("]:", 1)) if "]:" in a else PORT; a = a.trim_prefix("[").get_slice("]", 0)
+		elif a.count(":") == 1:
+			if not a.get_slice(":", 1).is_valid_int(): continue
+			port = int(a.get_slice(":", 1)); a = a.get_slice(":", 0)
+		elif a.count(":") > 1:
+			if not a.is_valid_ip_address(): continue
+			port = PORT
+		elif not "." in a and a != "localhost": continue
+		if port == 0 and not ":" in w.trim_prefix(w.get_slice("://", 0) + "://"): port = PORT if not a.to_lower().ends_with(".gg") else -1      # a tunnel always has a number of its own
+		if a == "" or port > 65535 or port == 0 or port < -1: continue
+		var good := a.is_valid_ip_address()
+		if not good: good = RegEx.create_from_string("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$").search(a) != null
+		if good: return [a, port]
+	return []
+## Starts a try and comes back at once: `joining` is above zero as long as it goes on, and `note` says how it is going.
 func join(address: String) -> bool:
-	leave()
-	var a := address.strip_edges().trim_prefix("udp://").trim_prefix("http://").trim_prefix("https://").trim_suffix("/"); var port := PORT
-	if a.count(":") == 1: port = int(a.get_slice(":", 1)); a = a.get_slice(":", 0)
-	if a == "" or port < 1 or port > 65535: note = "That address does not look right. It should look like name.ply.gg:12345"; return false
-	var p := ENetMultiplayerPeer.new()
-	if p.create_client(a, port) != OK: note = "Could not find that address."; return false
-	multiplayer.multiplayer_peer = p; joining = 12.0; note = "Connecting..."
+	leave(); var a := address_of(address)
+	if a.is_empty(): note = "That address does not look right. It should look like name.ply.gg:12345"; return false
+	if a[1] == -1: note = "The number at the end is missing. The address should look like %s:12345" % a[0]; return false
+	report.start(false, "%s:%d" % a); joining = 1.0; note = "Connecting..."; _look_up(a[0], a[1], _try)
 	return true
-func leave() -> void:
-	var was := on and in_run(); haul.alone()
+func _tell(s: String) -> void:
+	if note != s: note = s; main.menu.net_changed()
+## First the ordinary kind of internet address, then the new kind: some names have both, and a tunnel may only listen on one.
+func _look_up(where: String, port: int, mine: int) -> void:
+	var ips := []; var failed := "Could not find that address. Check the spelling, and that you are online."
+	if where.is_valid_ip_address(): ips = [where]
+	for kind in [IP.TYPE_IPV4, IP.TYPE_IPV6]:
+		var ip: String = ips[0] if ips.size() > 0 else ""
+		if ip == "":
+			var q := IP.resolve_hostname_queue_item(where, kind); var stop := Time.get_ticks_msec() + 8000
+			while q != IP.RESOLVER_INVALID_ID and IP.get_resolve_item_status(q) == IP.RESOLVER_STATUS_WAITING and Time.get_ticks_msec() < stop: await get_tree().process_frame
+			if q != IP.RESOLVER_INVALID_ID:
+				if IP.get_resolve_item_status(q) == IP.RESOLVER_STATUS_DONE: ip = IP.get_resolve_item_address(q)
+				IP.erase_resolve_item(q)
+		if mine != _try: return
+		if ip == "" or not ip.is_valid_ip_address(): continue
+		if report.reached.has("found"): report.add("Trying %s" % ip)
+		report.reach("found", ": " + ip); failed = await _knock(ip, port, mine)
+		if failed == "" or mine != _try: return
+		if ips.size() > 0 or report.reached.has("answer"): break
+	_drop(failed)
+## One try at one address. Comes back with "" when we are in, or with what went wrong.
+func _knock(ip: String, port: int, mine: int) -> String:
+	for direct in [false, true]:
+		_unlink(); _dead = false; var p := ENetMultiplayerPeer.new(); link = NetLink.new()
+		if direct or not link.open(ip, port): link = null; report.add("Without the link")
+		if p.create_client("127.0.0.1" if link else ip, link.port if link else port) != OK: _unlink(); continue
+		multiplayer.multiplayer_peer = p; _tell("Connecting..."); var t := Time.get_ticks_msec(); var stop := t + 12000; var heard := false
+		while mine == _try and not on and not _dead and Time.get_ticks_msec() < stop:
+			await get_tree().process_frame
+			if (link and link.first > 0 or _linked) and not heard and mine == _try: heard = true; stop = Time.get_ticks_msec() + 40000; report.reach("answer"); _tell("Your friend's game answered. Getting in...")
+			if link and link.sent == 0 and Time.get_ticks_msec() > t + 3000: break      # something on this PC keeps us from talking to ourselves: go without
+		if mine != _try or on: return ""
+		if link == null or link.sent > 0: break
+	if report.reached.has("answer"): return "Your friend's game answered, but we did not get in: the player list never came through. Try again. If it keeps happening, both send each other the report."
+	return "Found the address, but no answer from the game. Ask your friend: are you hosting right now, is playit running, and does its UDP tunnel point to 127.0.0.1 port %d?%s" % [PORT, " (That address says nobody listens on number %d.)" % port if link and link.refused else ""]
+func _unlink() -> void:
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: multiplayer.multiplayer_peer.close()
-	multiplayer.multiplayer_peer = null; joining = 0.0
+	multiplayer.multiplayer_peer = null; _linked = false
+	if link: link.close(); link = null
+func _exit_tree() -> void: _unlink()
+## The link broke. Say if the host stopped, or if messages stopped coming, and how far we were.
+func _cut_off() -> void:
+	if not on: _dead = true; return
+	var closed := link == null or link.bye or Time.get_ticks_msec() - link.last < 1500
+	if not report.reached.has("in"): _drop.call_deferred("%s while we were still getting %s. Try again." % ["Your friend's game closed the connection" if closed else "The connection to your friend was lost", "the objectives" if not report.reached.has("jobs") else "the logs"])
+	else: _drop.call_deferred("The host closed the game." if closed else "Lost the connection to your friend's game. Theirs may still be running: try to join again.")
+func leave() -> void:
+	_try += 1; report.end("You stopped"); var was := on and in_run(); haul.alone(); _unlink(); joining = 0.0
 	if main.truck and main.truck.hook != 0: crew.let_go(main.truck)
 	if on: jobs.alone(_id)
 	on = false; hosting = false; players.clear(); snaps.clear(); lag.clear(); trip.clear(); _count += 1
@@ -83,7 +159,7 @@ func leave() -> void:
 	ghosts.clear(); run = _empty()
 	if was: main.end_trail()
 func _drop(why: String) -> void:
-	var was := on; leave(); note = why
+	report.end(why); var was := on; leave(); note = why
 	if was: main.hud.toast("Playing on your own now", why, 6.0)
 	main.menu.net_changed()
 func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
@@ -100,17 +176,19 @@ static func clean(i: Dictionary) -> Dictionary:
 func _hello(v: String, info: Dictionary) -> void:
 	if not hosting: return
 	var id := multiplayer.get_remote_sender_id()
+	report.guest(id, "asked to join with version %s" % v.left(12), str(info.get("name", "")).strip_edges().left(16))
 	if v != version() or players.size() >= MAX and not players.has(id):
 		_refused.rpc_id(id, "You have version %s and the host has %s. Both need the same one." % [v.left(12), version()] if v != version() else "That game is full.")
 		await get_tree().create_timer(1.0).timeout
 		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
 	var fresh_face := not players.has(id); players[id] = clean(info)
+	if fresh_face: report.guest(id, "players")
 	_share_players()
 	if fresh_face: _run.rpc_id(id, run); _clock.rpc_id(id, main.hour, main.settings.fuel); jobs.greet(id); _back_again(id)
 	_check()
 @rpc("authority", "call_remote", "reliable")
-func _refused(why: String) -> void: note = why.left(120)
+func _refused(why: String) -> void: if not on: _drop.call_deferred(why.left(120))
 func _share_players() -> void: _apply_players(players); _players.rpc(players)
 @rpc("authority", "call_remote", "reliable")
 func _players(p: Dictionary) -> void: _apply_players(p)
@@ -118,6 +196,7 @@ func _apply_players(p: Dictionary) -> void:
 	var first := not on
 	if first and not hosting: jobs.joining()
 	on = true; joining = 0.0; note = ""
+	if not hosting: report.reach("players", ": %d" % p.size())
 	var before := players if not hosting else {}
 	players = p
 	for id in p:
@@ -132,6 +211,7 @@ func _apply_players(p: Dictionary) -> void:
 	if first: main.menu.joined()
 	main.menu.net_changed()
 func _gone(id: int) -> void:
+	if hosting: report.gone(id)
 	if not hosting or not players.has(id): return
 	var tag: String = jobs.tag_of(id); if run.who.has(id) and run.state in ["go", "count"]: away[tag] = {"run": run.id, "gate": run.gate}
 	jobs.left(id, tag); players.erase(id); run.who.erase(id); run.here.erase(id)
@@ -225,9 +305,6 @@ func _pong(ms: int) -> void:
 ## Playing with someone, so rescues are possible.
 func crewed() -> bool: return racing() and run.who.size() > 1
 func _physics_process(dt: float) -> void:
-	if joining > 0.0:
-		joining -= dt
-		if joining <= 0.0: _drop("No answer from that game. Check the address, and that your friend is hosting.")
 	if not on: return
 	_move_ghosts(dt)
 	_asked += dt

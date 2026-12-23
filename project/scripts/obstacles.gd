@@ -400,6 +400,7 @@ func _all(seed_: int, list: Array) -> void:
 	for id in good:
 		var x: Array = good[id]; var l := _add(id, x[1], to_pose(x[6])); l.trail = x[2]; l.serial = x[3]; l.extra = x[5] != 0; l.by = x[5]; l.clear = _is_clear(l)
 		if x[4] != 0 and x[4] != me(): l.follow(x[4])
+	main.net.report.reach("logs", ": %d" % logs.size())
 @rpc("any_peer", "call_remote", "reliable")
 func _new(id: int, type: String, trail: int, f: PackedFloat32Array) -> void:
 	var who := multiplayer.get_remote_sender_id()

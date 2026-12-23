@@ -203,15 +203,27 @@ func show_together() -> void:
 		if net.hosting:
 			var r := _col(840, 150, 640); _label(r, "How friends join", 30, Color(1, 0.7, 0.35)); _label(r, "Same house: they type  %s" % _home_address(), 20)
 			_label(r, "Over the internet: start playit, with a UDP tunnel\nto local port %d, and send them the playit address." % Net.PORT, 20)
+			_label(r, "Who knocked", 24, Color(1, 0.7, 0.35))
+			for l in net.report.knocks(): _wrap(r, l, 20)
+			_copy_btn(r)
 	else:
 		name_box = _field(v, "Your name", main.settings.name, "Driver", 16); _label(v, "", 8)
 		var h := _btn(v, "Host a game", _host); _label(v, "", 8)
 		address_box = _field(v, "Your friend's address", main.settings.address, "name.ply.gg:12345", 80)
 		_btn(v, "Paste address", func(): address_box.text = DisplayServer.clipboard_get().strip_edges().left(80))
 		_btn(v, "Join", func(): _keep_fields(); net.join(main.settings.address); show_together(), net.joining <= 0.0)
-		if net.note != "": _label(v, net.note, 20, Color(1, 0.75, 0.5))
 		_btn(v, "Back", back); h.grab_focus()
+		if net.note != "":
+			var r := _col(840, 150, 640); _wrap(r, net.note, 22, Color(1, 0.75, 0.5))
+			if net.joining <= 0.0 and net.report.ending != "" and not net.report.hosting:
+				_label(r, "What happened", 24, Color(1, 0.7, 0.35))
+				for l in net.report.notes.slice(-9, -1): _wrap(r, l.strip_edges(), 17)
+				_copy_btn(r)
 	_refocus(was)
+func _wrap(p: Node, s: String, sz := 20, c := Color(0.96, 0.93, 0.85)) -> void: var l := _label(p, s, sz, c); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size.x = 640
+## Everything that happened, for a friend to read.
+func _copy_btn(p: Node) -> void:
+	var b := _btn(p, "Copy report", func(): DisplayServer.clipboard_set(main.net.report.text())); b.pressed.connect(func(): b.text = "Copied. Paste it in a message")
 func _host() -> void:
 	_keep_fields()
 	if main.net.host(): joined()

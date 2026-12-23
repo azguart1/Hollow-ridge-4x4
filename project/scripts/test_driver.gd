@@ -58,6 +58,7 @@ func _ready() -> void:
 		else: wt.pictures.call_deferred(arg("wetpics"))
 	if arg("sound") != "":      # sounds have their own test file
 		var snt := SoundTest.new(); snt.main = main; snt.bot = self; add_child(snt); set_physics_process(false); snt.run.call_deferred()
+	if arg("tunnel") != "": var tt := TunnelTest.new(); tt.main = main; tt.bot = self; add_child(tt); set_physics_process(false); tt.duo.call_deferred()      # joining through a poor tunnel
 	if arg("trail") != "":
 		active = true; tr = int(arg("trail")); 
 		if arg("truck") != "": main.save.truck = arg("truck")

@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.15 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.15.1 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.15.zip | Full source of 0.15 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.15.1.zip | Full source of 0.15.1 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -36,6 +36,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.13: soft tires that squash and spring back, in rows and in pits. Log traps, log bridges and tire pits full of mud (43 on the side trails), frame twisters, and The Proving Ground near camp with a lane for each. The trucks' own tires bulge more, toward what they press on
 - 0.14: six trailers (car trailer, Trail Runner, The Tiller, log trailer, service trailer, heavy lowboy), a Trailers page in the garage, two new big loads, 25% more pay for the right trailer. The Tiller has a seat, four wheel steering and its own engine: a friend rides on the back, or anyone drives it alone. Named gauges for roll, pitch and yaw
 - 0.15: new sound for everything. Engines made from scratch that follow speed and gas: V8 (K10), V6 (Homesteader), straight six (XJ, YJ), diesel (Old Mule), 4 cylinder (The Tiller). Mud, water, wood, tires, springs, chains, wind, birds from public domain recordings (sfx/CREDITS.md). Versions A, B, C of the engines, mud, water and wood: one letter each in data/sounds.json
+- 0.15.1: joining over the internet through playit works. The tunnel loses datagrams over about 1200 bytes and ENet made them 1392 big; net_link.gd (a relay inside the joiner's own PC) makes ENet ask for 576 from the first message. Connection report with a Copy button on the Play together page (net_report.gd)
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -90,6 +91,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The six trailers and The Tiller: --haul --only=fleet. Two players on The Tiller: --seat2=host with --seat2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
 - Sounds: --sound (it can measure, not listen)
+- Joining through a tunnel that loses big messages: --tunnel=self, or --tunnel=host --port=N and --tunnel=127.0.0.1:M through tools/tunnel_proxy.py (wait for READY from the host)
 - Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
 - The updater: see the top of tools/update_test.py
 - Odd cases (late join, leaving, wrong version): --edge=host and --edge=join
