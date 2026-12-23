@@ -9,7 +9,7 @@ A pack is data only. The game reads these three files and nothing else, and chec
 | `things.json` | `things`, `trails`, `clear` (circles without trees: x, z, radius), `water` (2 m squares: x, z, wide, long, height) |
 | `ground.bin` | Only where the ground or mud changed. May be left out |
 
-One of the `things`: `k` is rock, log, loose, tire or sign. `t` is its type from `data/obstacle_types.json` or `data/rock_shapes.json`. `at` is x, height above the ground, z. `q` is how it is turned. `s` is its size: three numbers for a rock, thickness and length for a log.
+One of the `things`: `k` is rock, log, loose, tire or sign. `t` is its type from `data/obstacle_types.json` or `data/rock_shapes.json`. `at` is x, height above the ground, z. `q` is how it is turned, any way round. A thing pushed into the ground just has a lower height, so nothing new had to be added to the format. `s` is its size: three numbers for a rock, thickness and length for a log.
 
 One of the `trails`: `name`, `stars` 1 to 4, `width` in metres, `pts` the clicked points (x, z). The game makes the line, the ribbon and the signs from them.
 
@@ -26,3 +26,4 @@ Everybody needs the same packs. `MapPacks.list_hash()` gives a short list to sen
 ## Two people on one map
 Each builds in a pack of their own. `scripts/editor/pack_combine.gd` makes one pack out of them (Map editor page, "Combine packs"). While editing, `MapLayer.show_theirs(packs)` shows the packs of others without letting them into ours.
 Checks for this alone: `-- --mapedit --only=together`. How trucks do in mud of every depth: `-- --mapedit --only=sink`.
+Turning and sinking things (`scripts/editor/map_pose.gd`): `-- --mapedit --only=poses`.

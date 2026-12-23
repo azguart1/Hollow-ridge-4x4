@@ -16,7 +16,7 @@ var env: Environment
 var sky: ProceduralSkyMaterial
 var save := fresh()
 var slot := 1                   # which save is being played; 0 is for tests, so they never touch a real one
-var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "guide": true, "tag": "", "sound": {}, "manual": false}
+var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "guide": true, "tag": "", "sound": {}, "manual": false, "pedals": {}}
 var state := "title"
 var hour := 9.0
 var trail := -1                 # the trail being driven
@@ -46,6 +46,7 @@ var editor: MapEditor           # the map editor, while it is open. Nothing is s
 var net: Net
 var updater: Updater
 var upkeep := Upkeep.new()
+var vehedit := VehicleEditor.new()      # scripts/editor. While `state` is "test" its test drive is on: nothing is saved or paid
 var obstacles: Obstacles        # rocks and logs
 var side: SideTrails            # the narrow trails through the hills
 var signs: TrailSigns           # tags, posts and boards along all trails, and the guide under the compass
@@ -81,7 +82,7 @@ func _ready() -> void:
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
-	menu.show_title()
+	vehedit.main = self; add_child(vehedit); menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
 	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != ""): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
@@ -383,27 +384,35 @@ func held(b: JoyButton) -> bool: return Input.is_joy_button_pressed(pad, b)
 
 # ---------- every frame
 func key(k: Key) -> bool: return Input.is_physical_key_pressed(k)
+## The triggers after the Trigger feel page: x is gas, y is brake, before the "most gas" limit.
+var _feet := Vector2.ZERO
+func feet() -> Vector2:
+	var dt := get_physics_process_delta_time()
+	for k in 2: _feet[k] = Pedals.build(settings, _feet[k], Pedals.shape(settings, clampf(Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT if k == 0 else JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0)), dt)
+	return _feet
 func _drive_input() -> void:
 	if net.held() or menu.is_open():      # lined up, or in a menu while friends keep playing
 		truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; return
+	var foot := feet(); var most := Pedals.of(settings, "most")
 	if net.haul.seat:      # on a trailer: these are its controls now
 		if bot.active: return
-		var sx := axis(JOY_AXIS_LEFT_X, 0.12); net.haul.drive(clampf(float(key(KEY_A) or key(KEY_LEFT)) - float(key(KEY_D) or key(KEY_RIGHT)) - sx, -1, 1), clampf(maxf(float(key(KEY_W) or key(KEY_UP)), axis(JOY_AXIS_TRIGGER_RIGHT, 0.06)) - maxf(float(key(KEY_S) or key(KEY_DOWN)), axis(JOY_AXIS_TRIGGER_LEFT, 0.06)), -1, 1)); return
+		var sx := axis(JOY_AXIS_LEFT_X, 0.12); net.haul.drive(clampf(float(key(KEY_A) or key(KEY_LEFT)) - float(key(KEY_D) or key(KEY_RIGHT)) - sx, -1, 1), clampf(maxf(float(key(KEY_W) or key(KEY_UP)), foot.x * most) - maxf(float(key(KEY_S) or key(KEY_DOWN)), foot.y), -1, 1)); return
 	if bot.active: return
 	var x := axis(JOY_AXIS_LEFT_X, 0.12)
 	truck.steer_in = clampf(float(key(KEY_A) or key(KEY_LEFT)) - float(key(KEY_D) or key(KEY_RIGHT)) - x * absf(x) * 0.5 - x * 0.5, -1, 1)
-	truck.throttle = maxf(float(key(KEY_W) or key(KEY_UP)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_RIGHT, 0.06))
-	truck.brake = maxf(float(key(KEY_S) or key(KEY_DOWN)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_LEFT, 0.06))
+	truck.throttle = maxf(float(key(KEY_W) or key(KEY_UP)) * (0.45 if key(KEY_SHIFT) else 1.0), foot.x * most)
+	truck.brake = maxf(float(key(KEY_S) or key(KEY_DOWN)) * (0.45 if key(KEY_SHIFT) else 1.0), foot.y)
 	truck.handbrake = key(KEY_SPACE) or held(JOY_BUTTON_A)
 	# low range: the pedal picks a walking speed and the truck keeps it. The trigger right down, or Ctrl, is all the power there is.
 	truck.crawl = 0.0; truck.manual = settings.get("manual") == true
 	if truck.mode == 2:
-		var trig := maxf(axis(JOY_AXIS_TRIGGER_RIGHT, 0.06), axis(JOY_AXIS_TRIGGER_LEFT, 0.06)); var pedal := maxf(truck.throttle, truck.brake)
+		var trig := pow(maxf(foot.x, foot.y), 1.0 / 1.8); var pedal := maxf(truck.throttle, truck.brake)
 		if pedal > 0.05 and not key(KEY_CTRL) and trig < 0.92: truck.crawl = Truck.crawl_speed(trig) if trig > 0.05 else Truck.CRAWL_SLOW if key(KEY_SHIFT) else Truck.CRAWL_KEY
 	truck.winching = truck.winch_on and (truck.hook == 0 or net.crew.reel) and not obstacles.strapped() and (key(KEY_F) or held(JOY_BUTTON_X))
 	truck.steer_in = net.haul.guide(truck.steer_in)
 
 func _physics_process(dt: float) -> void:
+	if state == "test" and not get_tree().paused: _drive_input()
 	if state != "play" or get_tree().paused: return
 	_drive_input(); _run_trail(dt)
 	if not bot.active: upkeep.step(dt, not menu.is_open() and (key(KEY_V) or held(JOY_BUTTON_RIGHT_STICK)), not menu.is_open() and (key(KEY_B) or held(JOY_BUTTON_LEFT_STICK)))
@@ -471,18 +480,18 @@ func _camera(dt: float) -> void:
 	cam_look = cam_look.lerp(p + Vector3.UP * 1.0 + f * 1.2, 1.0 - exp(-dt * 14.0)) if cam_look.distance_to(p) < 20 else p
 	cam.global_position = cam_pos; cam.look_at(cam_look); world.tree_mat.set_shader_parameter("target", p + Vector3.UP * 0.9)
 
-func _audio(dt: float) -> void: noise.step(dt, state == "play" and not get_tree().paused)
+func _audio(dt: float) -> void: noise.step(dt, state in ["play", "test"] and not get_tree().paused)
 
 func _input(e: InputEvent) -> void:
 	_notice_device(e)
-	if state != "play" or menu.is_open(): return
+	if not state in ["play", "test"] or menu.is_open(): return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam_yaw -= e.relative.x * 0.0035; cam_pitch = clampf(cam_pitch + e.relative.y * 0.003, -0.35, 1.0); cam_idle = 0.0
 
 ## With the manual gearbox the bumpers are the lever: a tap changes gear, holding one does its old job (range on the right, lockers on the left).
 var _bumper := [-1, 0.0]        # which one is down, and for how long
 func _bumpers(e: InputEvent) -> bool:
-	if not (e is InputEventJoypadButton and e.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]) or not settings.get("manual") == true or menu.is_open() or state != "play": return false
+	if not (e is InputEventJoypadButton and e.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]) or not settings.get("manual") == true or menu.is_open() or not state in ["play", "test"]: return false
 	if e.pressed: _bumper = [e.button_index, 0.0]
 	elif _bumper[0] == e.button_index: _bumper = [-1, 0.0]; _key(KEY_Q if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else KEY_Z)
 	return true
@@ -502,7 +511,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if menu.is_open():
 		if k == KEY_ESCAPE or (k == KEY_M and menu.page == "map") or (k == KEY_TAB and menu.page == "garage"): menu.back()
 		return
-	if state != "play": return
+	if state == "test" and not k in [KEY_C, KEY_T, KEY_L, KEY_H, KEY_F, KEY_X, KEY_Q, KEY_Z]: vehedit.test_key(k); return
+	if not state in ["play", "test"]: return
 	if net.haul.seat and k in [KEY_TAB, KEY_T, KEY_L, KEY_X, KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0, KEY_F]: hud.toast("You are on the trailer", "Get off first with %s" % say("E", "B")); return
 	if net.haul.seat and k == KEY_R:
 		var tr: Trailer = net.haul.seat

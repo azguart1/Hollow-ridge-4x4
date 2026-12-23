@@ -64,6 +64,11 @@ func _ready() -> void:
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
 		else: wt.pictures.call_deferred(arg("wetpics"))
+	if arg("vehedit") + arg("vehpics") + arg("vehnet") != "":      # the vehicle editor has its own test file
+		var vt := VehicleTest.new(); vt.main = main; vt.bot = self; add_child(vt); set_physics_process(false)
+		if arg("vehedit") != "": vt.run.call_deferred()
+		elif arg("vehnet") != "": vt.duo.call_deferred()
+		else: vt.pictures.call_deferred(arg("vehpics"))
 	if arg("perf") != "":
 		var pt := PerfTest.new(); pt.main = main; pt.bot = self; add_child(pt); set_physics_process(false); pt.run.call_deferred()
 	if arg("hudpics") != "":      # the dashboard and the sound page
@@ -244,6 +249,9 @@ func padtest(dir: String) -> void:
 		if jobs.board.is_empty(): jobs.add(jobs.offer("supply", t.global_position, 100.0, 900.0), false)
 	var j: Dictionary = jobs.board[0]; m.map_rect.aim = (m.map_rect.to(jobs.of(j).spot(j)) - m.map_rect._r().position) / m.map_rect._r().size + Vector2(0.004, 0); await tap.call(JOY_BUTTON_A); ok.call("A on an objective follows it", jobs.tracked == j.id and main.waypoint == null); await tap.call(JOY_BUTTON_A); ok.call("A again stops following", jobs.tracked == 0); await tap.call(JOY_BUTTON_A); await tap.call(JOY_BUTTON_X); ok.call("X stops following too", jobs.tracked == 0); jobs.wipe(); await tap.call(JOY_BUTTON_BACK); ok.call("Back closes the map", not m.is_open())
 	t.place(Vector3(30, main.world.height(30, -118) + 1, -118), -PI * 0.5); await wait.call(120); await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(180); ok.call("right trigger drives", t.speed() > 5.0, "%.0f mph" % (t.speed() * 2.237)); await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	t.mode = 1; main.settings.pedals = {}; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.5); await wait.call(4); var half: float = t.throttle; main.settings.pedals = {"soft": 0.8, "most": 0.5}; await wait.call(4); var less: float = t.throttle; await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(4); var top_: float = t.throttle; main.settings.pedals = {"build": 0.5}; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0); await wait.call(4); await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(18); var grows: float = t.throttle; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0); await wait.call(4)
+	ok.call("trigger feel: half a pull is gentle, sliders change it, gas builds up, letting go is at once", half > 0.2 and half < 0.35 and less < 0.12 and absf(top_ - 0.5) < 0.01 and grows > 0.15 and grows < 0.6 and t.throttle == 0.0, "%.2f %.2f %.2f %.2f" % [half, less, top_, grows]); main.settings.pedals = {}
+	m.show_triggers(); await wait.call(3); var first_: float = Pedals.of(main.settings, "soft"); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_DPAD_RIGHT); ok.call("the Trigger feel page works with the D-pad", Pedals.of(main.settings, "soft") > first_, "%.2f" % Pedals.of(main.settings, "soft")); await tap.call(JOY_BUTTON_B); ok.call("B goes back to Controls", m.page == "help"); m.back(); m.back(); main.settings.pedals = {}; await wait.call(3)
 	await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(5); ok.call("left stick steers right", t.steer_in < -0.9); await push.call(JOY_AXIS_LEFT_X, 0.0)
 	await push.call(JOY_AXIS_TRIGGER_LEFT, 1.0); await wait.call(300); ok.call("left trigger brakes, then reverses", t.speed() < -1.0); await push.call(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	var p: Vector3 = main.starts[1]; t.place(p + Vector3.UP * 1.2, 0.0); await wait.call(60); await tap.call(JOY_BUTTON_B); ok.call("B starts a trail", main.trail == 1)

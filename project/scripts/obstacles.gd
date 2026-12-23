@@ -46,6 +46,7 @@ func read() -> void:
 	var t = JSON.parse_string(FileAccess.get_file_as_string("res://data/obstacle_types.json")); types = t if t is Dictionary else {"kinds": {}, "logs": {}, "looks": {}}
 	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/obstacles.json")); data = d if d is Dictionary else {}
 	for k in ["rocks", "fixed", "spots", "places", "clear", "gardens"]: data.get_or_add(k, [])
+	data.clear.append(VehicleYard.CLEAR)      # the builder's field, where the vehicle editor tests trucks
 	places = data.places; gardens = data.gardens; LogModel.looks = types.looks
 ## Trees, grass and loose stones are left out where a playground is. `step` numbers make one of them.
 func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:

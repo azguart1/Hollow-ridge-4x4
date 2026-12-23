@@ -6,6 +6,9 @@ class_name TruckGlb
 static var _parts := {}         # model file -> part name -> mesh
 
 static func _load(file: String) -> Dictionary:
+	if not _parts.has(file) and VehicleGlb.how.has(file):      # a player's own model: checked, cut up and scaled by the vehicle editor's code
+		if _parts.size() > 24: for k in _parts.keys(): if VehicleGlb.how.has(k): _parts.erase(k)
+		_parts[file] = VehicleGlb.parts(file)
 	if not _parts.has(file):
 		var d := {}; var s := TruckLibrary.open_model(file)
 		if s:
@@ -45,8 +48,8 @@ static func _put(p: Node3D, file: String, part: String, m: Dictionary) -> MeshIn
 	var i := MeshInstance3D.new(); i.name = part; p.add_child(i); i.mesh = _load(file).get(part)
 	if i.mesh == null: return i          # already reported: the truck just misses that piece
 	for k in i.mesh.get_surface_count():
-		var nm: String = i.mesh.surface_get_material(k).resource_name
-		i.set_surface_override_material(k, m.get(nm, m.dark))
+		var own := i.mesh.surface_get_material(k); var nm: String = own.resource_name
+		i.set_surface_override_material(k, m.get(nm, own if own.has_meta("own") else m.dark))
 	return i
 
 ## What one upgrade level adds: parts of the model, and simple rods and boxes.
@@ -79,6 +82,7 @@ static func build(t: Truck) -> Node3D:
 	return n
 
 static func wheel(car: Dictionary, i: int, radius: float) -> Node3D:
+	if VehicleGlb.how.has(car.model) and not _load(car.model).has("wheel_fl"): return TruckModel.wheel(radius, -1.0 if i % 2 == 0 else 1.0, 1, false)      # a player's model without wheels gets ours
 	var root := Node3D.new(); var spin := Node3D.new(); root.add_child(spin)
 	var w := _put(spin, car.model, ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"][i], mats(Color.WHITE, 0.0, car.materials))
 	w.scale = Vector3.ONE * radius / 0.47

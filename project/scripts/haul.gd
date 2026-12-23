@@ -501,7 +501,7 @@ func row() -> int:
 # ---------- messages
 func _about() -> Dictionary:
 	var d := {"own": mine != null, "kind": mine.id if mine else "", "ramps": false, "tow": 0, "load": 0, "serial": 0, "spot": PackedFloat32Array(), "truck": {}, "off": false, "driver": 0, "fuel": 0.0, "kits": 0}
-	if parked: d.truck = {"name": "Parked", "truck": parked.id, "up": main.upgrades(parked.id).duplicate(), "paint": main.paint_of(parked.id)}
+	if parked: d.truck = {"name": "Parked", "truck": parked.id, "up": main.upgrades(parked.id).duplicate(), "paint": main.paint_of(parked.id), "card": VehicleShare.card(parked.id)}
 	if mine: d.ramps = mine.ramps_down; d.tow = 0 if mine.tow == null else 1 if mine.tow == main.truck else 2; d.load = mine.load; d.serial = mine.serial; d.spot = PackedFloat32Array(from_spot(mine.off)); d.off = mine.rolling_off; d.driver = mine.driver; d.fuel = mine.fuel; d.kits = mine.kits
 	return d
 ## Something changed: tell everyone.

@@ -125,7 +125,7 @@ static func known(truck_id) -> String:
 	return truck_id if truck_id is String and TRUCKS.has(truck_id) else TRUCKS.keys()[0]
 
 func level(key: String) -> int:
-	return int(up.get(key, 0))
+	return maxi(int(up.get(key, 0)), int(spec.comes.get(key, 0))) if spec.has("comes") else int(up.get(key, 0))      # some leave the shop with upgrades on (vehicle editor)
 
 func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) -> void:
 	world = w; id = known(truck_id); spec = TRUCKS[id]; up = upgrades; paint = color; damage = dmg
@@ -140,28 +140,28 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	continuous_cd = true
 	var lift: float = spec.lift * level("lift")
 	radius = spec.radius + 0.035 * level("tires")
-	travel = 0.50 + 0.07 * level("lift")
+	var long: float = spec.get("travel", 0.5); travel = long + 0.07 * level("lift")
 	spring = mass * 9.81 / 4.0 / (travel * 0.42)
 	damper = 2.0 * 0.42 * sqrt(spring * mass / 4.0)
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, weight_y(), 0.05)
+	center_of_mass = balance()
 	inertia = spec.spin * mass
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.35; pm.bounce = 0.05
 	physics_material_override = pm
-	body_node = TruckGlb.build(self) if spec.has("model") else TruckModel.build(self)
+	var kit: bool = spec.has("kit"); body_node = VehicleKit.build(self) if kit else TruckGlb.build(self) if spec.has("model") else TruckModel.build(self)
 	add_child(body_node)
-	var hard_y: float = 0.32 - lift
+	var hard_y: float = 0.32 - lift - spec.get("ride", 0.0) + 0.58 * (long - 0.5)      # longer springs do not make it stand higher, `ride` does
 	for i in 4:
 		var wh := Wheel.new()
 		wh.front = i < 2
 		var side := -1.0 if i % 2 == 0 else 1.0
 		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base)
-		wh.node = TruckGlb.wheel(spec, i, radius) if spec.has("model") else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
+		wh.node = VehicleKit.wheel(spec, side, radius, level("tires")) if kit else TruckGlb.wheel(spec, i, radius) if spec.has("model") else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
 		add_child(wh.node)
 		wh.length = travel * 0.6
 		wheels.append(wh)
-	for s in (TruckGlb.hull(spec) if spec.has("model") else TruckModel.hull(spec)):
+	for s in (TruckGlb.hull(spec) if spec.has("model") or kit else TruckModel.hull(spec)):
 		add_child(s)
 	# solid sides for the wheels, only while lying down: that is what keeps a rolled truck rolled
 	tipped = false; sides.clear()
@@ -180,9 +180,11 @@ func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 	settle = 1.0; reverse = false; gear = 0; steer_now = 0.0; winch_on = false; hook = 0; roped = false; flooded = false; flood_time = 0.0
 	if world and world.net and world.net.haul: world.net.haul.placed(self)
 
+## Where its own weight sits.
+func balance() -> Vector3: return Vector3(0, weight_y(), spec.get("weight_back", 0.05))
 ## Cargo (jobs.gd): it squats on its springs, climbs slower and leans more. `at` is the middle of the load.
 func carry(kg: float, at: Vector3) -> void:
-	load_kg = kg; mass = spec.mass + kg; inertia = spec.spin * mass; center_of_mass = (Vector3(0, weight_y(), 0.05) * spec.mass + at * kg) / mass
+	load_kg = kg; mass = spec.mass + kg; inertia = spec.spin * mass; center_of_mass = (balance() * spec.mass + at * kg) / mass
 ## Too broken to run until somebody patches it.
 func dead() -> bool: return damage >= 0.999
 func stalled() -> bool: return flooded or dead() or world != null and world.upkeep.fuel_on() and fuel <= 0.0
@@ -202,7 +204,7 @@ func intake() -> float:
 	return world.world.river.rules.intake_snorkel if level("snorkel") > 0 else world.world.river.rules.intake
 
 func ratio() -> float: return ratio_of(-1 if reverse else gear)
-func ratio_of(g: int) -> float: return (-3.6 if g < 0 else LOW_SET[mini(g, 2)] if mode == 2 else GEARS[g]) * FINAL * (LOW * radius / 0.45 if mode == 2 else 1.0)
+func ratio_of(g: int) -> float: return (-3.6 if g < 0 else LOW_SET[mini(g, 2)] if mode == 2 else GEARS[g]) * FINAL * (LOW * radius / 0.45 if mode == 2 else 1.0) * float(spec.get("gearing", 1.0))
 
 func torque_at(r: float) -> float:
 	var x := (r - 2500.0) / 3400.0

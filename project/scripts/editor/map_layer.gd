@@ -34,6 +34,8 @@ var _rocks := {}                # 32 m square -> {number: true}
 var _rock_nodes := {}
 var _rocks_due := {}
 var _loose_due := false
+var dragging := false           # something is being moved right now: the grass waits until it is let go
+var _grass_due := {}            # 64 m squares where a thing came, went or turned
 var _loose: Array = []          # numbers of loose things, in the order of their ids
 var _zones := {}                # 32 m squares of ground that were ever changed, so putting it all back need not go over the whole map
 var _mud_zones := {}            # and the ones where mud was
@@ -365,6 +367,8 @@ func put(k: int, o) -> void:
 	if o != null: _mine.get_or_add(_c64(o.at[0], o.at[2]), {})[k] = true
 	for d in [was, o]:
 		if d == null: continue
+		var wide := 14.0 if d.k == "log" else 6.0
+		if d.k != "sign": for a in [-wide, wide]: for b in [-wide, wide]: _grass_due[_c64(d.at[0] + a * 0.5, d.at[2] + b * 0.5)] = true
 		if d.k == "rock":
 			var c := _r32(d); _rocks_due[c] = true
 			if d == o: _rocks.get_or_add(c, {})[k] = true
@@ -441,6 +445,9 @@ func finish() -> void: settle(); work(1e9)
 ## Show all changes to things. What stands on ground that moved is done a bit each frame.
 func settle() -> void:
 	if not _due.is_empty(): _refit()
+	if not dragging:
+		for c in _grass_due: _later(_refit_grass, c)
+		_grass_due.clear()
 	for c in _rocks_due: _rock_square(c)
 	_rocks_due.clear()
 	if _loose_due: _loose_square()
@@ -477,11 +484,7 @@ func _refit_square(c: Vector2i) -> void:
 		var x := _trees0[i]; var z := _trees0[i + 2]; var y := _trees0[i + 1] + lift(x, z); var nx := GONE if in_lane(x, z, 0.35) or is_bare(x, z) or drowned(x, z) else x
 		if T[i] != nx or T[i + 1] != y: T[i] = nx; T[i + 1] = y; any = true
 	if any: world.trees = T; _later(_tree_square, Vector2i(floori(c.x / 2.0), floori(c.y / 2.0)))
-	var G := world.grass; any = false
-	for i in world.grass_cells.get(c, []):
-		var x := _grass0[i]; var z := _grass0[i + 2]; var p := (roundi((z + HALF) / S)) * N + roundi((x + HALF) / S); var y := _grass0[i + 1] + lift(x, z); var nx := GONE if dm[p] > 15 or in_lane(x, z, -0.1) or drowned(x, z) else x
-		if G[i] != nx or G[i + 1] != y: G[i] = nx; G[i + 1] = y; any = true
-	if any: world.grass = G; _later(_grass_square, c)
+	_later(_refit_grass, c)
 	if _rocks0.has(c):
 		any = false; var was: Array = _rocks0[c]; var list: Array = obs.rock_cells[c]
 		for i in list.size():
@@ -511,6 +514,24 @@ func _refit_square(c: Vector2i) -> void:
 		if o.k == "rock": _later(_rock_square, _r32(o))
 		elif o.k == "loose": _later(_refit_loose, Vector2i.ZERO)
 		else: _move(k, o)
+## Grass follows the ground, and there is none on trails, in mud, in ponds and where a rock, a log or a tire covers the ground, however it is turned.
+func _refit_grass(c: Vector2i) -> void:
+	var G := world.grass; var any := false; var over := {}      # 2 m square -> what may cover the ground there
+	for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for k in _mine.get(c + Vector2i(dx, dz), {}):
+		var o := _thing(k)
+		if o.k in ["sign", "loose"]: continue      # loose ones move: the grass stays under them
+		var b: Array = MapEditor.size_of(o); var r: float = b[0].length(); var at := place_of(o); var e := [at.affine_inverse(), b[0], b[1], o.k == "rock"]
+		for x in range(floori((at.origin.x - r) / 2.0), floori((at.origin.x + r) / 2.0) + 1): for z in range(floori((at.origin.z - r) / 2.0), floori((at.origin.z + r) / 2.0) + 1): over.get_or_add(Vector2i(x, z), []).append(e)
+	for i in world.grass_cells.get(c, []):
+		var x := _grass0[i]; var z := _grass0[i + 2]; var p := (roundi((z + HALF) / S)) * N + roundi((x + HALF) / S); var y := _grass0[i + 1] + lift(x, z); var nx := GONE if dm[p] > 15 or in_lane(x, z, -0.1) or drowned(x, z) or _covered(over.get(Vector2i(floori(x / 2.0), floori(z / 2.0)), []), x, z) else x
+		if G[i] != nx or G[i + 1] != y: G[i] = nx; G[i + 1] = y; any = true
+	if any: world.grass = G; _later(_grass_square, c)
+func _covered(list: Array, x: float, z: float) -> bool:
+	if list.is_empty(): return false
+	var y := top(x, z)
+	for up in [0.03, 0.25]:      # at its foot, and where its tip would stick through
+		for e in list: var l: Vector3 = ((e[0] * Vector3(x, y + up, z)) - e[2]) / e[1]; if l.length() < 1.05 if e[3] else maxf(absf(l.x), maxf(absf(l.y), absf(l.z))) < 1.0: return true
+	return false
 func _refit_loose(_c: Vector2i) -> void: _loose_square()
 ## The editor can hide all trees to see the ground. They stay solid.
 var no_trees := false

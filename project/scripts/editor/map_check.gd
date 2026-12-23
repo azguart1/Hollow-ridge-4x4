@@ -39,12 +39,12 @@ static func look(ed: MapEditor) -> Array:
 			if rise > 1.1 and range(2, pts.size() - 2).any(func(i): return Vector2(pts[i][0] - o.at[0], pts[i][2] - o.at[2]).length() < 0.9): say.call(false, "A rock %.1f m high stands in the middle of %s" % [rise, nm], L.place_of(o).origin)
 	var float_ := []; var under := []; var home := []
 	for k in L.things:
-		var o: Dictionary = L.things[k]; var b := ed.box(o); var r := Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3]).normalized()); var tall: float = absf(r.x.y) * b[0].x + absf(r.y.y) * b[0].y + absf(r.z.y) * b[0].z; var mid: float = o.at[1] + (r * b[1]).y; var at := L.place_of(o).origin
-		if mid - tall > 0.5 and not _rests(ed, k, o, at, mid - tall): float_.append(at)
-		if mid + tall < -0.02: under.append(at)
+		var o: Dictionary = L.things[k]; var g := ed.pose.gaps(o); var at := L.place_of(o).origin
+		if g.x > 0.5 and not _rests(ed, k, o, at, g.x): float_.append(at)
+		if g.y < (g.y - g.x) * 0.1: under.append(at)
 		if Vector2(o.at[0], o.at[2]).distance_to(camp) < 14.0 and o.k != "sign": home.append(at)
 	if float_.size() > 0: say.call(false, "%d things hang in the air" % float_.size() if float_.size() > 1 else "One thing hangs in the air", float_[0])
-	if under.size() > 0: say.call(false, "%d things are under the ground, where nobody sees them" % under.size() if under.size() > 1 else "One thing is under the ground, where nobody sees it", under[0])
+	if under.size() > 0: say.call(false, "%d things hardly show: less than a tenth of them is above the ground" % under.size() if under.size() > 1 else "One thing hardly shows: less than a tenth of it is above the ground", under[0])
 	if home.size() > 0: say.call(true, "%d things are where trucks start at camp. Move them away" % home.size() if home.size() > 1 else "Something is where trucks start at camp. Move it away", home[0])
 	for k in MapPacks.LIMITS:
 		var n := ed.used(k)

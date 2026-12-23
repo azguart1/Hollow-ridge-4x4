@@ -18,7 +18,7 @@ func tip(a: String, b: String, secs := 6.0) -> void: _tip = a; _tip2 = b; _tip_l
 func _process(dt: float) -> void:
 	_left -= dt; _tip_left -= dt; flash = maxf(0.0, flash - dt * 2.5)
 	if _left <= 0.0 and main.jobs.news.size() > 0: var n: Array = main.jobs.news.pop_front(); toast(n[0], n[1], 6.0); main.snd.chime.play()
-	visible = main.state == "play" and not main.menu.is_open(); queue_redraw()
+	visible = main.state in ["play", "test"] and not main.menu.is_open(); queue_redraw()
 func txt(p: Vector2, s: String, size_: int, c := INK, al := HORIZONTAL_ALIGNMENT_CENTER, w := 900.0) -> void:
 	var f := ThemeDB.fallback_font
 	var o := Vector2(-w * 0.5, 0) if al == HORIZONTAL_ALIGNMENT_CENTER else Vector2(-w, 0) if al == HORIZONTAL_ALIGNMENT_RIGHT else Vector2.ZERO
@@ -138,6 +138,7 @@ func _draw() -> void:
 	elif main.net.line(ns) != "": line = main.net.line(ns)
 	elif ns >= 0: line = J.start_line(ns)
 	elif line == "" and main.at_camp(): line = "Press %s for the garage" % main.say("Tab", "D-pad left")
+	if main.state == "test": line = main.vehedit.line()
 	if line != "": txt(Vector2(cx, h - 60), line, 24)
 	if _left > 0.0:
 		var al := clampf(_left * 2.0, 0, 1); txt(Vector2(cx, h * 0.24), _t, 40, Color(INK, al)); txt(Vector2(cx, h * 0.24 + 34), _s, 22, Color(AMB, al))

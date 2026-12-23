@@ -22,6 +22,7 @@ func pad_mode() -> void:
 	if is_open(): Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if main.using_pad else Input.MOUSE_MODE_VISIBLE
 	if main.using_pad and holder and get_viewport().gui_get_focus_owner() == null and _buttons().size() > 0: _buttons()[-1].grab_focus()
 func pad_button(b: JoyButton) -> void:
+	if page == "vehicles" and b != JOY_BUTTON_B: main.vehedit.pad(b); return      # vehicle editor
 	if b == JOY_BUTTON_B or b == JOY_BUTTON_START or (b == JOY_BUTTON_BACK and page == "map"): back()
 	elif page == "map" and b == JOY_BUTTON_A: map_rect.mark(map_rect.aim)
 	elif page == "map" and b == JOY_BUTTON_X: map_rect.clear()
@@ -40,6 +41,9 @@ func back() -> void:
 	if page == "title": return
 	if PacksPage.back(self): return      # map packs
 	if page == "credits": show_sound(); return
+	if page == "triggers": show_help(); return
+	if page == "vehicles": main.vehedit.back(); return      # vehicle editor
+	if page == "own_trucks": show_garage(); return
 	if page in ["help", "sound"] and main.state == "title": show_title(); return
 	if page in ["help", "log", "sound"]: show_pause(); return
 	if page == "trailers": show_garage(); return
@@ -71,7 +75,7 @@ func show_title() -> void:
 		if u.state == "loading":
 			var tick := Timer.new(); tick.wait_time = 0.2; tick.autostart = true; ub.add_child(tick); tick.timeout.connect(func(): ub.text = "Getting version %s   %d%%" % [u.version, roundi(u.progress() * 100)])
 		if u.note != "": _label(v, u.note, 18, Color(1, 0.75, 0.5))
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Quit", func(): get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Quit", func(): get_tree().quit())
 	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
 func _go() -> void:
 	page = ""; holder.queue_free(); holder = null; main.play()
@@ -105,10 +109,10 @@ func _delete_btn(p: Node, n: int) -> void:
 func show_help() -> void:
 	var was := _open("help"); _shade(0.82); var v := _col(120, 80, 800); _label(v, "Controls", 44, Color(1, 0.86, 0.6))
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
-	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Manual gearbox: up / down", "Q / Z", "Tap right / left bumper. Hold for range / lockers"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Load, unload, start a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
+	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Manual gearbox: up / down", "Q / Z", "Tap right / left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Load, unload, start a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
 	_trailer_help()
-	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Gearbox: %s" % ("manual" if main.settings.get("manual") == true else "automatic"), _flip_gears); _btn(v, "Radio calls: %s" % ["off", "on, without the beep", "on"][int(main.settings.radio)], _flip_radio); _btn(v, "Trail guide: %s" % ("on" if main.signs.guide.on() else "off"), _flip_guide); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
+	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); var o := GridContainer.new(); o.columns = 2; o.add_theme_constant_override("h_separation", 10); o.add_theme_constant_override("v_separation", 8); v.add_child(o); _btn(o, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (host)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(o, "Gearbox: %s" % ("manual" if main.settings.get("manual") == true else "automatic"), _flip_gears); _btn(o, "Radio calls: %s" % ["off", "on, without the beep", "on"][int(main.settings.radio)], _flip_radio); _btn(o, "Trail guide: %s" % ("on" if main.signs.guide.on() else "off"), _flip_guide); _btn(o, "Trigger feel", show_triggers); _btn(o, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
 ## One slider for each kind of sound. Up and down picks one, left and right moves it.
 func show_sound() -> void:
 	_open("sound"); _shade(0.6); var v := _col(120, 110, 760); _label(v, "Sound", 44, Color(1, 0.86, 0.6)); _label(v, "The changes are heard right away.", 19, Color(0.75, 0.85, 0.65)); var first: HSlider
@@ -121,6 +125,19 @@ func show_sound() -> void:
 		if first == null: first = s
 	var low := HBoxContainer.new(); low.add_theme_constant_override("separation", 14); v.add_child(low); _btn(low, "Back", back); _btn(low, "Reset all", func(): main.settings.sound = {}; Volume.apply(main.settings); show_sound()); _btn(low, "Credits", show_credits); first.grab_focus()
 	holder.tree_exiting.connect(main.keep_settings)
+## How the triggers give gas, with a live picture. Left and right moves the slider that is lit.
+func show_triggers() -> void:
+	_open("triggers"); _shade(0.82); var v := _col(120, 60, 800); _label(v, "Trigger feel", 44, Color(1, 0.86, 0.6)); _label(v, "For the gas and the brake on a controller. Changes work right away.", 19, Color(0.75, 0.85, 0.65)); var first: Button
+	var ready := HBoxContainer.new(); ready.add_theme_constant_override("separation", 14); v.add_child(ready)
+	for k in Pedals.READY:
+		var b := _btn(ready, k, func(): main.settings.pedals = Pedals.READY[k].duplicate(); show_triggers()); if first == null: first = b
+	for k in Pedals.KNOBS:
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 24); v.add_child(row); var l := _label(row, k[1], 22); l.custom_minimum_size = Vector2(230, 34); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var s := HSlider.new(); s.min_value = k[3]; s.max_value = k[4]; s.step = 0.05; s.value = Pedals.of(main.settings, k[0]); s.custom_minimum_size = Vector2(380, 34); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; s.focus_mode = Control.FOCUS_ALL; row.add_child(s)
+		var n := _label(row, Pedals.words(k[0], s.value), 22); n.custom_minimum_size.x = 90; n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; _label(v, k[2], 17, Color(0.75, 0.85, 0.65))
+		s.value_changed.connect(func(x): n.text = Pedals.words(k[0], x); Pedals.put(main.settings, k[0], x))
+		s.focus_entered.connect(func(): l.add_theme_color_override("font_color", Color(1, 0.6, 0.22))); s.focus_exited.connect(func(): l.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85)))
+	_btn(v, "Back", back); var dial := Pedals.Dial.new(); dial.main = main; _col(1010, 150, 540).add_child(dial); first.grab_focus(); holder.tree_exiting.connect(main.keep_settings)
 ## Who made the sounds. The engine-sim notice in it must stay with the game.
 func show_credits() -> void:
 	_open("credits"); _shade(0.85); var v := _col(120, 60, 1100); _label(v, "Sound credits", 40, Color(1, 0.86, 0.6)); var box := ScrollContainer.new(); box.custom_minimum_size = Vector2(1100, 640); box.follow_focus = true; box.focus_mode = Control.FOCUS_NONE; v.add_child(box)
@@ -130,7 +147,7 @@ func _flip_gears() -> void: main.settings.manual = not main.settings.get("manual
 func _flip_radio() -> void: main.settings.radio = (int(main.settings.radio) + 2) % 3; main.keep_settings(); show_help()
 func _flip_guide() -> void: main.settings.guide = not main.signs.guide.on(); main.keep_settings(); show_help()
 func _trailer_help() -> void:
-	var v := _col(980, 552, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
+	var v := _col(980, 452, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
 	for r in [["", "Keyboard", "Controller"], ["Hitch", "G", "D-pad right"], ["Unhitch", "G", "Hold D-pad right"], ["Ramps", "J", "D-pad right"], ["Straps", "K", "D-pad right"], ["Switch trucks", "N", "Hold D-pad right"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
 	_label(v, "Load up: lower the ramps, drive on slowly in 4L,\nstop with all four wheels on the deck, strap down.\nBring a second truck: in the garage, leave this one\noutside and pick another. Then switch between them.", 18, Color(0.75, 0.85, 0.65))
@@ -144,7 +161,7 @@ func show_pause() -> void:
 	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
 	_btn(v, "Logbook", show_log)
 	if not main.net.on: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
@@ -158,16 +175,16 @@ func show_garage() -> void:
 	var was := _open("garage"); _shade(0.74); var id: String = main.save.truck; var up: Dictionary = main.upgrades(id); var money := int(main.save.money)
 	var v := _col(50, 40, 470); _label(v, "Garage", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); _label(v, "Upgrades for the " + Truck.TRUCKS[id].name, 23, Color(1, 0.7, 0.35))
 	for k in Truck.UPGRADES:
-		var u: Dictionary = Truck.UPGRADES[k]; var lv := int(up.get(k, 0)); var full: bool = lv >= u.costs.size(); var cost: int = 0 if full else u.costs[lv]
+		var u: Dictionary = Truck.UPGRADES[k]; var lv := maxi(int(up.get(k, 0)), int(Truck.TRUCKS[id].get("comes", {}).get(k, 0))); var full: bool = lv >= u.costs.size(); var cost: int = 0 if full else u.costs[lv]
 		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]
 		_btn(v, "%s%s   %s\n%s" % [u.name, pips, "Installed" if full else "$%d" % cost, _about(u.about)], func(): main.save.money -= cost; up[k] = lv + 1; main.respawn_truck(true); main.store(); show_garage(), not full and money >= cost).add_theme_font_size_override("font_size", 16)
 	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
-	for k in Truck.TRUCKS:
+	for k in VehicleFiles.game:      # players' trucks have a page of their own
 		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
 		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Parked outside" if main.net.haul.parked and main.net.haul.parked.id == k else "Owned" if own else "$%d" % t.price, t.about], func():
 			if not own: main.save.money -= t.price; main.save.owned.append(k)
 			main.net.haul.pick(k); main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
-	_haul_row(r)
+	VehicleGarage.row(self, r); _haul_row(r)
 	r = _col(1160, 40, 410); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
 	for i in main.PAINTS.size():
 		if i >= main.PAINTS.size() - JobLibrary.paints().size() + Logbook.paints_for(main.save, id): continue      # still to be earned with this truck

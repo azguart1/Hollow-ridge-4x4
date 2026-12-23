@@ -108,6 +108,7 @@ func _extras() -> Array:
 		func(): return JobArt.ribbon(Color.ORANGE), func(): return JobArt.trunk(3.0, 0.3), func(): return JobArt.mud(main.world, at, 0.0), func(): return JobArt.rack(Vector2.ONE), func(): return JobArt.sacks()])
 	out.append(func():      # packs of others in the map editor are tinted
 		var n := Node3D.new(); var a := MeshInstance3D.new(); a.mesh = BoxMesh.new(); a.material_override = RockModel.mat(); a.material_overlay = MapLayer.tint(); n.add_child(a); var b := MultiMeshInstance3D.new(); b.multimesh = MultiMesh.new(); b.multimesh.transform_format = MultiMesh.TRANSFORM_3D; b.multimesh.mesh = BoxMesh.new(); b.material_override = RockModel.mat(); b.material_overlay = MapLayer.tint(); n.add_child(b); return n)
+	out.append(func(): return VehicleGlb.samples()); out.append(func(): return VehicleShare.sample(_stage, main))      # what the vehicle editor can bring in later
 	for k in ["clods", "spray", "drips", "steam"]: out.append(func(): return WetFx._particles(k))
 	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "bare", "leaf", "sign", "murk"]: out.append(func():
 		var i := MeshInstance3D.new(); i.mesh = BoxMesh.new(); var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % s); i.material_override = m; return i)

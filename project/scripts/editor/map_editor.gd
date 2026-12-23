@@ -17,10 +17,12 @@ var main
 var layer: MapLayer
 var ui: EditorUi
 var brush: MapBrush
+var pose: MapPose               # turning, and pushing into the ground
 var info := {}                  # id, name, author, about of the pack
 var tool := "pick"
 var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right",
-	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true}
+	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
+	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0}, "wild": 1, "stamp_wild": false}
 var snap := 0
 var sel: Array = []             # numbers of the chosen things
 var trail := 0                  # the trail being worked on
@@ -64,7 +66,7 @@ func _start(p: Dictionary) -> void:
 	_rng.randomize(); layer = main.packs; main.end_trail(); main.waypoint = null; _close_menu(); main.state = "edit"; main.jobs.quiet = true; main.jobs.wipe(); main.jobs.board.clear(); main.jobs.tracked = 0; main.jobs.visible = false
 	s.trailer = {}; s.parked = {}; main.net.haul.load_rig(); main.hour = 10.5; main._daylight(); main.world.weather.rain(0.0, true); _park(true)
 	layer.clear(); layer.wake(); info = {"id": p.id, "name": p.name, "author": p.author, "about": p.about}; layer.add_packs([p]); _next = layer.things.size() + layer.trails.size() + 1; layer.tile(true)
-	brush = MapBrush.new(); brush.ed = self; brush.count_all(); _roll_next()
+	brush = MapBrush.new(); brush.ed = self; pose = MapPose.new(); pose.ed = self; brush.count_all(); _roll_next()
 	var c: Array = main.world.data.camp; var to := Vector3(c[0], c[1], c[2] + 40.0)
 	if p.trails.size() > 0: to = Vector3(p.trails[0].pts[0][0], 0, p.trails[0].pts[0][1])
 	elif p.things.size() > 0: to = Vector3(p.things[0].at[0], 0, p.things[0].at[2])
@@ -102,9 +104,11 @@ func _notification(what: int) -> void:
 
 # ---------- undo
 ## Remember one step. ch: {things: {number: [before, after]}, trails: same, ground: [points, before, after], mud: same, water: {square: [before, after]}}. Steps with the same key close together become one.
+var sliding := false            # a slider is held: all of it is one step
+func slid(on: bool) -> void: sliding = on; if undo.size() > 0: undo[-1].key = ""      # and the next one is another
 func did(label: String, ch: Dictionary, key := "") -> void:
 	redo.clear(); var now := Time.get_ticks_msec()
-	if key != "" and undo.size() > 0 and undo[-1].key == key and now - undo[-1].t < 1200 and undo[-1].n != saved_at:
+	if key != "" and undo.size() > 0 and undo[-1].key == key and (sliding or now - undo[-1].t < 1200) and undo[-1].n != saved_at:
 		for part in ["things", "trails"]:
 			for k in ch.get(part, {}):
 				if undo[-1].ch[part].has(k): undo[-1].ch[part][k][1] = ch[part][k][1]
@@ -195,12 +199,13 @@ func ground_hit(from: Vector3, d: Vector3):
 		was = t; t += maxf(0.4, gap * 0.45)
 	return null
 ## Half the size of a thing, and its middle, in its own directions.
-func box(o: Dictionary) -> Array:
+func box(o: Dictionary) -> Array: return size_of(o)
+static func size_of(o: Dictionary) -> Array:
 	match o.k:
 		"rock": var a: AABB = RockModel.all()[MapPacks.shapes()[o.t]].mesh.get_aabb(); var s := Vector3(o.s[0], o.s[1], o.s[2]); return [a.size * s * 0.5, a.get_center() * s]
 		"log": return [Vector3(o.s[0], o.s[0], o.s[1] * 0.5), Vector3.ZERO]
 		"sign": return [Vector3(1.4, 1.15, 0.12), Vector3(0, 1.15, 0)]
-	var T: Dictionary = main.obstacles.types
+	var T := MapPacks.types()
 	if T.logs.has(o.t): return [Vector3(T.logs[o.t].radius, T.logs[o.t].radius, T.logs[o.t].length * 0.5), Vector3.ZERO]
 	return [Vector3(T.tires[o.t].width * 0.5, T.tires[o.t].radius, T.tires[o.t].radius), Vector3.ZERO]
 ## The thing a line from the camera meets first: [number, how far], or [0, far].
@@ -249,6 +254,7 @@ func _process(dt: float) -> void:
 	if hold:
 		if tool in BRUSHES: brush.paint(dt)
 		elif not _drag.is_empty(): _do_drag()
+	if tool == "pick" and _drag.is_empty(): pose.hover(Vector2(-999, -999) if ui.over_panel() or looking else pointer())
 	_show_ghost()
 	if _auto > AUTOSAVE and dirty() and not hold and _drag.is_empty() and not layer.busy(): autosave()
 	elif not dirty(): _auto = 0.0
@@ -285,6 +291,7 @@ func trees() -> void: layer.hide_trees(not layer.no_trees); ui.fresh(); ui.note(
 func use(t: String) -> void:
 	brush.finish(); _end_drag(); hold = false; tool = t; trail = 0; draft = []; spot = -1
 	if t != "pick": sel = []
+	opt.tip = 0.0; opt.roll = 0.0
 	layer.show_depth(depth_on()); drop_ghost(); ui.build(); ui.fresh()
 func _input(e: InputEvent) -> void:
 	if closed or ui == null: return
@@ -317,14 +324,19 @@ func _key(e: InputEventKey) -> void:
 			KEY_Y: step(false)
 			KEY_S: if not e.echo: save()
 			KEY_D, KEY_C, KEY_V: if not e.echo: copy()
-			KEY_A: if tool == "pick": sel = layer.things.keys(); ui.build()
+			KEY_A: if tool == "pick": sel = layer.things.keys(); pose.chosen(); ui.build()
 		return
 	var fine := 3.0 if e.shift_pressed else 15.0
 	match k:
 		KEY_Q: spin(fine)
 		KEY_E: spin(-fine)
-		KEY_Z: tip(fine)
-		KEY_X: tip(-fine)
+		KEY_Z: spin(fine, 0)
+		KEY_X: spin(-fine, 0)
+		KEY_N: spin(fine, 2)
+		KEY_M: spin(-fine, 2)
+		KEY_J: random_turn()
+		KEY_L: level()
+		KEY_K: drop()
 		KEY_R, KEY_PAGEUP: raise(0.02 if e.shift_pressed else 0.1)
 		KEY_F, KEY_PAGEDOWN: raise(-0.02 if e.shift_pressed else -0.1)
 		KEY_EQUAL, KEY_KP_ADD: grow(1.1)
@@ -373,6 +385,9 @@ func _repeat(dt: float) -> void:
 
 # ---------- the main button
 func press(more: bool) -> void:
+	if tool == "pick" and sel.size() > 0 and not ui.over_panel():      # a ring or the arrow comes first
+		var g := pose.grab(pointer())
+		if not g.is_empty(): hold = true; _drag = g; layer.dragging = true; return
 	_aim(true)
 	if not aim.ok and aim.thing == 0: return
 	hold = true
@@ -392,9 +407,10 @@ func _pick(more: bool) -> void:
 	elif more and sel.has(k): sel.erase(k)
 	elif more: sel.append(k)
 	elif not sel.has(k): sel = [k]
-	if k != 0 and sel.has(k) and aim.ok: _drag = {"from": aim.ground if aim.has("ground") else aim.pos, "was": {}}; for q in sel: _drag.was[q] = layer.things[q]
-	ui.build(); ui.fresh()
+	if k != 0 and sel.has(k) and aim.ok: _drag = {"from": aim.ground if aim.has("ground") else aim.pos, "was": {}}; layer.dragging = true; for q in sel: _drag.was[q] = layer.things[q]
+	pose.chosen(); ui.build(); ui.fresh()
 func _do_drag() -> void:
+	if _drag.has("part"): pose.pull(_drag, pointer(), Input.is_key_pressed(KEY_CTRL)); return
 	if not aim.ok: return
 	if _drag.has("point"):
 		var p: Vector3 = aim.pos; draft = [p.x, p.z]; return
@@ -405,7 +421,7 @@ func _do_drag() -> void:
 	layer.settle()
 func _end_drag() -> void:
 	if _drag.is_empty(): return
-	var g := _drag; _drag = {}
+	var g := _drag; _drag = {}; layer.dragging = false; layer.settle()
 	if g.has("point"):
 		var t: Dictionary = layer.trails[trail].duplicate(true); var was: Array = t.pts[g.point]; var now := draft; draft = []; spot = -1
 		if now.size() == 2 and (absf(now[0] - was[0]) > 0.05 or absf(now[1] - was[1]) > 0.05): t.pts[g.point] = [snappedf(now[0], 0.01), snappedf(now[1], 0.01)]; if trail_ok(t): change_trail("move a point", trail, t)
@@ -413,7 +429,7 @@ func _end_drag() -> void:
 	if not g.has("moved"): return
 	var ch := {}
 	for k in g.was: ch[k] = [g.was[k], layer.things[k]]
-	did("move", {"things": ch, "trails": {}}); ui.fresh()
+	did(g.get("label", "move"), {"things": ch, "trails": {}}); ui.fresh()
 static func _on_map(v: float) -> float: return snappedf(clampf(v, -MapPacks.EDGE, MapPacks.EDGE), 0.001)
 ## One number, clean enough to keep: what is written is what is in the world.
 static func tidy(o: Dictionary) -> Dictionary:
@@ -422,25 +438,38 @@ static func tidy(o: Dictionary) -> Dictionary:
 	return o
 static func quat(b: Basis) -> Array: var q := b.get_rotation_quaternion(); return [q.x, q.y, q.z, q.w]
 func _roll_next() -> void: var names := MapPacks.shapes().keys(); _roll = {"shape": names[_rng.randi() % names.size()], "yaw": _rng.randf() * 360.0 if SNAPS[snap] == 0.0 else 0.0, "tilt": _rng.randf_range(-0.14, 0.14), "seed": float(_rng.randi() % 9999)}
-## The thing the tool would put at p.
+## The thing the tool would put at p: turned as the panel says, and as deep in the ground.
 func make(p: Vector3) -> Dictionary:
-	var yaw_ := deg_to_rad(float(opt.turn)); var o := {"k": tool, "at": [p.x, p.y - layer.top(p.x, p.z), p.z]}; var T: Dictionary = main.obstacles.types
+	var yaw_ := deg_to_rad(float(opt.turn)); var o := {"k": tool, "at": [p.x, 0.0, p.z]}; var T: Dictionary = main.obstacles.types; var frame := Basis(Vector3.UP, yaw_); var own := Basis(); var wild: int = opt.wild
+	var turned := Basis(Vector3.RIGHT, deg_to_rad(float(opt.tip))) * Basis(Vector3.BACK, deg_to_rad(float(opt.roll)))
 	match tool:
 		"rock":
-			var s: float = opt.size; o.t = _roll.shape if opt.shape == "any" else opt.shape; o.s = [s, clampf(s * float(opt.tall), 0.05, 6.0), s]; o.q = quat(Basis(Vector3.UP, yaw_ + deg_to_rad(_roll.yaw)) * Basis(Vector3.RIGHT, _roll.tilt)); var a: AABB = RockModel.all()[MapPacks.shapes()[o.t]].mesh.get_aabb(); o.at[1] += -a.position.y * o.s[1] * 0.55
+			var s: float = opt.size; o.t = _roll.shape if opt.shape == "any" else opt.shape; o.s = [s, clampf(s * float(opt.tall), 0.05, 6.0), s]
+			if wild == 1: frame = Basis(Vector3.UP, yaw_ + deg_to_rad(_roll.yaw)); own = Basis(Vector3.RIGHT, _roll.tilt)
 		"log":
-			var r: float = opt.thick; var l: float = opt.length
-			if not opt.fixed: o.k = "loose"; o.t = opt.log; r = T.logs[opt.log].radius; l = T.logs[opt.log].length
-			else: o.t = opt.look; o.s = [r, l]; o.root = opt.root; o.seed = _roll.seed
-			var d := Vector3(sin(yaw_), 0, cos(yaw_)) * l * 0.42; var a := p - d; var b := p + d; a.y = layer.top(a.x, a.z); b.y = layer.top(b.x, b.z)      # lies on the slope
-			var z := (b - a).normalized(); var x := Vector3.UP.cross(z).normalized(); var y := maxf((a.y + b.y) * 0.5, p.y); o.q = quat(Basis(x, z.cross(x), z)); o.at[1] = y - layer.top(p.x, p.z) + r * 0.85
+			var l: float = opt.length
+			if not opt.fixed: o.k = "loose"; o.t = opt.log; l = T.logs[opt.log].length
+			else: o.t = opt.look; o.s = [opt.thick, l]; o.root = opt.root; o.seed = _roll.seed
+			var d := Vector3(sin(yaw_), 0, cos(yaw_)) * l * 0.42; var a := p - d; var b := p + d; a.y = layer.top(a.x, a.z); b.y = layer.top(b.x, b.z); var z := (b - a).normalized(); var x := Vector3.UP.cross(z).normalized(); frame = Basis(x, z.cross(x), z)      # lies on the slope
 		"tire":
-			var k: Dictionary = T.tires[opt.tire]; o.k = "tire" if opt.soft else "loose"; o.t = opt.tire
-			if opt.flat: var n := ground_normal(p); o.q = quat(Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, yaw_) * Basis(Vector3.BACK, PI * 0.5)); o.at[1] += k.width * 0.48
-			else: o.q = quat(Basis(Vector3.UP, yaw_)); o.at[1] += k.radius * 0.94
-		"sign": o.text = opt.text; o.q = quat(Basis(Vector3.UP, yaw_)); o.at[1] = 0.0
-	return tidy(o)
+			o.k = "tire" if opt.soft else "loose"; o.t = opt.tire
+			if opt.flat: frame = Basis(Quaternion(Vector3.UP, ground_normal(p))) * frame; own = Basis(Vector3.BACK, PI * 0.5)
+		"sign": o.text = opt.text
+	o.q = quat(frame * turned * own)
+	if wild == 2: var r := RandomNumberGenerator.new(); r.seed = int(_roll.seed); pose.wild(o, r)      # the same number gives the same turn, so what you see is what you get
+	else: pose.put_share(o, minf(float(opt.under[tool]), 0.0) if o.k == "loose" else float(opt.under[tool]))
+	o.at[1] += p.y - layer.top(p.x, p.z); return tidy(o)
 func ground_normal(p: Vector3) -> Vector3: return Vector3(layer.top(p.x - 0.8, p.z) - layer.top(p.x + 0.8, p.z), 1.6, layer.top(p.x, p.z - 0.8) - layer.top(p.x, p.z + 0.8)).normalized()
+## For what is chosen, or in the panel for what comes next.
+func random_turn() -> void:
+	if tool == "pick": pose.random()
+	else: opt.wild = 2 if opt.wild != 2 else 1; ui.build(); ui.note("Every one is turned another way" if opt.wild == 2 else "Turned a little")
+func level() -> void:
+	if tool == "pick": pose.level_all()
+	else: opt.tip = 0.0; opt.roll = 0.0; ui.fresh()
+func drop() -> void:
+	if tool == "pick": pose.drop()
+	elif opt.under.has(tool): opt.under[tool] = 0.0 if tool == "sign" else 0.05; ui.fresh()
 func _put_one() -> void:
 	var o := make(aim.pos)
 	if room(o.k) <= 0: ui.note("That is the most %s a pack can have (%d)" % [MapPacks.WORDS[o.k], MapPacks.LIMITS[o.k]]); hold = false; return
@@ -468,7 +497,11 @@ func _stamp() -> void:
 			var high: float = float(opt.high) * _rng.randf_range(0.6, 1.1) * clampf((R - q.length()) / (R * 0.35) + 0.4, 0.4, 1.0); var wide := clampf(high * _rng.randf_range(1.3, 2.2) + 0.13, 0.22, 0.8); var s := high * 1.15 + 0.12
 			if kind == "boulders": wide = _rng.randf_range(0.6, 1.3) * (0.7 + float(opt.high)); s = wide * _rng.randf_range(0.7, 1.1); high = s * 0.75
 			var nm: String = names[_rng.randi() % names.size()]; var top_: float = RockModel.all()[MapPacks.shapes()[nm]].mesh.get_aabb().end.y * s
-			now[number()] = tidy({"k": "rock", "t": nm, "at": [x, high - top_, z], "q": quat(turn * Basis(Vector3.RIGHT, _rng.randf_range(-0.12, 0.12))), "s": [wide, s, wide * _rng.randf_range(0.8, 1.2)]})
+			now[number()] = tidy({"k": "rock", "t": nm, "at": [x, high - top_, z], "q": quat(turn * Basis(Vector3.RIGHT, _rng.randf_range(-0.12, 0.12))), "s": [wide, s, wide * _rng.randf_range(0.8, 1.2)]}); var last: Dictionary = now[now.keys()[-1]]
+			if opt.stamp_wild:
+				pose.wild(last, _rng); var g := pose.gaps(last); last.at[1] += high - g.y; pose.keep_out(last)
+				if pose.share(last) < 0.1: pose.put_share(last, 0.1)      # any way up, sunk so that the asked height sticks out
+			tidy(last)
 	if now.is_empty(): ui.note("There is no room left for more of these" if left <= 0 else "Make the circle bigger"); return
 	change("stamp %d %s" % [now.size(), "tires" if tires else "rocks"], now); main.snd.click.play()
 
@@ -478,14 +511,13 @@ func _each(label: String, f: Callable, key := "") -> void:
 	for k in sel: var o: Dictionary = layer.things[k].duplicate(true); f.call(o); now[k] = tidy(o)
 	change(label, now, key + str(sel) if key != "" else "")
 	ui.fresh()
-func spin(deg: float) -> void:
-	if tool != "pick": opt.turn = fposmod(float(opt.turn) + deg, 360.0); ui.fresh(); return
-	if sel.is_empty(): return
-	var c := middle(); var r := Basis(Vector3.UP, deg_to_rad(deg))
-	_each("turn", func(o):
-		var p := r * Vector3(o.at[0] - c.x, 0, o.at[2] - c.z); o.at[0] = c.x + p.x; o.at[2] = c.z + p.z; o.q = quat(r * Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3]).normalized())), "turn")
-func tip(deg: float) -> void: _each("tilt", func(o): if o.k != "sign": o.q = quat(Basis(Vector3(cos(yaw), 0, -sin(yaw)), deg_to_rad(deg)) * Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3]).normalized())), "tilt")
-func raise(m: float) -> void: _each("raise", func(o): o.at[1] += m, "raise")
+## Turn around X, Y or Z: what is chosen, or what will be put down next.
+func spin(deg: float, axis := 1) -> void:
+	if tool != "pick": var k: String = ["tip", "turn", "roll"][axis]; opt[k] = MapPose.round_to(float(opt[k]) + deg) if axis != 1 else fposmod(float(opt[k]) + deg, 360.0); ui.fresh()
+	elif sel.size() > 0: pose.roll(axis, deg)
+func raise(m: float) -> void:
+	if opt.under.has(tool): opt.under[tool] = clampf(float(opt.under[tool]) - m * 0.5, -1.0, MapPose.MOST_SIGN if tool == "sign" else MapPose.MOST); ui.fresh()
+	elif sel.size() > 0: _each("raise or lower", func(o): o.at[1] += m; pose.keep_out(o), "raise")
 func grow(f: float) -> void:
 	match tool:
 		"pick": _each("size", func(o): _scale(o, f), "size")
@@ -496,10 +528,12 @@ func grow(f: float) -> void:
 		"mud": opt.mud_size = clampf(float(opt.mud_size) * f, 2.5, 20.0)
 		"water": opt.water_size = clampf(float(opt.water_size) * f, 4.0, 25.0)
 	ui.fresh()
-static func _scale(o: Dictionary, f: float) -> void:
-	if o.k == "rock":
-		var g := clampf(f, 0.05 / o.s.min(), 6.0 / o.s.max()); o.s = o.s.map(func(v): return v * g); o.at[1] *= g if o.at[1] > 0.0 else 1.0
+func _scale(o: Dictionary, f: float) -> void:      # stays as deep in the ground as it was
+	var deep := pose.share(o)
+	if o.k == "rock": var g := clampf(f, 0.05 / o.s.min(), 6.0 / o.s.max()); o.s = o.s.map(func(v): return v * g)
 	elif o.k == "log": o.s = [clampf(o.s[0] * f, 0.08, 0.7), clampf(o.s[1] * f, 1.0, 14.0)]
+	else: return
+	pose.put_share(o, deep)
 func middle() -> Vector3:
 	var c := Vector3.ZERO
 	for k in sel: c += Vector3(layer.things[k].at[0], 0, layer.things[k].at[2]) / sel.size()
@@ -511,7 +545,7 @@ func copy() -> void:
 	for k in n: if room(k) < n[k]: ui.note("There is no room for that many more %s" % MapPacks.WORDS[k]); return
 	var r := Basis(Vector3.UP, yaw) * Vector3(1.5, 0, 0)
 	for k in sel: var o: Dictionary = layer.things[k].duplicate(true); o.at[0] += r.x; o.at[2] += r.z; now[number()] = tidy(o)
-	change("copy", now); sel = now.keys(); ui.build(); ui.note("Copied. The copy is chosen: drag it where you want it")
+	change("copy", now); sel = now.keys(); pose.chosen(); ui.build(); ui.note("Copied. The copy is chosen: drag it where you want it")
 func remove() -> void:
 	if tool == "trail" and trail != 0:
 		var t: Dictionary = layer.trails[trail].duplicate(true)
@@ -522,10 +556,6 @@ func remove() -> void:
 	if sel.is_empty(): return
 	var now := {}; for k in sel: now[k] = null
 	var n := sel.size(); sel = []; change("delete", now); ui.build(); ui.note("Deleted %d" % n)
-## Set the chosen things down on the ground again.
-func settle_down() -> void: _each("put on the ground", func(o):
-	var b := box(o); var at := Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3]).normalized()); var h: float = absf(at.x.y) * b[0].x + absf(at.y.y) * b[0].y + absf(at.z.y) * b[0].z; o.at[1] = 0.0 if o.k == "sign" else h * (0.55 if o.k == "rock" else 0.93))
-
 # ---------- trails
 func trail_ok(t: Dictionary) -> bool:
 	for i in range(1, t.pts.size()):

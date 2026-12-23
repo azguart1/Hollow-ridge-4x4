@@ -66,7 +66,7 @@ func me() -> int:      # remembered, because the link can be gone a moment befor
 	if on and multiplayer.multiplayer_peer and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED: _id = multiplayer.get_unique_id()
 	return _id if on else 1
 func my_info() -> Dictionary:
-	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck), "tag": jobs.me()}
+	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck), "tag": jobs.me(), "card": VehicleShare.card(main.save.truck)}
 func _say_hello() -> void: var i := my_info(); i.packs = MapPacks.list_hash(); _hello.rpc_id(1, version(), i)
 ## The game listens on PORT. "0.0.0.0" is the plain old kind of internet, which every tunnel uses; "*" also takes the new kind, but some PCs never deliver to that.
 const WAYS := ["0.0.0.0", "*"]
@@ -192,12 +192,12 @@ func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": 
 
 # ---------- who is here
 static func clean(i: Dictionary) -> Dictionary:
-	var truck_id := Truck.known(str(i.get("truck", "")))
+	var card := str(i.get("card", "")).left(VehicleShare.MAX + 1); var truck_id := VehicleShare.take(str(i.get("truck", "")), card)      # a truck we may not have
 	var up := {}; var theirs = i.get("up", {})
 	if theirs is Dictionary:
 		for k in Truck.UPGRADES: up[k] = clampi(int(theirs.get(k, 0)), 0, Truck.UPGRADES[k].costs.size())
 	var nm := str(i.get("name", "")).strip_edges().replace("\n", " ").left(16)
-	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": int(i.get("paint", 0)), "tag": str(i.get("tag", "")).left(16)}
+	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": int(i.get("paint", 0)), "tag": str(i.get("tag", "")).left(16), "card": card if truck_id.begins_with("guest_") else ""}
 @rpc("any_peer", "call_remote", "reliable")
 func _hello(v: String, info: Dictionary) -> void:
 	if not hosting: return
@@ -229,6 +229,7 @@ func _apply_players(p: Dictionary) -> void:
 	on = true; joining = 0.0; note = ""
 	if not hosting: report.reach("players", ": %d" % p.size())
 	var before := players if not hosting else {}
+	for id in p: p[id].truck = VehicleShare.take(str(p[id].get("truck", "")), p[id].get("card", ""))
 	players = p
 	for id in p:
 		if id == me(): continue

@@ -39,6 +39,7 @@ func run() -> void:
 	await wait(5); main.jobs.quiet = true
 	if bot.arg("only") == "example": await example(); get_tree().quit(); return
 	if bot.arg("only") == "sink": await sink(); get_tree().quit(); return
+	if bot.arg("only") == "poses": await poses(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "together": await together(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "big": await big(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	var start: Dictionary = print_of(true); var W: World = main.world; var money: int = main.save.money
@@ -123,7 +124,7 @@ func run() -> void:
 	await wait(20); ok("its trail pays like a side trail", main.side.done(si) == 1 and int(main.save.money) > 50, "$%d" % int(main.save.money)); main.save.board = [{"type": "side", "dest": nm}]; bot.active = false; main.store()
 	# ---- the pack goes away: the save must live on
 	main.menu.show_title(); MapPacks.set_on(id, false); main.packs.play(); main._load(); main.jobs.load_board(); main.menu.log_page = 4; main.menu.show_log(); await wait(10); main.menu.show_title(); ok("a save with a trail from a pack that is gone still loads", main.side.find(nm) < 0 and main.save.sides.has(nm) and main.save.sides[nm] == 1 and main.side.count() == 0); d = differ(start, print_of(true)); ok("and the map is the old one", d in ["", "logs"], d)
-	await sharing(id, h); await hostile(id); await two(id); await together(); await big()
+	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await big()
 	print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0))
 
 func sharing(id: String, h: String) -> void:
@@ -207,6 +208,7 @@ func pictures(dir: String) -> void:
 	var mouse := func(p: Vector3) -> void: main.using_pad = false; var q: Vector2 = main.cam.unproject_position(p); Input.warp_mouse(q); var m := InputEventMouseMotion.new(); m.position = q; m.global_position = q; m.relative = Vector2(5, 0); Input.parse_input_event(m); await frames(3)
 	if bot.arg("only") == "playing,map": await playing(snap); get_tree().quit(); return
 	if bot.arg("only") in ["together", "combine"]: only.clear(); await together_pictures(snap, mouse); get_tree().quit(); return
+	if bot.arg("only") == "poses": only.clear(); await pose_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "depth": only.clear(); await edit(MapPacks.read(MapPacks.dir_of("penny_loop")).pack); main.using_pad = false; await depth_pictures(snap, mouse); get_tree().quit(); return
 	main.using_pad = false; await snap.call("title"); main.menu.show_maps(); await snap.call("packs"); var got := MapPacks.read(MapPacks.dir_of("penny_loop")); var p: Dictionary = got.pack; p.id = "penny_copy"; await edit(p); main.using_pad = false; main.save.up = {"ridgeback": {"lift": 1, "tires": 2}}
 	ed.look_from(Vector3(34, 46, -14), Vector3(32, 14, -64)); ed.ui.guide(0); await mouse.call(ground(34, -50)); await snap.call("guide"); ed.ui._step = -1; ed.ui._guide_look()
@@ -272,6 +274,13 @@ func together_pictures(snap: Callable, mouse: Callable) -> void:
 		await edit(MapPacks.read(MapPacks.dir_of("penny_loop")).pack); main.using_pad = false; await depth_pictures(snap, mouse); return
 	await edit(MapPacks.read("user://maps/zz_mine").pack); main.using_pad = false; ed.show_others(["aa_yours"]); ed.use("ground"); ed.opt.ground_size = 7.0; ed.look_from(Vector3(24, 38, -24), ground(26, -60)); await frames(3); await mouse.call(ground(48, -60)); ed.press(false); await dab(4); await snap.call("others"); ed.release()
 	ed.use("rock"); ed.look_from(Vector3(-36, 24, -36), ground(-40, -62)); await frames(3); await mouse.call(ground(-34, -52)); await snap.call("others_near"); ed.ui.other_packs(); await snap.call("others_page")
+func pose_pictures(snap: Callable, mouse: Callable) -> void:
+	await edit(MapPacks.fresh("Turned things")); main.using_pad = false; var c := ground(30, -58); ed.layer.set_bare([[30.0, -58.0, 13.0]]); var ks := []
+	for q in [["rock", {"shape": "block_a", "size": 1.3, "wild": 0}, 25.0, 15.0, -20.0, 0.4, -3.2], ["log", {"fixed": true, "length": 4.5, "thick": 0.28}, 60.0, 24.0, 0.0, 0.25, 0.4], ["tire", {"soft": true, "flat": false}, 20.0, 0.0, 24.0, 0.35, 3.0], ["sign", {"text": "Mind the rock"}, 10.0, 0.0, 12.0, 0.12, 5.4]]: ed.use(q[0]); ed.opt.merge(q[1], true); ed.opt.turn = q[2]; ed.opt.tip = q[3]; ed.opt.roll = q[4]; ed.opt.under[q[0]] = q[5]; ed.aim = {"ok": true, "pos": ground(c.x + q[6], c.z), "thing": 0}; ed._put_one(); ks.append(ed.layer.things.keys()[-1])
+	ed.layer.finish(); ed.use("pick"); ed.sel = [ks[0]]; ed.pose.chosen(); ed.ui.build(); var at := ed.layer.place_of(ed.layer.things[ks[0]]).origin; ed.look_from(at + Vector3(2.6, 3.0, 5.2), at + Vector3(1.2, 0, 0)); await frames(3); await mouse.call(at + Vector3(0, 2.2, 0)); await snap.call("pose_rock")
+	var g := {"part": 0, "c": ed.pose.middle(), "was": {ks[0]: ed.layer.things[ks[0]]}, "sum": 0.0, "flat": false, "push": Vector2(100, 0), "last": Vector2.ZERO, "label": "turn"}; ed._drag = g; ed.hold = false; ed.pose.pull(g, Vector2(60, 0), false); await snap.call("pose_drag"); ed._end_drag(); ed.step(true)
+	ed.sel = [ks[2]]; ed.pose.chosen(); ed.ui.build(); at = ed.layer.place_of(ed.layer.things[ks[2]]).origin; ed.look_from(at + Vector3(-3.0, 2.6, 5.0), at); await frames(3); await snap.call("pose_tire"); ed.sel = [ks[3]]; ed.pose.chosen(); ed.ui.build(); at = ed.layer.place_of(ed.layer.things[ks[3]]).origin; ed.look_from(at + Vector3(-2.0, 3.0, 7.0), at + Vector3.UP); await frames(3); await snap.call("pose_sign")
+	ed.sel = ks; ed.pose.chosen(); ed.ui.build(); ed.look_from(c + Vector3(1, 6, 10), c); await frames(3); await snap.call("pose_all"); ed.use("stamp"); ed.opt.stamp_wild = true; ed.opt.stamp = "rocks"; ed.opt.high = 0.35; ed.ui.build(); ed.aim = {"ok": true, "pos": ground(c.x, c.z + 4), "thing": 0}; ed._stamp(); ed.layer.finish(); ed.use("rock"); ed.opt.wild = 0; ed.opt.under.rock = 0.4; ed.ui.build(); ed.look_from(c + Vector3(1, 4, 11), c + Vector3(0, 0, 3)); await frames(3); await mouse.call(ground(c.x + 5, c.z + 5)); await snap.call("pose_stamp")
 func depth_pictures(snap: Callable, mouse: Callable) -> void:
 	ed.use("mud"); ed.opt.mud_deep = 0.5; ed.opt.mud_size = 6.0; ed.ui.build(); ed.look_from(Vector3(34, 31, -34), ground(33, -58)); await frames(3); await mouse.call(ground(33, -58)); await snap.call("depth_before"); ed.press(false); await dab(12); await snap.call("depth_paint"); ed.release(); await mouse.call(ground(26, -56.5)); await snap.call("depth_after")
 	var b := Vector3(-334, 0, 42); b = ground(b.x, b.z); ed.use("rock"); ed.opt.size = 0.6; if not ed.depth_on(): ed.depth()
@@ -333,3 +342,79 @@ func together() -> void:
 	ed.show_others([]); L.finish(); ok("hidden again: our pack is the same", words(L.pack(ed.info)) == h1 and L.their_things.is_empty()); ed.step(true); L.finish(); d = differ(alone, print_of(true)); ok("and after undo the world is ours alone", d in ["", "logs"], d); ed.step(false); ed.show_others(["aa_yours"]); ed.save(); ok("saving leaves theirs out", words(MapPacks.read("user://maps/zz_mine").pack) == h1); await key(KEY_O); ok("O hides them", L.theirs.is_empty()); await key(KEY_O); ok("and shows them", L.theirs.size() == 1); main.using_pad = true
 	var t := Time.get_ticks_msec(); ed.leave(); await wait(3); d = differ(start, print_of(true)); ok("leaving puts the map back", d in ["", "logs"], "%s %d ms" % [d, Time.get_ticks_msec() - t])
 	for i in ["zz_mine", "aa_yours"]: MapPacks.erase(i)
+
+# ---------- turned any way, and partly in the ground
+func mouse_at(p: Vector2, down := -1) -> void:      # p in dots of the screen; down: 1 press, 0 let go
+	var q := get_viewport().get_screen_transform() * p; var m := InputEventMouseMotion.new(); m.position = q; m.global_position = q; m.relative = Vector2(5, 0); Input.parse_input_event(m); await frames(2)
+	if down >= 0: var e := InputEventMouseButton.new(); e.button_index = MOUSE_BUTTON_LEFT; e.pressed = down == 1; e.position = q; e.global_position = q; Input.parse_input_event(e); await frames(2)
+func hold_key(k: Key, down: bool) -> void: var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = down; e.ctrl_pressed = down and k == KEY_CTRL; Input.parse_input_event(e); await frames(1)
+## The mesh of a thing as it is drawn, hit by a line straight down. NAN when it misses.
+func seen_at(mesh: Mesh, at: Transform3D, x: float, z: float) -> float:
+	var inv := at.affine_inverse(); var a := inv * Vector3(x, at.origin.y + 20.0, z); var hit: Dictionary = mesh.generate_triangle_mesh().intersect_ray(a, (inv.basis * Vector3.DOWN).normalized()); return (at * (hit.position as Vector3)).y if not hit.is_empty() else NAN
+func solid_at(x: float, z: float, y: float) -> float:
+	var r: Dictionary = main.world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, y + 20.0, z), Vector3(x, y - 20.0, z), 1 | SoftTires.OUTER)); return r.position.y if r else NAN
+## How far what you see and what is solid are apart on the top of a thing, metres.
+func mismatch(k: int) -> float:
+	var L := ed.layer; var o: Dictionary = L.things[k]; var at := L.place_of(o); var mesh: Mesh; var worst := 0.0; var n := 0
+	if o.k == "rock": mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; at = at * Transform3D(Basis.from_scale(Vector3(o.s[0], o.s[1], o.s[2])), Vector3.ZERO)
+	elif o.k == "log": mesh = LogModel.build(MapLayer.log_of(o).merged({"stubs": 0}, true), "mesh").mesh
+	else: mesh = main.obstacles.tires._shapes[o.t][2] if MapPacks.types().tires.has(o.t) else main.obstacles.log_parts(o.t, absi(main.obstacles.logs.keys()[-1]) % 3).mesh
+	for a in 5: for b in 5:
+		var far := 0.27 if MapPacks.types().tires.has(o.get("t", "")) else 0.09; var x := at.origin.x + (a - 2) * far; var z := at.origin.z + (b - 2) * far; var s := seen_at(mesh, at, x, z)
+		if is_nan(s) or s < L.top(x, z) + 0.03: continue
+		if [[0.06, 0.0], [-0.06, 0.0], [0.0, 0.06], [0.0, -0.06]].any(func(d): var q := seen_at(mesh, at, x + d[0], z + d[1]); return is_nan(q) or absf(q - s) > 0.12): continue      # not at the very rim: rubber is rounder than its solid pieces
+		n += 1; worst = maxf(worst, absf(s - solid_at(x, z, s)))
+	return worst if n > 1 else 99.0
+func poses() -> void:
+	var W: World = main.world; ok("a pack from before is read as it was", words(MapPacks.read("res://maps/penny_loop").pack) == "6e98f15d61d9e497", words(MapPacks.read("res://maps/penny_loop").pack)); await edit(MapPacks.fresh("Poses")); var L := ed.layer; var P := ed.pose; var c := ground(30, -58); L.set_bare([[30.0, -58.0, 30.0]]); L.finish(); main.using_pad = true
+	# ---- every kind, turned three ways and sunk while it is put down
+	var made := {}; var i := 0
+	for how in [["rock", {"shape": "block_a", "size": 1.2}], ["log", {"fixed": true, "length": 4.0, "thick": 0.3}], ["log", {"fixed": false, "log": "mid"}], ["tire", {"soft": true, "tire": "tractor", "flat": true}], ["tire", {"soft": false, "tire": "tractor", "flat": false}], ["sign", {"text": "Turned"}]]:
+		ed.use(how[0]); ed.opt.merge(how[1], true); ed.opt.wild = 0 if how[0] == "rock" else 1; ed.opt.turn = 40.0; ed.opt.tip = 25.0; ed.opt.roll = -30.0; ed.opt.under[how[0]] = 0.3; await aim_at(ground(c.x - 15 + i * 6, c.z + 2)); await tap(JOY_BUTTON_A); var k: int = L.things.keys()[-1]; var o: Dictionary = L.things[k]; made[k] = o
+		var b := MapPose.basis_of(o); var s := P.share(o); var deep := 0.3 if o.k != "loose" else 0.0; ok("%s: put down turned around X, Y and Z, and as deep as asked" % o.k, absf(b.y.y) < 0.95 and absf(s - deep) < 0.02, "%s, up %.2f" % [P.words(o), b.y.y]); if o.k != "sign": await wait(2); L.finish(); var m := mismatch(k); ok("%s: what is solid is what you see" % o.k, m < 0.09, "%.3f m apart" % m)
+		i += 1
+	var h := words(L.pack(ed.info)); var again := MapPacks.parse(MapPacks.to_files(L.pack(ed.info))); ok("all of it is kept in the pack", again.wrong == "" and words(again.pack) == h and again.pack.things.size() == 6)
+	# ---- rings and the arrow, with the mouse
+	ed.use("pick"); var rk: int = made.keys()[0]; ed.sel = [rk]; P.chosen(); ed.ui.build(); var o0: Dictionary = L.things[rk].duplicate(true); var here := L.place_of(o0).origin; ed.look_from(here + Vector3(2.5, 3.0, 4.5), here); main.using_pad = false; await frames(3); var cam: Camera3D = main.cam; var steps := ed.undo.size()
+	for axis in 3:
+		var was: Dictionary = L.things[rk].duplicate(true); var mid := P.middle(); var ring := P.ring(axis, mid, P.radius(mid)); var at := -1
+		for q in 40: var f := P.find(cam.unproject_position(ring[q])); if f.get("part", -1) == axis and P.find(cam.unproject_position(ring[q + 6])).get("part", -1) == axis: at = q; break
+		await mouse_at(cam.unproject_position(ring[at]), 1)
+		for q in range(1, 7): await mouse_at(cam.unproject_position(ring[at + q]))
+		await mouse_at(cam.unproject_position(ring[at + 6]), 0); var by := MapPose.basis_of(was).inverse() * MapPose.basis_of(L.things[rk]); var turned := rad_to_deg(by.get_rotation_quaternion().get_angle()); var along := (MapPose.basis_of(L.things[rk]) * MapPose.basis_of(was).inverse()).get_rotation_quaternion().get_axis()
+		ok("the %s ring turns it around %s" % [["red", "green", "blue"][axis], P.NAMES[axis]], absf(turned - 45.0) < 5.0 and absf(along.dot(P.AXES[axis])) > 0.99, "%.0f degrees" % turned)
+	ok("each drag is one step", ed.undo.size() == steps + 3, "%d" % (ed.undo.size() - steps))
+	for q in 3: ed.step(true)
+	ok("and undo brings it back", L.things[rk] == o0); ed.redo.clear(); ed.sel = [rk]; P.chosen(); await hold_key(KEY_CTRL, true); var mid := P.middle(); var ring := P.ring(1, mid, P.radius(mid)); var at := 0
+	for q in 40: if P.find(cam.unproject_position(ring[q])).get("part", -1) == 1 and P.find(cam.unproject_position(ring[q + 5])).get("part", -1) == 1: at = q; break
+	await mouse_at(cam.unproject_position(ring[at]), 1)
+	for q in range(1, 6): await mouse_at(cam.unproject_position(ring[at + q]))
+	await mouse_at(cam.unproject_position(ring[at + 5]), 0); await hold_key(KEY_CTRL, false); var t := rad_to_deg((MapPose.basis_of(L.things[rk]) * MapPose.basis_of(o0).inverse()).get_rotation_quaternion().get_angle()); ok("with Ctrl it goes in steps of 15 degrees", absf(t - snappedf(t, 15.0)) < 0.1 and t > 20.0, "%.1f" % t)
+	mid = P.middle(); var tipp: Vector3 = P.arrow(mid, P.radius(mid))[1]; var s0 := P.gaps(L.things[rk]).x; await mouse_at(cam.unproject_position(tipp - Vector3.UP * 0.05), 1); await mouse_at(cam.unproject_position(tipp + Vector3.UP * 0.35)); await mouse_at(cam.unproject_position(tipp + Vector3.UP * 0.45), 0); ok("the arrow lifts it", absf(P.gaps(L.things[rk]).x - s0 - 0.5) < 0.08, "%.2f m" % (P.gaps(L.things[rk]).x - s0))
+	for k in made: ed.sel = [k]; ed.raise(-9.0); var o: Dictionary = L.things[k]; ok("%s: never all the way under" % o.k, P.share(o) <= (0.56 if o.k == "sign" else 0.96) and (o.k != "loose" or P.gaps(o).x > -0.06), P.words(o))
+	ok("the checker sees what hardly shows", MapCheck.look(ed).any(func(a): return "hardly show" in a.text))
+	# ---- sliders, buttons, several at once, controller
+	ed.sel = [rk]; P.home = {rk: o0}; P.put_angle(2, 100.0); P.put_angle(0, 120.0); ok("sliders set each angle by itself", P.angles(rk).x == 120.0 and P.angles(rk).z == 100.0, str(P.angles(rk))); ed.level(); ok("Level makes it straight", MapPose.basis_of(L.things[rk]).y.y > 0.9999); ed.drop(); ok("Drop puts it on the ground", absf(P.share(L.things[rk]) - 0.05) < 0.01); ed.random_turn(); var r1: Array = L.things[rk].q; ed.random_turn(); ok("Random is another way each time", L.things[rk].q != r1 and P.share(L.things[rk]) > 0.1); P.put_back(); ok("Put it back does", L.things[rk] == o0)
+	ed.sel = made.keys(); P.chosen(); ed.ui.build(); steps = ed.undo.size(); var each := made.keys().map(func(k): return P.angles(k)); ed.slid(true); P.put_angle(0, P.angles(rk).x + 10.0); await wait(200); P.put_angle(0, P.angles(rk).x + 10.0); ed.slid(false); ok("several at once, each in its place, one step for one pull", ed.undo.size() == steps + 1 and range(6).all(func(q): return absf(angle_difference(deg_to_rad(P.angles(made.keys()[q]).x), deg_to_rad(each[q].x + 20.0))) < 0.02)); P.put_angle(0, 5.0); ok("the next pull is another step", ed.undo.size() == steps + 2)
+	main.using_pad = true; ed.sel = [rk]; ed.ui.build(); var names := ed.ui.rows.map(func(r): return r.name); var ok_pad := true
+	for nm in ["In the ground", "Turn, Y", "Tip, X", "Roll, Z"]: ed.ui.row = names.find(nm); var was: Dictionary = L.things[rk].duplicate(true); await tap(JOY_BUTTON_DPAD_RIGHT); ok_pad = ok_pad and L.things[rk] != was
+	ok("the controller changes all four", ok_pad)
+	# ---- grass
+	ed.cancel(); var gi := -1
+	for q in range(0, L._grass0.size(), 4): if Vector2(L._grass0[q] - c.x, L._grass0[q + 2] - c.z - 14.0).length() < 14.0 and W.grass[q] < 5000.0: gi = q; break
+	var g := Vector2(L._grass0[gi], L._grass0[gi + 2]); var gk := ed.number(); ed.change("x", {gk: ed.tidy({"k": "rock", "t": "boulder_a", "at": [g.x, 0.1, g.y], "q": MapEditor.quat(MapPose.from_angles(Vector3(50, 20, 70))), "s": [0.8, 0.8, 0.8]})}); L.finish(); ok("no grass grows through a rock", W.grass[gi] > 5000.0); ed.step(true); L.finish(); ok("and it is back when the rock is gone", W.grass[gi] < 5000.0)
+	# ---- a wheel on a sunk rock and on a tilted one
+	for how in [["sunk", 0.45, Vector3.ZERO], ["tilted", 0.35, Vector3(12, 30, 9)]]:
+		for k in L.things.keys(): L.put(k, null)
+		var o := {"k": "rock", "t": "block_a", "at": [c.x, 0.0, c.z], "q": MapEditor.quat(MapPose.from_angles(how[2])), "s": [3.4, 1.0, 3.4]}; P.put_share(o, how[1]); L.put(1, ed.tidy(o)); L.finish(); ed.opt.built = false; ed.look_from(c + Vector3(0, 9, 1), c); ed.drive(); var tr: Truck = main.truck; tr.place(ground(c.x, c.z) + Vector3.UP * 2.2, 0.4); tr.handbrake = true; await wait(400)
+		var pl := L.place_of(o) * Transform3D(Basis.from_scale(Vector3(3.4, 1.0, 3.4)), Vector3.ZERO); var mesh: Mesh = RockModel.all()[MapPacks.shapes().block_a].mesh; var worst := 0.0; var on := 0
+		for w in tr.wheels: if w.grounded and w.kind == "rock": on += 1; var s := seen_at(mesh, pl, w.hit.x, w.hit.z); worst = maxf(worst, maxf(absf(s - w.hit.y), absf((w.node.global_position - w.hit).length() - tr.radius)))
+		ok("wheels rest on a %s rock where you see it" % how[0], on >= 2 and worst < 0.07, "%d wheels, off by %.3f m at most" % [on, worst]); tr.handbrake = false; ed.stop_drive()
+	# ---- a loose log starts as it was turned, and does not jump when it is touched
+	for k in L.things.keys(): L.put(k, null)
+	ed.use("log"); ed.opt.fixed = false; ed.opt.log = "mid"; ed.opt.turn = 20.0; ed.opt.tip = 35.0; ed.opt.roll = 10.0; await aim_at(c); await tap(JOY_BUTTON_A); var lg: DownedLog = main.obstacles.logs[main.obstacles.logs.keys().max()]; var p0 := lg.global_position; ok("a loose log starts turned", absf(lg.global_basis.z.y) > 0.4, "%.2f" % lg.global_basis.z.y); lg.wake(1); var top_speed := 0.0
+	for q in 200: await get_tree().physics_frame; top_speed = maxf(top_speed, lg.linear_velocity.length())
+	ok("it falls, it does not fly", top_speed < 5.0 and lg.global_position.distance_to(p0) < 3.0 and absf(lg.global_basis.z.y) < 0.35, "%.1f m/s, %.1f m" % [top_speed, lg.global_position.distance_to(p0)])
+	# ---- stamp any way up
+	ed.use("stamp"); ed.opt.stamp = "rocks"; ed.opt.stamp_wild = true; await aim_at(ground(c.x + 5, c.z)); await tap(JOY_BUTTON_A); var rocks := L.things.values().filter(func(o): return o.k == "rock"); ok("a stamp of rocks any way up, all partly in the ground", rocks.size() > 10 and rocks.all(func(o): var s := P.share(o); return s > 0.07 and s < 0.96) and rocks.any(func(o): return MapPose.basis_of(o).y.y < 0.0), "%d" % rocks.size()); ed.opt.stamp_wild = false
+	ed.undo.clear(); ed.saved_at = 0; ed.leave(); await wait(3)
