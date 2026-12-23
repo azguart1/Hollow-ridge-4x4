@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.19 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.20 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.19.zip | Full source of 0.19 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.20.zip | Full source of 0.20 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -43,6 +43,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.17.2: K10 and XJ bodies sit lower (`sits`, looks only), the YJ is lower for real. Weight is halfway between the old tippy trucks and the ones that could not roll (`planted` 0.5). Those two are kept as K10 No-Roll and YJ No-Roll (`planted` 1), hidden until a code is entered on the pause screen (secrets.gd): up down left right up down left right select start. Report a problem button: opens a GitHub issue with the facts filled in. Map editor: the map's own things can be deleted, moved and brought back (a pack keeps a `gone` list)
 - 0.18: new mud. Wheels press ruts and push the mud aside as banks, spinning digs, four kinds by depth (slick, clay, bog, slop), ruts fill with water and guide the wheels, axles can hang, mud cakes the truck. Rocking and gentle gas get you out. Friends see the same ruts (mud_net.gd). Research and design: tools/research/mud.md. Every number is in data/wet.json under "mud"
 - 0.19: the trail signs from 0.16 to 0.18 are gone, the boards from before 0.15 stay (big trail boards, a small board at both ends of a side trail, playgrounds, fords). DO NOT put up signs by yourself again. Players type their own trail signs in the map editor (plank_sign.gd): 1 to 4 planks, arrows left, right, both ways or straight on, and a trail tag. Every trail has to be driven both ways (pay.gd `ways`, numbers in money.json): the way that climbs more pays 70% of the old pay, the other 50%, hard trails that climb a lot both ways 70% each. A big trail starts backward from its far end. Garage (shop.gd): parts come off and go back on for free, tires 2 need lift 1, tires 3 need lift 2. K10 `weight_height` 0.16, about 10% higher
+- 0.20: dev tools for the owner and his brother (dev_tools.gd): pause menu or F9. Money, the two No-Roll trucks, teleport to any trail end, place, camp or spot on the map. `ON := false` at the top takes the page out of a release
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -63,7 +64,8 @@ The owner's brother reports problems with the button in the game. They are issue
 2. The big map (6.1 km, 12 regions). The terrain is done and MUST NOT be regenerated: the owner draws the roads on it (Draw_roads.html, or the 3D road editor), and tools/bigmap_roads.py cuts them in from hollow_ridge_roads.json
 3. Joining through Steam (friends list), tested with Valve's practice app. Then a store page, with new names and looks for the real truck brands
 4. Two people building one map at the same time. Until then: each builds his own pack, then Combine packs
-5. Tune with the owner and his brother: pay (`multiplier` in data/jobs/money.json), rocks, mud, side trails, trailers
+5. A fun way to unlock the No-Roll trucks (the owner said no to the San Andreas codes). Take the dev tools out before a public release
+6. Tune with the owner and his brother: pay (`multiplier` in data/jobs/money.json), rocks, mud, side trails, trailers
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
@@ -84,6 +86,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - project/scripts/editor/, map_packs.gd, project/maps/README.md: the map editor and map packs. A pack stores only its differences; ground and mud of several packs add up. Everyone in a group needs the same packs
 - project/scripts/editor/vehicle_*.gd, project/trucks/README.md: the vehicle editor. A build is a truck.json (and maybe one .glb), checked and cleaned before use
 - project/scripts/trail_signs.gd, trail_guide.gd: signs and the guide. data/signs.bin is baked and must match the map
+- project/scripts/dev_tools.gd: money, trucks and teleporting for testing (dev_test.gd checks it)
 - project/scripts/shop.gd: which parts are bought (save.have), which are on (save.up), and what needs what
 - project/scripts/warmup.gd, volume.gd: the loading screen that prevents freezes, and the sliders
 - project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
@@ -105,6 +108,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet (ruts only: --wet=ruts, two players: --mud2=host --port=N, wait for READY, then --mud2=127.0.0.1:N --port=N, freezes: --perf=mud). Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The six trailers and The Tiller: --haul --only=fleet. Two players on The Tiller: --seat2=host with --seat2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
+- Dev tools: --dev (lands on all 133 spots)
 - Crawling, gears and tipping: --crawl (also =gears, =tippy, =lever). Signs and guide: --signs. Typed signs: --mapedit --only=typed. A big trail backward: --trail=N --back=1, side trails: --side --only=drive --back=1. Map editor: --mapedit. Vehicle editor: --vehedit (two players: --vehnet=host and --vehnet=ADDRESS). Freezes: --perf
 - Sounds: --sound (it can measure, not listen)
 - Joining through a tunnel that loses big messages: --tunnel=self, or --tunnel=host --port=N and --tunnel=127.0.0.1:M through tools/tunnel_proxy.py (wait for READY from the host)

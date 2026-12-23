@@ -31,7 +31,7 @@ jobs:
         run: |
           timeout 300 godot --headless --path project --import || true
           # The rules must all pass. The driving tests may miss 2, because every processor rounds physics a little differently.
-          for t in --self:0 --pad:0 --saves:0 --fix=solo:0 --trucks:0 --sound:1 --signs:0 --crawl:2 --mapedit:2 --vehedit:2 --side:0 --haul:2 --rocks:2 --wet:2 --jobs:2; do
+          for t in --self:0 --pad:0 --saves:0 --dev:0 --fix=solo:0 --trucks:0 --sound:1 --signs:0 --crawl:2 --mapedit:2 --vehedit:2 --side:0 --haul:2 --rocks:2 --wet:2 --jobs:2; do
             n=${t%%:*}; most=${t##*:}
             timeout 900 godot --headless --path project --fixed-fps 60 -- $n > log.txt 2>&1 || true
             good=$(grep -c "CHECK ok" log.txt || true); bad=$(grep -c "CHECK FAIL" log.txt || true)

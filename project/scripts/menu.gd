@@ -161,18 +161,21 @@ func _flip_rumble() -> void:
 	main.settings.rumble = not main.settings.rumble; main.keep_settings(); show_help()
 	if main.settings.rumble and main.using_pad: Input.start_joy_vibration(main.pad, 0.4, 0.4, 0.3)
 func show_pause() -> void:
-	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 110, 380); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
+	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 36, 380); v.add_theme_constant_override("separation", 4); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
 	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
 	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
 	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
 	_btn(v, "Logbook", show_log)
 	if not main.net.on: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter())
+	if DevTools.ON: _btn(v, "Dev tools", show_dev)
+	_btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else ["", "Bronze", "Silver", "Gold"][int(d.medal)] + (", best %d:%02d" % [int(d.time) / 60, int(d.time) % 60] if float(d.time) < 1e8 else "") + ("" if Pay.both_done(main.save, t.name) else ", one way")], 20)
 	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
 var log_page := 0
+func show_dev() -> void: DevTools.show(self)
 func show_maps() -> void: PacksPage.show(self)      # editor/packs_page.gd
 func show_log() -> void: Logbook.show(self)
 func _about(s: String) -> String:

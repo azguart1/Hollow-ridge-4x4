@@ -531,6 +531,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	match k:
 		KEY_ESCAPE: menu.show_pause()
 		KEY_M: menu.show_map()
+		KEY_F9: if DevTools.ON: menu.show_dev()
 		KEY_TAB:
 			if at_camp(): menu.show_garage()
 			else: hud.toast("Garage is at camp", "Open the map with %s to find your way back" % say("M", "Back"))

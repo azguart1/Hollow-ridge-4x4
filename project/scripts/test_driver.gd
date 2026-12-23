@@ -75,6 +75,8 @@ func _ready() -> void:
 	if arg("hudpics") != "":      # the dashboard and the sound page
 		main.menu._go(); active = true; main.save.up = {"ridgeback": {"lockers": 1}}; main.respawn_truck(true); set_physics_process(false); _hudpics.call_deferred(arg("hudpics"))
 	if arg("settle") != "": _settle.call_deferred()
+	if arg("dev") != "" or arg("devpics") != "":
+		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return
 	if arg("crawl") != "":
 		var ct := CrawlTest.new(); ct.main = main; ct.bot = self; add_child(ct); set_physics_process(false); ct.run.call_deferred()
 	if arg("sound") != "":      # sounds have their own test file

@@ -15,7 +15,9 @@ func _process(dt: float) -> void:
 		v += Vector2(float(main.held(JOY_BUTTON_DPAD_RIGHT)) - float(main.held(JOY_BUTTON_DPAD_LEFT)), float(main.held(JOY_BUTTON_DPAD_DOWN)) - float(main.held(JOY_BUTTON_DPAD_UP))) * 0.5
 		aim = (aim + v * v.length() * dt * 0.3).clamp(Vector2.ZERO, Vector2.ONE)
 	queue_redraw()
+var jumping := false            # opened from the dev tools: a click takes us there
 func mark(at: Vector2) -> void:
+	if jumping: var g_ := at * World.HALF * 2 - Vector2.ONE * World.HALF; DevTools.jump(main, Vector3(g_.x, main.world.height(g_.x, g_.y), g_.y), main.truck.global_rotation.y); main.snd.click.play(); main.menu.back(); return
 	var best := {}; var near := 19.0      # on or next to an objective: follow that one
 	for j in main.jobs.open(): var d := (to(main.jobs.of(j).spot(j)) - (_r().position + at * _r().size)).length(); if d < near: near = d; best = j
 	if not best.is_empty(): main.waypoint = null; main.signs.guide.follow(-1); main.jobs.track(0 if main.jobs.tracked == best.id else best.id); main.snd.click.play(); return
@@ -26,6 +28,7 @@ func clear() -> void: main.waypoint = null; main.jobs.track(0); main.signs.guide
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed:
 		var r := _r()
+		if e.button_index != MOUSE_BUTTON_LEFT and jumping: return
 		if e.button_index == MOUSE_BUTTON_RIGHT or not r.has_point(e.position): clear(); return
 		mark((e.position - r.position) / r.size)
 func t(p: Vector2, s: String, z := 17, c := Color(0.97, 0.94, 0.86)) -> void:
@@ -63,6 +66,7 @@ func _draw() -> void:
 	if main.using_pad: t(Vector2(x, foot - 24), "Left stick: move", 16)
 	var kx := x      # what the small marks next to the tags mean
 	for k in [1, 2, 3, 4]: draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 7.0, 0.0, Vector2(kx + 7, foot + 67)) * SideTrails.shape(k), SideTrails.COLOR[k].lightened(0.15)); t(Vector2(kx + 20, foot + 72), SideTrails.GRADE[k], 15); kx += 92
+	if jumping: t(Vector2(x, foot), "%s: teleport there" % main.say("Click", "A"), 20, Color(1, 0.7, 0.35)); t(Vector2(x, foot + 24), "%s: close" % main.say("M or Esc", "B"), 16); return
 	t(Vector2(x, foot), "%s: follow an objective or a trail, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d     Side trails done: %d of %d" % [main.save.found.size(), d.landmarks.size(), main.side.count(), main.side.list.size()], 16, Color(0.6, 0.95, 1))
 ## Every trail in the colour of its tag, with the tag on it. The small mark beside a tag says how hard, a tick that it has been driven.
 var _lines := []
@@ -117,7 +121,7 @@ func _trail_card() -> void:
 	if hot < 0 or hot >= _lines.size(): return
 	var a: Dictionary = S.trails[hot]; var q := r.position + aim * r.size if main.using_pad else get_local_mouse_position(); var p := q + Vector2(24, -34); p.x = p.x if p.x < r.end.x - 292 else q.x - 316; p.y = maxf(p.y, r.position.y + 26)
 	var worth: String = _ways_left(a.i) if a.big else main.side.left(a.i)
-	draw_rect(Rect2(p + Vector2(-8, -22), Vector2(294, 72)), Color(0.04, 0.05, 0.05, 0.88)); S.draw_tag(self, p + Vector2(20, 14), 52.0, hot); t(p + Vector2(50, 0), a.name, 19); t(p + Vector2(50, 21), "%s   %d m   %s" % [SideTrails.GRADE[a.stars], roundi(S.length(hot) / 10.0) * 10, worth], 14, Color(0.9, 0.9, 0.82)); t(p + Vector2(50, 40), "%s: %s" % [main.say("Click", "A"), "stop following" if S.guide.chosen == hot else "follow it"], 14, Color(1, 0.78, 0.4))
+	draw_rect(Rect2(p + Vector2(-8, -22), Vector2(294, 72)), Color(0.04, 0.05, 0.05, 0.88)); S.draw_tag(self, p + Vector2(20, 14), 52.0, hot); t(p + Vector2(50, 0), a.name, 19); t(p + Vector2(50, 21), "%s   %d m   %s" % [SideTrails.GRADE[a.stars], roundi(S.length(hot) / 10.0) * 10, worth], 14, Color(0.9, 0.9, 0.82)); t(p + Vector2(50, 40), "%s: %s" % [main.say("Click", "A"), "teleport here" if jumping else "stop following" if S.guide.chosen == hot else "follow it"], 14, Color(1, 0.78, 0.4))
 ## What each way of a big trail pays now, or the one that is still to do.
 func _ways_left(i: int) -> String:
 	var name_: String = main.world.data.trails[i].name; var on := Pay.trail(main.world, main.save, i, 3); var back := Pay.trail(main.world, main.save, i, 3, ["reverse"]); var a := Pay.medal_of(main.save, name_, false); var b := Pay.medal_of(main.save, name_, true)
