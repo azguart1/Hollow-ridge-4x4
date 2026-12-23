@@ -112,7 +112,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - godot --path project -- --look=FOLDER   (pictures of the K10)
 
 Results for 0.16: self 20, pad 31, saves 12, trucks 7, fix 17, side 11, signs 31, sound 56, crawl 68, mapedit 161 all passed. haul 61 of 62 (Old Mule lifted on big tires), rocks 59 of 60 (Homesteader over a loose heavy log is slow). Tire pits: built trucks 34 of 34 out, stock 32 of 34 (Elbow Room backward and Bad Idea forward; the other way out works). Trails 2 and 4 driven on the final version, all six just before. Two players: seat2 23, haul2 50, jobs2 34, logs2 22, tunnel 8.
-For 0.17.2: vehedit 125, mapedit 334, pad 36, self 22, trucks 11, signs 32, crawl 90 all passed. Fully built trucks lean 11 to 16 degrees in a hard swerve at 30 mph and stand on side slopes of 44 to 56 degrees.
+For 0.17.2: vehedit 125, mapedit 334, pad 36, self 22, trucks 9, signs 33, crawl 90 all passed. Fully built trucks lean 11 to 16 degrees in a hard swerve at 30 mph and stand on side slopes of 44 to 56 degrees.
 Not tested by Claude: running on Windows, how the sounds are to the ear, a real controller or its rumble, a person driving.
 
 ## Putting out a new version
