@@ -20,6 +20,7 @@ func _ready() -> void:
 	name = "Updater"; process_mode = Node.PROCESS_MODE_ALWAYS
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--update-test="): _test = a.get_slice("=", 1) + a.trim_prefix("--update-test=" + a.get_slice("=", 1))
+	if BigLook.OWN: return      # that build must not be swapped for the normal game
 	if _test == "" and (OS.has_feature("editor") or not OS.has_feature("windows") or OS.get_cmdline_user_args().size() > 0): return
 	_tidy(); check()
 func game_file() -> String: return OS.get_executable_path() if _test == "" else ProjectSettings.globalize_path("user://" + EXE)

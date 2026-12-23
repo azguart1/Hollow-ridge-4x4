@@ -47,7 +47,7 @@ func back() -> void:
 	if page in ["help", "sound"] and main.state == "title": show_title(); return
 	if page in ["help", "log", "sound"]: show_pause(); return
 	if page == "trailers": show_garage(); return
-	if page == "saves" or page == "together":
+	if page == "saves" or page == "together" or page == "big":
 		if page == "together": _keep_fields()
 		if main.state == "title": show_title()
 		else: show_pause()
@@ -65,21 +65,28 @@ func _col(x: float, y: float, w: float) -> VBoxContainer:
 func show_title() -> void:
 	_open("title"); main.state = "title"
 	var g := TextureRect.new(); var gt := GradientTexture2D.new(); var gr := Gradient.new(); gr.set_color(0, Color(0.03, 0.05, 0.04, 0.88)); gr.set_color(1, Color(0.03, 0.05, 0.04, 0)); gt.gradient = gr; g.texture = gt; g.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE); g.custom_minimum_size.x = 780; g.stretch_mode = TextureRect.STRETCH_SCALE; holder.add_child(g)
-	var v := _col(90, 76, 360); _label(v, "HOLLOW RIDGE", 82, Color(1, 0.86, 0.6)); _label(v, "4x4", 58, Color(1, 0.6, 0.22)); _label(v, "Find your own way up.", 22)
+	var v := _col(90, 70, 360); v.add_theme_constant_override("separation", 4); var top := HBoxContainer.new(); top.add_theme_constant_override("separation", 22); v.add_child(top); _label(top, "HOLLOW RIDGE", 82, Color(1, 0.86, 0.6)); _label(top, "4x4", 58, Color(1, 0.6, 0.22)); v.custom_minimum_size.x = 420; _label(v, "Find your own way up.", 22)
 	var s := Control.new(); s.custom_minimum_size.y = 24; v.add_child(s)
 	var used: bool = main.used(main.slot)
-	var b := _btn(v, "Keep driving   (Save %d)" % main.slot if used else "Start driving", func(): _go() if used else _play_slot(main.slot)); b.grab_focus()
-	_btn(v, "Play together", show_together); _btn(v, "Saves and new game", show_saves)
+	if main.world.bare: _btn(v, "Big map: draw trails", main.roads.open)
+	var b := _btn(v, "Drive around the big map", _go) if main.world.bare else _btn(v, "Keep driving   (Save %d)" % main.slot if used else "Start driving", func(): _go() if used else _play_slot(main.slot)); b.grab_focus()
+	if main.world.bare: v.get_child(b.get_index() - 1).grab_focus()
+	if not main.world.bare: _btn(v, "Play together", show_together); _btn(v, "Saves and new game", show_saves)
 	if main.updater and main.updater.state != "":
 		var u: Updater = main.updater; var ub := _btn(v, "Get version %s" % u.version, func(): u.start(); show_title(), u.state in ["found", "failed"])
 		if u.state == "loading":
 			var tick := Timer.new(); tick.wait_time = 0.2; tick.autostart = true; ub.add_child(tick); tick.timeout.connect(func(): ub.text = "Getting version %s   %d%%" % [u.version, roundi(u.progress() * 100)])
 		if u.note != "": _label(v, u.note, 18, Color(1, 0.75, 0.5))
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Quit", func(): get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound)
+	if not main.world.bare: _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter())
+	if main.world.bare: _btn(v, "Back to the normal map", main.change_map.bind(""))
+	elif BigWorld.exists(BigWorld.MAP): _btn(v, "Big map", show_big)
+	_btn(v, "Quit", func(): get_tree().quit())
 	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
 func _go() -> void:
 	page = ""; holder.queue_free(); holder = null; main.play()
-	if main.save.trails.is_empty(): main.hud.toast("Welcome to Hollow Ridge", "Go anywhere. The map (%s) shows what is going on and what it pays" % main.say("M", "Back"), 7.0)
+	if main.world.bare: main.hud.toast("The big map", "Tab: draw roads    F8: fly    %s: map" % main.say("M", "Back"), 7.0)
+	elif main.save.trails.is_empty(): main.hud.toast("Welcome to Hollow Ridge", "Go anywhere. The map (%s) shows what is going on and what it pays" % main.say("M", "Back"), 7.0)
 func _play_slot(n: int) -> void:
 	main.open_slot(n); _go()
 ## Five saves. A new game only ever goes in an empty one.
@@ -164,11 +171,14 @@ func show_pause() -> void:
 	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 36, 380); v.add_theme_constant_override("separation", 4); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
 	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
 	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
-	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
-	_btn(v, "Logbook", show_log)
-	if not main.net.on: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter())
+	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back())
+	if main.world.bare: _btn(v, "Draw trails", main.roads.open)
+	else: _btn(v, "Players" if main.net.on else "Play together", show_together); _btn(v, "Logbook", show_log)
+	if not main.net.on and not main.world.bare: _btn(v, "Change save", show_saves)
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound)
+	if not main.world.bare: _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter())
 	if DevTools.ON: _btn(v, "Dev tools", show_dev)
+	if main.world.bare: _btn(v, "Back to the normal map", main.change_map.bind(""))
 	_btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
@@ -176,6 +186,10 @@ func show_pause() -> void:
 	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
 var log_page := 0
 func show_dev() -> void: DevTools.show(self)
+## The big map: 6 km across, being built. Roads are in, trails are drawn by hand.
+func show_big() -> void:
+	_open("big"); _shade(0.6); var v := _col(120, 110, 620); _label(v, "Big map", 48, Color(1, 0.86, 0.6)); _label(v, "Six kilometers across. The roads are in, the trails are yours to draw.", 20)
+	_btn(v, "Draw trails", main.change_map.bind(BigWorld.MAP, true)).grab_focus(); _btn(v, "Just drive around", main.change_map.bind(BigWorld.MAP)); _btn(v, "Back", back)
 func show_maps() -> void: PacksPage.show(self)      # editor/packs_page.gd
 func show_log() -> void: Logbook.show(self)
 func _about(s: String) -> String:

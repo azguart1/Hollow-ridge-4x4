@@ -43,7 +43,7 @@ func _show() -> void:
 	for m in world.river.mats: m.set_shader_parameter("rain", falling)
 ## Called right after the daylight is set each frame: clouds take the color and the shadows out.
 func dim(sun: DirectionalLight3D, sky: ProceduralSkyMaterial, env: Environment) -> void:
-	env.fog_density = lerpf(0.0007, 0.0032, falling); sun.light_specular = 1.0 - 0.9 * falling
+	env.fog_density = lerpf(world.fog, 0.0032, falling); sun.light_specular = 1.0 - 0.9 * falling
 	if falling <= 0.0: return
 	var k := falling * 0.85
 	for q in ["sky_top_color", "sky_horizon_color", "ground_horizon_color"]:

@@ -13,7 +13,8 @@ var n := 0
 var t0 := 0.0
 var helps := 0
 var log_ := []
-func arg(k: String) -> String:
+func arg(k: String) -> String: return option(k)
+static func option(k: String) -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.get_slice("=", 0) == "--" + k: return a.get_slice("=", 1) if "=" in a else "1"
 	return ""
@@ -74,6 +75,10 @@ func _ready() -> void:
 		var pt := PerfTest.new(); pt.main = main; pt.bot = self; add_child(pt); set_physics_process(false); pt.run.call_deferred()
 	if arg("hudpics") != "":      # the dashboard and the sound page
 		main.menu._go(); active = true; main.save.up = {"ridgeback": {"lockers": 1}}; main.respawn_truck(true); set_physics_process(false); _hudpics.call_deferred(arg("hudpics"))
+	if arg("bigmap") != "":      # the big map has its own test file
+		var bt := BigTest.new(); bt.main = main; bt.bot = self; add_child(bt); set_physics_process(false); bt.run.call_deferred(arg("bigmap"))
+	if arg("bigroads") != "" and arg("bigroads") != "1":      # the road editor: --bigroads=test, or --bigroads=FOLDER for pictures
+		var rt := RoadsTest.new(); rt.main = main; add_child(rt); set_physics_process(false); rt.run.call_deferred(arg("bigroads"))
 	if arg("settle") != "": _settle.call_deferred()
 	if arg("dev") != "" or arg("devpics") != "":
 		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return

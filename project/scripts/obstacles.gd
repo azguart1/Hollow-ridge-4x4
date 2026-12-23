@@ -48,6 +48,9 @@ func read() -> void:
 	for k in ["rocks", "fixed", "spots", "places", "clear", "gardens"]: data.get_or_add(k, [])
 	data.clear.append(VehicleYard.CLEAR)      # the builder's field, where the vehicle editor tests trucks
 	places = data.places; gardens = data.gardens; LogModel.looks = types.looks
+## A bare map has none of these.
+func forget() -> void:
+	data = {"rocks": [], "fixed": [], "spots": [], "places": [], "clear": [], "gardens": [], "tires": []}; places = []; gardens = []
 ## Trees, grass and loose stones are left out where a playground is. `step` numbers make one of them.
 func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:
 	if data.clear.is_empty(): return a

@@ -5,6 +5,10 @@ extends Node3D
 const N := 1024
 const S := 2.0
 const HALF := (N - 1) * S * 0.5
+static var map_folder := ""      # a big map from tools/bigmap.py; empty is the normal map in data/
+var half := HALF                 # metres from the middle to the edge
+var fog := 0.0007                # how thick the air is on a clear day
+var bare := false                # a map with only ground, water and trees: no trails, jobs or rocks
 var h: PackedFloat32Array
 var splat: Image
 var paths: Image                 # how close the middle of a side trail is: 1 in the middle, 0 from 4 m away. 1 m to a pixel

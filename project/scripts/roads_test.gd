@@ -1,0 +1,134 @@
+class_name RoadsTest
+extends Node
+## The road editor: -- --bigroads=test draws with a pretend mouse and keyboard. -- --bigroads=FOLDER saves pictures (without --headless).
+## --file=PATH opens that drawing too, one saved by the page Draw_roads.html.
+var main
+var ed: RoadEditor
+var bad := 0
+func ok(nm: String, good: bool, note := "") -> void:
+	if not good: bad += 1
+	print("CHECK %s %s  %s" % ["ok  " if good else "FAIL", nm, note])
+func frames(k := 2) -> void: for i in k: await get_tree().process_frame
+func at(x: float, z: float) -> Vector2: return ed.on_screen(x, z)
+func button(p: Vector2, b: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; e.global_position = p; e.button_mask = (1 << (b - 1)) if down else 0; get_viewport().push_input(e, true)
+var _held := 0
+var _pos := Vector2.ZERO
+func to(p: Vector2) -> void: var e := InputEventMouseMotion.new(); e.position = p; e.global_position = p; e.relative = p - _pos; e.button_mask = _held; _pos = p; get_viewport().push_input(e, true)
+func click(p: Vector2) -> void: to(p); button(p, MOUSE_BUTTON_LEFT, true); button(p, MOUSE_BUTTON_LEFT, false); await frames(1)
+func drag(a: Vector2, b: Vector2, which := MOUSE_BUTTON_LEFT, bend := 0.0) -> void:
+	to(a); button(a, which, true); _held = 1 << (which - 1)
+	for i in range(1, 31): var t := i / 30.0; to(a.lerp(b, t) + (b - a).orthogonal().normalized() * sin(t * PI) * bend); if i % 10 == 0: await frames(1)
+	_held = 0; button(b, which, false); await frames(1)
+func key(k: Key, ctrl := false) -> void:
+	for d in [true, false]: var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = d; e.ctrl_pressed = ctrl; get_viewport().push_input(e, true)
+	await frames(1)
+func press(s: String) -> bool:
+	for b in ed.sheet.find_children("*", "Button", true, false):
+		if b.text == s and b.is_visible_in_tree() and not b.disabled: await click(b.get_global_rect().get_center()); return true
+	print("no button ", s); return false
+func arg(k: String) -> String: return TestDriver.option(k)
+## The roads that are cut in are lines in the editor too, and come in only once.
+func main_roads() -> void:
+	await frames(3); var L: Array = ed.plan.lines; var n := L.size(); ok("the main roads are there as lines", n >= 30 and n == main.world.info.roads.size(), "%d" % n)
+	await ed.open(); await key(KEY_4); await click(at(-470, 170)); await click(at(-600, 100)); await key(KEY_ENTER); ok("a trail next to them", ed.plan.lines.size() == n + 1 and ed.plan.lines[-1].kind == "trail")
+	ed.gone(ed.plan.lines[0]); ed._main_roads(); ok("one that was deleted stays deleted", ed.plan.lines.size() == n)
+	FileAccess.open(RoadEditor.SEEN, FileAccess.WRITE).store_string("older"); ed._main_roads(); ok("a new set comes in and leaves our trails alone", ed.plan.lines.size() == n + 1 and ed.plan.lines.filter(func(l): return l.kind == "trail").size() == 1); var again := RoadPlan.new(main.world); ok("and the file holds all of it", again.take(ed.plan.text()) and again.lines.size() == n + 1)
+	ed.to_menu(); main.menu._go(); await frames(3); var good := 0; var all := 0      # the dev tools here
+	for w in [0, 2]:
+		for q in DevTools.spots(main, w):
+			for g in q.go:
+				DevTools.jump(main, g[1], g[2])
+				for k in 30: await get_tree().physics_frame
+				all += 1; good += int(flat(main.truck.global_position, g[1]) < 160.0 and main.truck.global_basis.y.y > 0.7)
+	ok("dev tools go to every road and region", all > 80 and good == all, "%d of %d" % [good, all]); main.menu.show_dev(); main.menu.back(); main.menu.show_map(); main.menu.map_rect.jumping = true; main.menu.map_rect.mark(Vector2(0.5, 0.5)); ok("and to a spot on its map", flat(main.truck.global_position, Vector3.ZERO) < 160.0); main.menu.show_pause(); main.menu.back()
+	print("ROADS MAIN DONE %d bad" % bad); get_tree().quit(int(bad > 0))
+## A truck drives every road that is cut in: --bigroads=drive --from=A --to=B
+func drive() -> void:
+	var R: Array = main.world.info.roads; main.menu._go(); main.bot.active = true; var t: Truck = main.truck; await frames(3); var a_ := int(TestDriver.option("from")) if TestDriver.option("from") != "" else 0; var b_ := int(TestDriver.option("to")) if TestDriver.option("to") != "" else R.size() - 1
+	for r in range(a_, b_ + 1):
+		var p := PackedVector3Array(); for q in R[r].pts: p.append(Vector3(q[0], q[1], q[2]))
+		var d := p[1] - p[0]; main.look.jump(p[0].x, p[0].z); await get_tree().physics_frame; t.place(p[0] + Vector3.UP * 1.1, atan2(-d.x, -d.z), main.world.normal(p[0].x, p[0].z)); t.mode = 1; t.handbrake = false; var i := 0; var still := 0.0; var help := []; var secs_ := 0.0; var lean := 1.0; var tip := Vector3.ZERO; await get_tree().physics_frame
+		while i < p.size() - 2:
+			await get_tree().physics_frame; secs_ += 1.0 / 120.0; var g := t.global_position; t.fuel = 1.0; t.damage = 0.0
+			while i < p.size() - 2 and flat(p[i], g) < 7.0: i += 1
+			while i < p.size() - 2 and flat(p[i + 1], g) < flat(p[i], g): i += 1
+			var v := t.speed(); var k := mini(i + clampi(int(v / 5.0), 0, 3), p.size() - 1); var loc: Vector3 = t.global_transform.affine_inverse() * p[k]; t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1)
+			var bend := 0.0; for e in range(i, mini(i + 7, p.size() - 2)): bend = maxf(bend, absf(Vector2(p[e + 1].x - p[e].x, p[e + 1].z - p[e].z).angle_to(Vector2(p[e + 2].x - p[e + 1].x, p[e + 2].z - p[e + 1].z))))
+			var want := clampf(3.2 / maxf(bend, 0.12), 5.0, 18.0); t.throttle = clampf((want - v) * 0.5 + 0.15, 0, 1) if v < want else 0.0; t.brake = clampf((v - want - 1.0) * 0.4, 0, 0.8); if t.global_basis.y.y < lean: lean = t.global_basis.y.y; tip = g
+			still = still + 1.0 / 120.0 if absf(v) < 0.5 else 0.0
+			if still > 5.0 or t.global_basis.y.y < 0.3 or flat(p[i], g) > 25.0: help.append("%d, %d (%s)" % [g.x, g.z, "stuck" if still > 5.0 else "rolled" if t.global_basis.y.y < 0.3 else "off the road"]); i = mini(i + 3, p.size() - 2); var e := p[i + 1] - p[i]; t.place(p[i] + Vector3.UP * 1.2, atan2(-e.x, -e.z), Vector3.UP); still = 0.0
+		ok("drive " + R[r].name, help.is_empty(), "%d m in %d s, most lean %d degrees at %d, %d  %s" % [roundi(p.size() * 6.0), secs_, rad_to_deg(acos(clampf(lean, -1, 1))), tip.x, tip.z, str(help)])
+	print("ROADS DRIVE DONE %d bad" % bad); get_tree().quit()
+func run(dir: String) -> void:
+	ed = main.roads
+	if ed == null: print("CHECK FAIL no editor"); print("ROADS TEST DONE 1 bad"); get_tree().quit(1); return
+	if dir == "late": await late(); get_tree().quit(); return
+	if dir == "drive": await drive(); return
+	if dir == "main": await main_roads(); return
+	await ed.open()
+	if dir != "test": await pictures(dir); get_tree().quit(); return
+	ed.plan.put("[[],[],[],[]]"); ed._back_to(ed.plan.state()); ed.undo_.clear()
+	var P := ed.plan; ok("opens on the whole map from above", main.state == "roads" and at(-3000, -3000).x > 0 and at(3000, 3000).y < ed.sheet.size.y and at(0, -3000).y < at(0, 3000).y, "%s" % at(-3000, -3000)); ok("the pointer finds the ground", ed.ground(at(-470, 170)).distance_to(Vector3(-470, main.world.height(-470, 170), 170)) < 12.0)
+	var h0 := hash(main.world.h); ed.tool = "edit"; await press("2   Highway"); ok("a tool button works", ed.tool == "highway")
+	for p in [[-470, 170], [-300, 420], [-100, 700]]: await click(at(p[0], p[1]))
+	ok("three clicks, three points", ed.cur != null and ed.cur.points.size() == 3); await press("Finish line"); ok("highway by clicking", P.lines.size() == 1 and P.lines[0].kind == "highway")
+	await key(KEY_3); await drag(at(330, -560), at(900, -900), MOUSE_BUTTON_LEFT, 40.0); ok("dirt road in one stroke", P.lines.size() == 2 and P.lines[1].points.size() >= 3 and P.lines[1].points.size() < 40, "%d points" % P.lines[-1].points.size())
+	await key(KEY_4)
+	for p in [[-1700, -400], [-1500, -600], [-1300, -900]]: await click(at(p[0], p[1]))
+	await key(KEY_ENTER); ok("trail, Enter ends it", P.lines.size() == 3)
+	var c: Dictionary = main.world.info.climbs[0]; ed.focus = Vector3(c.foot[0], 0, c.foot[1]); ed.dist = 900.0; ed._place_camera(); await key(KEY_5); await click(at(c.foot[0], c.foot[1])); await click(at(c.top[0], c.top[1])); await key(KEY_ENTER); var deg := rad_to_deg(atan(ed._facts_of(P.lines[-1]).top)); ok("hill climb shows its angle", P.lines.size() == 4 and absf(deg - c.deg) < 3.0, "%.1f for %d" % [deg, c.deg])
+	var f: Array = main.world.info.fords[main.world.info.fords.size() / 2].at; ed.focus = Vector3(f[0], 0, f[1]); ed._place_camera(); await key(KEY_6); await click(at(f[0], f[1])); ok("ford", P.crossings.size() == 1 and P.crossings[0].kind == "ford"); await press("Make it a bridge"); ok("ford to bridge", P.crossings[0].kind == "bridge")
+	await key(KEY_HOME); await key(KEY_7); await click(at(-470, 170)); await press("Camp"); ed._asking.box.text = "Base camp"; await press("Put it here"); ok("place with a name", P.places.size() == 1 and P.places[0].type == "Camp" and P.places[0].name == "Base camp")
+	await key(KEY_8); await click(at(700, -2400)); ed._asking.box.text = "Rock garden here"; await press("Put it here"); ok("note", P.notes.size() == 1)
+	# changing things
+	await key(KEY_1); await click(at(-200, 565)); ok("pick a road", is_same(ed.sel, P.lines[0])); var was := P.state(); var n: int = P.lines[0].points.size(); var q: Array = P.lines[0].points[1]; await drag(at(q[0], q[1]), at(q[0], q[1]) + Vector2(-25, 25)); ok("drag a point", P.state() != was and P.lines[0].points.size() == n); await key(KEY_Z, true); ok("undo", P.state() == was); await key(KEY_Y, true); ok("redo", P.state() != was); await key(KEY_Z, true)
+	await click(at(-200, 565)); await click(at(-200, 565)); ok("a click on a picked road adds a point", P.lines[0].points.size() == n + 1, "%s" % [P.lines[0].points]); await press("Delete this point"); ok("delete a point", P.lines[0].points.size() == n)
+	for b in ed._row.get_children(): if b is LineEdit: b.grab_focus(); b.text = "Main street"; b.release_focus()
+	await frames(); ok("name a road", P.lines[0].name == "Main street"); await key(KEY_9); await click(at(-1500, -600)); ok("eraser", P.lines.size() == 3); await press("Undo"); ok("undo brings it back", P.lines.size() == 4)
+	# looking around
+	var g0 = ed.ground(Vector2(900, 400)); to(Vector2(900, 400)); for k in 6: button(Vector2(900, 400), MOUSE_BUTTON_WHEEL_UP, true); button(Vector2(900, 400), MOUSE_BUTTON_WHEEL_UP, false)
+	var g1 = ed.ground(Vector2(900, 400)); ok("the wheel zooms to the pointer", ed.dist < RoadEditor.FULL * 0.6 and g0.distance_to(g1) < 40.0, "%.0f m off" % g0.distance_to(g1)); await drag(Vector2(900, 400), Vector2(1000, 300), MOUSE_BUTTON_RIGHT); ok("the right button turns", ed.yaw != 0.0 and ed.pitch < 85.0)
+	var a = ed.ground(Vector2(800, 500)); await drag(Vector2(800, 500), Vector2(700, 450), MOUSE_BUTTON_MIDDLE); var b2 = ed.ground(Vector2(700, 450)); ok("the middle button moves the map", a != null and b2 != null and a.distance_to(b2) < 60.0, "%.0f m off" % (a.distance_to(b2) if a != null and b2 != null else -1.0)); ok("nothing was drawn by that", P.lines.size() == 4); await press("Top view"); ok("Top view", ed.pitch > 89.0 and ed.yaw == 0.0)
+	for t in ["Height lines", "Steepness", "Easy ways", "Trees"]: await press(t)
+	ok("switches", not ed.show_lines and ed.show_steep and ed.show_easy and ed.show_trees); for t in ["Height lines", "Steepness", "Easy ways", "Trees"]: await press(t)
+	# driving and back
+	var view := [ed.focus, ed.dist, ed.yaw, ed.pitch]; var spot: Vector2 = at(ed.focus.x, ed.focus.z); to(spot); var where = ed.ground(spot); await key(KEY_G); for k in 90: await get_tree().physics_frame
+	ok("Drive here", main.state == "play" and not ed.on and RoadsTest.flat(main.truck.global_position, where) < 160.0, "%.0f m away, on the flattest spot near it" % RoadsTest.flat(main.truck.global_position, where)); await key(KEY_TAB); await frames(8); ok("Tab goes back to the same view", ed.on and main.state == "roads" and view == [ed.focus, ed.dist, ed.yaw, ed.pitch])
+	# files
+	ok("it keeps itself", FileAccess.file_exists(RoadEditor.AUTO) and FileAccess.get_file_as_string(RoadEditor.AUTO) == P.text()); await press("Save for Claude"); ok("Save for Claude", FileAccess.file_exists(ed.last_saved), ed.last_saved); var mine := P.state(); var other := RoadPlan.new(main.world); ok("the file opens again, exactly the same", other.take(FileAccess.get_file_as_string(ed.last_saved)) and _same(other.state(), mine), "" if _same(other.state(), mine) else other.state().left(400) + "\n" + mine.left(400))
+	if arg("out") != "": DirAccess.copy_absolute(ed.last_saved, arg("out"))
+	var junk := "user://junk.json"; for s in ["", "[]", '{"a":1}', '{"format":"hollow_ridge_roads","lines":[{"kind":"x"},{"kind":"dirt","points":[[1,2]]},5]}']: FileAccess.open(junk, FileAccess.WRITE).store_string(s); if s.length() < 20: ed.open_drawing(junk)
+	ok("a wrong file does no harm", _same(P.state(), mine)); ed.open_drawing(junk); ok("half a file gives an empty drawing, and Undo brings ours back", P.lines.is_empty()); ed.undo(); ok("ours is back", _same(P.state(), mine))
+	if arg("file") != "": var d = JSON.parse_string(FileAccess.get_file_as_string(arg("file"))); var good := ed.open_drawing(arg("file")); var steep := 0.0; for i in P.lines.size(): steep = maxf(steep, absf(ed._facts_of(P.lines[i]).top - d.lines[i].steepest)); ok("opens a drawing from the page", good and P.lines.size() == d.lines.size() and P.places.size() == d.places.size(), "%d roads, steepness differs by at most %.3f" % [P.lines.size(), steep]); ed.undo()
+	ok("the ground was never touched", hash(main.world.h) == h0); ed.to_menu(); await frames(4); ok("Menu goes to the title", main.state == "title" and main.menu.is_open() and not ed.on)
+	print("ROADS TEST DONE %d bad" % bad); get_tree().quit(1 if bad else 0)
+static func flat(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+func _same(a: String, b: String) -> bool: return JSON.stringify(JSON.parse_string(a)) == JSON.stringify(JSON.parse_string(b))
+
+## With a screen: does the graphics card still have to prepare something after the loading screen? --bigroads=late
+func _files(d: String, into: Dictionary) -> void:
+	if not DirAccess.dir_exists_absolute(d): return
+	for f in DirAccess.get_files_at(d): into[d + "/" + f] = "%d" % FileAccess.get_file_as_bytes(d + "/" + f).hex_encode().hash()
+	for q in DirAccess.get_directories_at(d): _files(d + "/" + q, into)
+func late() -> void:
+	var t0 := Time.get_ticks_msec()
+	while main.warm != null and is_instance_valid(main.warm) and not main.warm.finished: await get_tree().process_frame
+	print("loading screen %.1f s" % ((Time.get_ticks_msec() - t0) / 1000.0)); await ed.open(); await frames(4); var was := {}; _files("user://shader_cache", was); var bad_ := []
+	var look := func(what: String):
+		await frames(4); var now := {}; _files("user://shader_cache", now); var n := 0
+		for f in now:
+			if was.get(f, "") != now[f]: n += 1; was[f] = now[f]
+		print(what, " ", n)
+		if n > 0: bad_.append(what)
+	ed.pick("dirt"); await click(at(-470, 170)); await click(at(-300, 420)); await key(KEY_ENTER); await look.call("draw"); ed.show_steep = true; ed.show_trees = true; ed.show_easy = true; ed._looks(); ed.focus = Vector3(-300, 95, 100); ed.dist = 500.0; ed.pitch = 35.0; ed._place_camera(); await frames(60); await look.call("near, trees, steepness"); await key(KEY_7); await click(at(-470, 170)); await press("Put it here"); await look.call("place"); ed.drive(Vector3(-300, 0, 300)); await frames(30); await look.call("drive"); main.truck.throttle = 1.0; await frames(60); await look.call("driving"); await key(KEY_TAB); await frames(8); await look.call("back"); ed.to_menu(); await look.call("menu")
+	ok("nothing is prepared after the loading screen", bad_.is_empty(), str(bad_)); print("ROADS LATE DONE")
+func pictures(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	if arg("file") != "": ed.open_drawing(arg("file"))
+	await _snap(dir + "/1_whole.png"); ed.show_steep = true; ed._looks(); await _snap(dir + "/2_steep.png"); ed.show_steep = false; ed.show_easy = true; ed._looks()
+	ed.focus = Vector3(-900, 200, -300); ed.dist = 2300.0; ed.pitch = 48.0; ed.yaw = 0.4; ed._place_camera(); ed.pick("edit")
+	if ed.plan.lines.size() > 4: ed._choose(ed.plan.lines[4])
+	await _snap(dir + "/3_turned.png"); ed.show_easy = false; ed.focus = Vector3(-300, 95, 100); ed.dist = 650.0; ed.pitch = 35.0; ed._choose(ed.plan.lines[0] if ed.plan.lines.size() else null); ed._place_camera(); await _snap(dir + "/4_close.png")
+	ed.show_trees = true; ed._looks(); ed.focus = Vector3(1500, 100, 300); ed.dist = 1500.0; ed.pitch = 40.0; ed.yaw = -0.5; ed._choose(null); ed._place_camera(); main.world.settle(main.cam.global_position); await _snap(dir + "/5_canyon_trees.png"); print("PICTURES DONE")
+func _snap(f: String) -> void: ed.sheet.queue_redraw(); await frames(5); main.world.follow(main.cam.global_position, 9999); await frames(3); await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png(f); print("saved ", f)

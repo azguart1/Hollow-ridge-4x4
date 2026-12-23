@@ -48,6 +48,8 @@ var updater: Updater
 var upkeep := Upkeep.new()
 var vehedit := VehicleEditor.new()      # scripts/editor. While `state` is "test" its test drive is on: nothing is saved or paid
 var obstacles: Obstacles        # rocks and logs
+var look: BigLook              # only on a bare map: flying and jumping around
+var roads: RoadEditor            # only on a bare map: drawing roads
 var side: SideTrails            # the narrow trails through the hills
 var signs: TrailSigns           # tags, posts and boards along all trails, and the guide under the compass
 var jobs: Jobs                  # what there is to do out there: jobs.gd
@@ -66,10 +68,16 @@ func _ready() -> void:
 	_startup(); _load()
 	_sky()
 	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
-	world = World.new(); world.process_mode = Node.PROCESS_MODE_PAUSABLE; world.obstacles = obstacles; add_child(world); world.build()
+	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") != "" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
+	_first = false; world = World.new()
+	if World.map_folder != "":
+		var big := BigWorld.new()
+		if BigWorld.exists(World.map_folder) and big.load_map(World.map_folder): world.free(); world = big; obstacles.forget(); look = BigLook.new(); look.main = self; add_child(look)
+		else: big.free(); World.map_folder = ""; push_warning("That map could not be read, so this is the normal one")
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE; world.obstacles = obstacles; add_child(world); world.build()
 	truck = Truck.new(); truck.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(truck); truck.crashed.connect(_on_crash)
 	Input.joy_connection_changed.connect(_on_pad_change)
-	cam = Camera3D.new(); cam.far = 3200; cam.near = 0.12; cam.fov = 68; add_child(cam)
+	cam = Camera3D.new(); cam.far = 3200 if not world.bare else 7500; cam.near = 0.12; cam.fov = 68; add_child(cam)
 	cable = MeshInstance3D.new(); cable.mesh = ImmediateMesh.new(); cable.material_override = TruckModel.mat(Color(0.1, 0.1, 0.1)); add_child(cable)
 	_sounds(); _dust(); _trail_boards()
 	gate_node = _buoy(Color(1, 0.42, 0.06), 1.0); next_node = _buoy(Color(0.9, 0.85, 0.7), 0.35)
@@ -77,15 +85,20 @@ func _ready() -> void:
 	wet = WetFx.new(); wet.main = self; add_child(wet)
 	add_child(obstacles); obstacles.build()
 	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start(); signs = TrailSigns.new(); signs.main = self; add_child(signs); signs.start()
-	packs = MapLayer.new(); add_child(packs); packs.setup(self); packs.play()      # map packs
+	packs = MapLayer.new(); add_child(packs); packs.setup(self)
+	if not world.bare: packs.play()      # map packs
+	if world.bare: look.begin()
 	respawn_truck(true); net.haul.load_rig(); jobs.load_board()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
-	vehedit.main = self; add_child(vehedit); menu.show_title()
+	vehedit.main = self; add_child(vehedit)
+	if world.bare: roads = RoadEditor.new(); add_child(roads); roads.begin(self)
+	menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
-	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != ""): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
+	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != "" or bot.arg("bigroads") in ["1", "late"]): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
+	if world.bare and (_to_roads or bot.arg("bigroads") == "1"): _to_roads = false; _open_roads.call_deferred()
 
 # ---------- saving
 func fresh() -> Dictionary:
@@ -138,7 +151,7 @@ func _load() -> void:
 	save.truck = Truck.known(save.truck); Shop.tidy(save)
 	hour = save.hour
 func store() -> void:
-	if bot and bot.active or editor: return
+	if bot and bot.active or editor or world.bare: return      # looking at a bare map changes nothing in the save
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
 	var f := FileAccess.open(path(slot), FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(save))
@@ -236,6 +249,7 @@ func at_camp() -> bool:
 	var c: Array = world.data.camp
 	return Vector2(truck.global_position.x - c[0], truck.global_position.z - c[2]).length() < 26.0
 func recover() -> void:
+	if world.bare: look.jump(truck.global_position.x, truck.global_position.z); return
 	var p := truck.global_position; var yaw := truck.global_rotation.y
 	if truck.flooded or world.water_depth(p - Vector3.UP * 0.5) > 0.3:
 		# back to the nearest dry trail
@@ -400,6 +414,7 @@ func feet() -> Vector2:
 	for k in 2: _feet[k] = Pedals.build(settings, _feet[k], Pedals.shape(settings, clampf(Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT if k == 0 else JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0)), dt)
 	return _feet
 func _drive_input() -> void:
+	if look and look.flying: truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; return
 	if net.held() or menu.is_open():      # lined up, or in a menu while friends keep playing
 		truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; return
 	var foot := feet(); var most := Pedals.of(settings, "most")
@@ -430,7 +445,7 @@ func _physics_process(dt: float) -> void:
 func _process(dt: float) -> void:
 	if state == "play" and not get_tree().paused:
 		_discover(); _daylight(); world.weather.dim(sun, sky, env)
-		if absf(truck.global_position.x) > 1010 or absf(truck.global_position.z) > 1010 or truck.global_position.y < -20: to_camp()
+		if absf(truck.global_position.x) > world.half - 13.0 or absf(truck.global_position.z) > world.half - 13.0 or truck.global_position.y < -20: to_camp()
 		if truck.global_basis.y.y < 0.35 and truck.linear_velocity.length() < 1.0:
 			flip_time += dt
 			if flip_time > 1.0 and not net.crewed(): hud.hint = "Press %s to flip back over" % say("R", "D-pad down")
@@ -464,6 +479,8 @@ func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
 
 func _camera(dt: float) -> void:
 	if state == "edit": return      # the map editor moves it
+	if look and look.flying: look.fly(dt); return
+	if roads and roads.on: return
 	var who: Node3D = net.haul.focus(); var p := who.global_position; var on: Trailer = net.haul.seat
 	if state == "title":
 		var a := Time.get_ticks_msec() * 0.00006 + 2.6
@@ -515,6 +532,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		k = {JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_M, JOY_BUTTON_Y: KEY_C, JOY_BUTTON_B: KEY_E, JOY_BUTTON_X: KEY_F, JOY_BUTTON_LEFT_SHOULDER: KEY_L, JOY_BUTTON_RIGHT_SHOULDER: KEY_T, JOY_BUTTON_DPAD_UP: KEY_H, JOY_BUTTON_DPAD_DOWN: KEY_R, JOY_BUTTON_DPAD_LEFT: KEY_TAB, JOY_BUTTON_DPAD_RIGHT: KEY_LAUNCH0}.get(e.button_index, KEY_NONE)
 		if k == KEY_E and truck.winch_on: k = KEY_X      # B lets go of the winch first
 	if k == KEY_NONE: return
+	if look and k == KEY_F8 and state == "play" and not menu.is_open(): look.toggle(); return
 	if k == KEY_F11:
 		var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN); return
@@ -570,6 +588,16 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif t >= 0: begin_trail(t, how_here(t))
 			elif trail >= 0: end_trail(); hud.toast("Trail left", "Come back to the board to try again")
 
+static var _first := true
+static var _to_roads := false
+func _open_roads() -> void:
+	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
+	roads.open()
+## Start over on another map. "" is the normal one.
+func change_map(folder: String, to_roads := false) -> void:
+	_to_roads = to_roads
+	if not world.bare and state == "play": store()
+	World.map_folder = folder; get_tree().paused = false; get_tree().reload_current_scene()
 func play() -> void:
 	state = "play"; get_tree().paused = false; Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	cam_pos = truck.global_position + truck.global_basis.z * 8 + Vector3.UP * 3; cam_look = truck.global_position

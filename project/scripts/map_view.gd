@@ -1,14 +1,15 @@
 class_name MapView
 extends Control
 var main
-var tex: Texture2D = load("res://data/map.png")
+var tex: Texture2D
 func _r() -> Rect2:
 	var s := minf(size.y - 60, size.x - 460); return Rect2(40, 30, s, s)
 func to(p: Vector3) -> Vector2:
-	var r := _r(); return r.position + Vector2(p.x + World.HALF, p.z + World.HALF) / (World.HALF * 2) * r.size
+	var r := _r(); return r.position + Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2) * r.size
 var aim := Vector2(0.5, 0.5)     # the controller's crosshair, 0 to 1 across the map
 func _ready() -> void:
-	var p: Vector3 = main.truck.global_position; aim = Vector2(p.x + World.HALF, p.z + World.HALF) / (World.HALF * 2); texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	tex = load("res://data/map.png") if not main.world.bare else main.world.map_picture()
+	var p: Vector3 = main.truck.global_position; aim = Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2); texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 func _process(dt: float) -> void:
 	if main.using_pad:
 		var v := Vector2(main.axis(JOY_AXIS_LEFT_X, 0.15), main.axis(JOY_AXIS_LEFT_Y, 0.15))
@@ -17,13 +18,14 @@ func _process(dt: float) -> void:
 	queue_redraw()
 var jumping := false            # opened from the dev tools: a click takes us there
 func mark(at: Vector2) -> void:
-	if jumping: var g_ := at * World.HALF * 2 - Vector2.ONE * World.HALF; DevTools.jump(main, Vector3(g_.x, main.world.height(g_.x, g_.y), g_.y), main.truck.global_rotation.y); main.snd.click.play(); main.menu.back(); return
+	if jumping: var g_: Vector2 = at * main.world.half * 2 - Vector2.ONE * main.world.half; DevTools.jump(main, Vector3(g_.x, main.world.height(g_.x, g_.y), g_.y), main.truck.global_rotation.y); main.snd.click.play(); main.menu.back(); return
 	var best := {}; var near := 19.0      # on or next to an objective: follow that one
 	for j in main.jobs.open(): var d := (to(main.jobs.of(j).spot(j)) - (_r().position + at * _r().size)).length(); if d < near: near = d; best = j
 	if not best.is_empty(): main.waypoint = null; main.signs.guide.follow(-1); main.jobs.track(0 if main.jobs.tracked == best.id else best.id); main.snd.click.play(); return
+	if main.world.bare: var b_: Vector2 = at * main.world.half * 2 - Vector2.ONE * main.world.half; main.look.jump(b_.x, b_.y); main.menu.back(); return      # just looking around: go there
 	main.jobs.track(0); var g: TrailGuide = main.signs.guide; var u := trail_under()      # on a trail: that one leads the way
 	if u >= 0: main.waypoint = null; g.follow(-1 if g.chosen == u else u); main.snd.click.play(); return
-	g.follow(-1); var q := at * World.HALF * 2 - Vector2.ONE * World.HALF; main.waypoint = Vector3(q.x, main.world.height(q.x, q.y), q.y); main.snd.click.play()
+	g.follow(-1); var q: Vector2 = at * main.world.half * 2 - Vector2.ONE * main.world.half; main.waypoint = Vector3(q.x, main.world.height(q.x, q.y), q.y); main.snd.click.play()
 func clear() -> void: main.waypoint = null; main.jobs.track(0); main.signs.guide.follow(-1)
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed:
@@ -36,6 +38,7 @@ func t(p: Vector2, s: String, z := 17, c := Color(0.97, 0.94, 0.86)) -> void:
 func _draw() -> void:
 	var r := _r(); draw_texture_rect(tex, r, false); draw_rect(r, Color(0.8, 0.7, 0.5), false, 3)
 	var d: Dictionary = main.world.data; var camp := to(Vector3(d.camp[0], 0, d.camp[2])); draw_rect(Rect2(camp - Vector2(7, 7), Vector2(14, 14)), Color(1, 0.75, 0.3))
+	if main.world.bare: t(camp + Vector2(12, 6), "Camp"); _plain(r); return
 	_trails()
 	for i in d.trails.size(): main.signs.draw_tag(self, to(main.starts[i]), 30.0, i)
 	for l in d.landmarks:
@@ -68,6 +71,13 @@ func _draw() -> void:
 	for k in [1, 2, 3, 4]: draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 7.0, 0.0, Vector2(kx + 7, foot + 67)) * SideTrails.shape(k), SideTrails.COLOR[k].lightened(0.15)); t(Vector2(kx + 20, foot + 72), SideTrails.GRADE[k], 15); kx += 92
 	if jumping: t(Vector2(x, foot), "%s: teleport there" % main.say("Click", "A"), 20, Color(1, 0.7, 0.35)); t(Vector2(x, foot + 24), "%s: close" % main.say("M or Esc", "B"), 16); return
 	t(Vector2(x, foot), "%s: follow an objective or a trail, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d     Side trails done: %d of %d" % [main.save.found.size(), d.landmarks.size(), main.side.count(), main.side.list.size()], 16, Color(0.6, 0.95, 1))
+## A bare map: only the names of the places and what can be done here.
+func _plain(r: Rect2) -> void:
+	for g in main.world.info.regions: var p := to(Vector3(g.at[0], 0, g.at[1])); t(p - Vector2(ThemeDB.fallback_font.get_string_size(g.name, 0, -1, 17).x * 0.5, 0), g.name, 17)
+	var tp := to(main.truck.global_position); var f: Vector3 = -main.truck.global_basis.z; draw_set_transform(tp, atan2(f.x, -f.z)); draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(9, 10), Vector2(0, 5), Vector2(-9, 10)]), Color.WHITE); draw_set_transform(Vector2.ZERO)
+	if main.using_pad: draw_arc(r.position + aim * r.size, 12, 0, TAU, 24, Color.WHITE, 3)
+	var x := r.end.x + 34; t(Vector2(x, 62), str(main.world.info.name), 32, Color(1, 0.86, 0.6)); t(Vector2(x, 96), "Only the ground so far. No trails or jobs yet.", 17)
+	t(Vector2(x, r.end.y - 48), "%s: put the truck there" % main.say("Click", "A"), 16); t(Vector2(x, r.end.y - 24), "%s: close" % main.say("M or Esc", "B"), 16); t(Vector2(x, r.end.y), "F8: fly", 16)
 ## Every trail in the colour of its tag, with the tag on it. The small mark beside a tag says how hard, a tick that it has been driven.
 var _lines := []
 var _dash := []                 # and where two trails share the ground, the other one shows through in stripes: [trail, line]
@@ -143,7 +153,7 @@ func _over() -> int:
 	for j in main.jobs.open(): var d := (to(main.jobs.of(j).spot(j)) - at).length(); if d < near: near = d; id = j.id
 	return id
 func _jobs() -> void:
-	var J: Jobs = main.jobs; var scale_ := _r().size.x / (World.HALF * 2.0)
+	var J: Jobs = main.jobs; var scale_: float = _r().size.x / (main.world.half * 2.0)
 	for j in J.open():
 		var L: JobType = J.of(j); var p := to(L.spot(j)); var c: Color = L.def.color; var big := 10.0 if j.id == J.tracked else 8.5
 		if L.circle(j) > 0.0: var q: float = maxf(L.circle(j) * scale_, 15.0); draw_circle(p, q, Color(c, 0.16)); draw_arc(p, q, 0, TAU, 40, Color(c, 0.9), 2.0, true)

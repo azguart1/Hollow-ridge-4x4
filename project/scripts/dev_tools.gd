@@ -21,7 +21,7 @@ static func show(m: Menu) -> void:
 	m._btn(v, "Back to where I was", func(): back(main); m.back(), not _was.is_empty())
 	m._btn(v, "Close", m.back)
 	var r := m._col(560, 48, 980); m._label(r, "Teleport to", 30, Color(1, 0.7, 0.35)); h = HBoxContainer.new(); h.add_theme_constant_override("separation", 8); r.add_child(h)
-	for k in 3: var b := m._btn(h, ["Trails", "Side trails", "Places"][k], func(): _all = k; show(m)); if k == _all: b.add_theme_color_override("font_color", Color(1, 0.7, 0.35))
+	for k in 3: var b := m._btn(h, ["Roads" if main.world.bare else "Trails", "Side trails", "Places"][k], func(): _all = k; show(m)); if k == _all: b.add_theme_color_override("font_color", Color(1, 0.7, 0.35))
 	var s := ScrollContainer.new(); s.custom_minimum_size = Vector2(960, 700); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.follow_focus = true; r.add_child(s); var l := GridContainer.new(); l.columns = 2; l.add_theme_constant_override("h_separation", 22); l.add_theme_constant_override("v_separation", 6); s.add_child(l)
 	for q in spots(main, _all):
 		var row := HBoxContainer.new(); row.custom_minimum_size.x = 455; row.add_theme_constant_override("separation", 6); l.add_child(row)
@@ -44,6 +44,10 @@ static func _camp(main: Node) -> Vector3: var c: Array = main.world.data.camp; r
 ## What the page lists: [{name, tag, go: [[button, place, which way]]}].
 static func spots(main: Node, which: int) -> Array:
 	var W: Dictionary = main.world.data; var out := []
+	if main.world.bare:      # the big map: its roads, and its regions
+		if which == 0: for r in main.world.info.get("roads", []): var a: Array = r.pts[0]; var b: Array = r.pts[-1]; out.append({"name": r.name, "tag": -1, "go": [["Start", Vector3(a[0], a[1], a[2]), 0.0], ["End", Vector3(b[0], b[1], b[2]), 0.0]]})
+		if which == 2: for r in main.world.info.regions: out.append({"name": r.name, "tag": -1, "go": [["Go", Vector3(r.at[0], 0, r.at[1]), 0.0]]})
+		return out
 	if which == 2:
 		for q in W.landmarks: out.append({"name": q.name, "tag": -1, "go": [["Go", Vector3(q.pos[0], q.pos[1], q.pos[2]), 0.0]]})
 		return out
@@ -60,13 +64,15 @@ static func on_map(m: Menu) -> void: m.show_map(); m.map_rect.jumping = true
 static func jump(main: Node, p: Vector3, yaw: float, on_trail := false) -> void:
 	if main.net.haul.riding(): main.hud.toast("You are strapped on a trailer", "Get off it first"); return
 	if main.trail >= 0 or main.net.in_run(): main.quit_trail()
-	_was = [main.truck.global_position, main.truck.global_rotation.y]; _stand(main, good(main, p, on_trail), yaw); main.hud.toast("Teleported", "")
+	_was = [main.truck.global_position, main.truck.global_rotation.y]
+	if main.world.bare: main.look.jump(p.x, p.z); return
+	_stand(main, good(main, p, on_trail), yaw); main.hud.toast("Teleported", "")
 static func back(main: Node) -> void: if not _was.is_empty(): jump(main, _was[0], _was[1])
 static func _stand(main: Node, p: Vector3, yaw: float) -> void:
 	var t: Truck = main.truck; var q := Vector3(p.x, maxf(main.world.height(p.x, p.z), p.y - 1.0) + 1.2, p.z); t.place(q, yaw, main.world.normal(p.x, p.z)); main.cam_pos = q + Vector3(sin(yaw), 0, cos(yaw)) * 8.0 + Vector3.UP * 3.0; main.cam_look = q; main.cam_yaw = 0.0
 ## The nearest place to p where a truck can stand: not under water, not on a wall, nothing in the way. A trail itself may be steeper.
 static func good(main: Node, p: Vector3, on_trail := false) -> Vector3:
-	var W: World = main.world; var edge := World.HALF - 60.0; var x := clampf(p.x, -edge, edge); var z := clampf(p.z, -edge, edge)
+	var W: World = main.world; var edge: float = main.world.half - 60.0; var x := clampf(p.x, -edge, edge); var z := clampf(p.z, -edge, edge)
 	for far in [0.0, 3.0, 6.0, 10.0, 15.0, 22.0, 30.0, 45.0, 65.0, 90.0, 130.0]:
 		for k in (1 if far == 0.0 else 12):
 			var a: float = k * TAU / 12.0; var qx := clampf(x + sin(a) * far, -edge, edge); var qz := clampf(z + cos(a) * far, -edge, edge); var q := Vector3(qx, W.height(qx, qz), qz)

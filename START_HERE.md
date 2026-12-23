@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.20 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.21 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.20.zip | Full source of 0.20 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.21.zip | Full source of 0.21 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -44,6 +44,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.18: new mud. Wheels press ruts and push the mud aside as banks, spinning digs, four kinds by depth (slick, clay, bog, slop), ruts fill with water and guide the wheels, axles can hang, mud cakes the truck. Rocking and gentle gas get you out. Friends see the same ruts (mud_net.gd). Research and design: tools/research/mud.md. Every number is in data/wet.json under "mud"
 - 0.19: the trail signs from 0.16 to 0.18 are gone, the boards from before 0.15 stay (big trail boards, a small board at both ends of a side trail, playgrounds, fords). DO NOT put up signs by yourself again. Players type their own trail signs in the map editor (plank_sign.gd): 1 to 4 planks, arrows left, right, both ways or straight on, and a trail tag. Every trail has to be driven both ways (pay.gd `ways`, numbers in money.json): the way that climbs more pays 70% of the old pay, the other 50%, hard trails that climb a lot both ways 70% each. A big trail starts backward from its far end. Garage (shop.gd): parts come off and go back on for free, tires 2 need lift 1, tires 3 need lift 2. K10 `weight_height` 0.16, about 10% higher
 - 0.20: dev tools for the owner and his brother (dev_tools.gd): pause menu or F9. Money, the two No-Roll trucks, teleport to any trail end, place, camp or spot on the map. `ON := false` at the top takes the page out of a release
+- 0.21: the big map is in the game (title screen, Big map) with 69 km of main roads made by Claude (tools/bigmap_mainroads.py). The road editor opens on it. The owner draws ALL side trails himself; do not draw those
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -61,7 +62,7 @@ The owner's brother reports problems with the button in the game. They are issue
 
 ## To do, in order
 1. Let the owner and his brother drive the new mud, then tune it: `rest` and `bog` (how deep), `wall` (how hard it holds), `yield_gentle` (how easy to get out)
-2. The big map (6.1 km, 12 regions). The terrain is done and MUST NOT be regenerated: the owner draws the roads on it (Draw_roads.html, or the 3D road editor), and tools/bigmap_roads.py cuts them in from hollow_ridge_roads.json
+2. The big map (6.1 km, 12 regions). maps/bigcountry is the plain ground and MUST NOT be regenerated. maps/bigcountry_roads is what the game shows. When the owner has pressed Save for Claude, hollow_ridge_roads.json next to the exe holds the main roads AND his trails: run tools/bigmap_roads.py FILE maps/bigcountry maps/bigcountry_roads, copy only the lines with ids main... into maps/bigcountry_roads/main_roads.json, then put rocks, mud and logs on his trails, and make it playable (jobs, saving, together)
 3. Joining through Steam (friends list), tested with Valve's practice app. Then a store page, with new names and looks for the real truck brands
 4. Two people building one map at the same time. Until then: each builds his own pack, then Combine packs
 5. A fun way to unlock the No-Roll trucks (the owner said no to the San Andreas codes). Take the dev tools out before a public release
@@ -108,6 +109,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet (ruts only: --wet=ruts, two players: --mud2=host --port=N, wait for READY, then --mud2=127.0.0.1:N --port=N, freezes: --perf=mud). Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The six trailers and The Tiller: --haul --only=fleet. Two players on The Tiller: --seat2=host with --seat2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
+- Big map: --bigroads=main (main roads as lines), --bigroads=test (drawing), --bigroads=drive --from=A --to=B (a truck drives each road), --bigmap
 - Dev tools: --dev (lands on all 133 spots)
 - Crawling, gears and tipping: --crawl (also =gears, =tippy, =lever). Signs and guide: --signs. Typed signs: --mapedit --only=typed. A big trail backward: --trail=N --back=1, side trails: --side --only=drive --back=1. Map editor: --mapedit. Vehicle editor: --vehedit (two players: --vehnet=host and --vehnet=ADDRESS). Freezes: --perf
 - Sounds: --sound (it can measure, not listen)
