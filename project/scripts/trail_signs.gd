@@ -2,6 +2,7 @@ class_name TrailSigns
 extends Node3D
 ## Every trail has its own tag: a colour, a shape and a number. Here the tags are handed out, and the posts and arrow boards that carry them are put up along the trails.
 ## Big trails: a shield, 1 to 6. Side trails: a plate with a shape, from 10. Trails that meet or run close together never share a colour. Green, blue, orange and red stay with "how hard".
+## Few signs, on purpose: a post at each end and halfway, and one signpost at every fork whose planks point down each way. The guide on the screen (trail_guide.gd) says the rest.
 ## Everything is worked out from the trails in world.json when the game starts, a little each frame, the same on every PC. Numbers are under "marks" in data/side.json.
 ## Useful from outside: trails, num(u), near(p, r), crossings, stops, posts, boards, picture(), draw_tag(), ready_ (all of it stands). trails[u]: u is the big trails first, then the side trails.
 
@@ -21,8 +22,8 @@ var trails: Array = []          # {name, stars, big, i, pts, run (metres to each
 var crossings: Array = []       # where trails meet: {at, r, ways: [{at, out, who: [[trail, +1 or -1, point]]}]}
 var stops: Array = []           # for each trail, the crossings along it: {a, b, mid (points), j, from, to (ways, or -1)}
 var shared: Array = []          # long ground that two trails share: [the later trail, first point, last point]
-var posts: Array = []           # {pos, yaw, tags: [trail], names: [[trail, front text, back text]], s: {trail: metres}}
-var boards: Array = []          # {pos, yaw, j, way, planks: [{u, dir, turn, to}]}
+var posts: Array = []           # {pos, yaw, tags: [trail], names: [[trail, front text, back text, "a" start, "m" half or "b" end]], s: {trail: metres}}
+var boards: Array = []          # one at each crossing: {pos, low, high, j, planks: [{u, dir, way, out: where it points}]}
 var known := false              # who meets whom and which tag is whose has been worked out: the map and the guide can start
 var ready_ := false
 var took := {}                  # milliseconds, for the tests
@@ -64,7 +65,7 @@ func way(u: int, s: float) -> Vector3: var d := along(u, s + 3.0) - along(u, s -
 ## Finding room for 1800 signs takes half a minute, so what comes out is kept in data/signs.bin: `-- --signs=bake` writes it. When the map is not the one it was made for, it is all worked out again while the game runs.
 const KEPT := "res://data/signs.bin"
 func stamp() -> int:
-	var W: Dictionary = main.world.data; var D: Dictionary = main.obstacles.data; return hash([2, W.trails, W.get("paths"), W.landmarks, W.creek, W.get("pools"), W.camp, W.get("yard"), D.rocks, D.fixed, D.spots, D.get("tires"), D.get("loose"), main.world.trees, main.world.h, rules])
+	var W: Dictionary = main.world.data; var D: Dictionary = main.obstacles.data; return hash([3, W.trails, W.get("paths"), W.landmarks, W.creek, W.get("pools"), W.camp, W.get("yard"), D.rocks, D.fixed, D.spots, D.get("tires"), D.get("loose"), main.world.trees, main.world.h, rules])
 func bake() -> void: var f := FileAccess.open(KEPT, FileAccess.WRITE); f.store_var({"stamp": _stamp, "crossings": crossings, "shared": shared, "stops": stops, "posts": posts, "boards": boards, "tags": trails.map(func(t): return [t.color, t.shape, t.ends])})
 var _stamp := 0
 var kept := false               # it came from the file
@@ -290,85 +291,65 @@ func _hidden(a: Vector3, b: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(a, b, 1); return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 func _on(p: Vector3) -> Vector3: return Vector3(p.x, main.world.height(p.x, p.z), p.z)
 
-## A board on every way into a crossing, facing whoever comes in, with an arrow for each way on.
+## One signpost at each crossing, off the road, with a plank for every trail that leads away. The planks point where the trail goes.
 func _put_boards(mine: int) -> void:
 	for j in crossings.size():
-		var C: Dictionary = crossings[j]
+		var C: Dictionary = crossings[j]; var planks := []
 		for w in C.ways.size():
-			var W: Dictionary = C.ways[w]; var planks := []; var own: Array = W.who.map(func(x): return x[0])
-			for v in C.ways.size():
-				if v != w: for x in C.ways[v].who: planks.append({"u": x[0], "dir": x[1], "turn": turn(j, w, v), "to": v})
-			planks.sort_custom(func(a, b): var i := own.has(a.u); var k := own.has(b.u); return i if i != k else a.turn < b.turn)      # the trail you are on comes first
-			var who: Array = W.who[0]; var s0: float = trails[who[0]].run[who[2]]; var best := 1e9; var at := Vector3.ZERO; var h := planks.size() * PLANK.y; var yaw := 0.0
-			for far in [0.0, 2.0, 4.0, 6.0, -2.0, 8.0, 10.0, 13.0, 16.0, 20.0]:
-				var s: float = clampf(s0 + who[1] * far, 0.0, length(who[0])); var p := along(who[0], s); var go: Vector3 = -way(who[0], s) * who[1]; var right := go.cross(Vector3.UP)
-				for side in [1.0, -1.0]:
-					for off in [3.7, 4.3, 5.0, 6.0, 7.2]:
-						var bad: float = absf(far) * 0.35 + off + (0.0 if side > 0.0 else 0.8); if bad >= best: continue
-						if mine != _round: return
-						await _breath(); var q := _on(p + right * side * off); bad += absf(q.y - p.y) * 1.6; if bad >= best or absf(q.y - p.y) > 3.0: continue
-						if _beside(q, 3.0, "planks"): continue
-						var n := (((p - go * 11.0 - q) * Vector3(1, 0, 1)).normalized() - go * 1.2).normalized(); var x := Vector3.UP.cross(n) * PLANK.x * 0.5      # turned a little toward the trail
-						if not (_free(q, 0.4) and _free(_on(q + x), 0.25) and _free(_on(q - x), 0.25)): continue
-						if not _nothing(q, 1.5): bad += 1.0
-						if _hidden(p - go * 13.0 + Vector3.UP * 2.4, Vector3(q.x, maxf(q.y, p.y) + 1.6, q.z)): bad += 5.0
-						if bad < best: best = bad; at = Vector3(q.x, p.y, q.z); yaw = atan2(n.x, n.z)
-			if best > 1e8: continue
-			var b := Vector3(at.x, main.world.height(at.x, at.z), at.z)
-			_keep(boards, {"pos": b, "yaw": yaw, "low": maxf(b.y, at.y) + 0.85, "high": h, "j": j, "way": w, "planks": planks})
+			var out: Vector3 = ((C.ways[w].at - C.at) * Vector3(1, 0, 1)).normalized() + C.ways[w].out
+			for x in C.ways[w].who: planks.append({"u": x[0], "dir": x[1], "way": w, "out": out.normalized()})
+		var best := 1e9; var at := Vector3.ZERO
+		for far in [0.0, 3.0, 4.0, 5.0, 6.0, 7.5, 9.0, 11.0, 13.0, 16.0, 20.0]:
+			for k in 20:
+				var bad: float = far; if bad >= best: continue
+				if mine != _round: return
+				await _breath(); var q := _on(C.at + Vector3(sin(k * TAU / 20.0), 0, cos(k * TAU / 20.0)) * far); bad += absf(q.y - C.at.y) * 1.5
+				if bad >= best or absf(q.y - C.at.y) > 4.0 or not _free(q, 0.4): continue
+				if not _nothing(q, 1.5): bad += 2.0
+				if _beside(q, 5.0, "planks"): bad += 8.0
+				for w in C.ways: if _hidden(w.at + w.out * 9.0 + Vector3.UP * 2.4, q + Vector3.UP * 2.2): bad += 2.5
+				if bad < best: best = bad; at = q
+		if best < 1e8: _keep(boards, {"pos": at, "low": maxf(at.y, C.at.y - 0.5) + 1.25, "high": planks.size() * PLANK.y, "j": j, "planks": planks})
 
-## Posts all along: one a little after each crossing, with the name on it, and then one after the other, left and right in turn.
+## A post at each end of every trail and one halfway.
 func _put_posts(mine: int) -> void:
 	for u in trails.size():
-		var L := length(u); var need := []      # [metres along, way it is entered or 0]
-		for s in stops[u]:
-			var a: float = trails[u].run[s.a]; var b: float = trails[u].run[s.b]
-			if s.from >= 0: need.append([maxf(a - 9.0, 2.0), -1])
-			if s.to >= 0: need.append([minf(b + 9.0, L - 2.0), 1])
-		need.append([minf(11.0, L * 0.3), 1]); need.append([maxf(L - 11.0, L * 0.7), -1]); need.sort_custom(func(x, y): return x[0] < y[0]); var k := 1
-		while k < need.size():      # two close together are one
-			if need[k][0] - need[k - 1][0] < 13.0: need[k - 1][0] = (need[k - 1][0] + need[k][0]) * 0.5; need.remove_at(k)
-			else: k += 1
-		var side := 1.0; var at := -1e9; k = 0
-		while k < need.size() or at < L - 32.0:
-			var to: float = need[k][0] if k < need.size() else L; var s := at; var cost := 0.0
-			if at < -1e8: s = to
-			while s < to and cost < float(rules.every): s += 1.0; cost += 1.0 + rad_to_deg(way(u, s).angle_to(way(u, s - 1.0))) * float(rules.bend)
-			var named := s > to - 9.0 and k < need.size()
-			if named: s = to; k += 1
-			var got: float = await _put_post(u, s, side, named, at, mine); if mine != _round: return
-			at = got if got > at + 0.5 else maxf(s, at + 1.0); side = -side
-			if s >= L - 1.0 and k >= need.size(): break
-## Returns how far along it ended up.
-func _put_post(u: int, s: float, side: float, named: bool, last: float, mine: int) -> float:
+		var L := length(u); var side := 1.0; var half := L * 0.5
+		for d in [0.0, 12.0, -12.0, 24.0, -24.0, 36.0, -36.0]:      # not in the middle of a fork
+			var t: float = L * 0.5 + d; if t > L * 0.3 and t < L * 0.7 and not stops[u].any(func(x): return trails[u].run[x.a] < t + 12.0 and trails[u].run[x.b] > t - 12.0): half = t; break
+		for w in [[minf(9.0, L * 0.1), "a"], [half, "m"], [L - minf(9.0, L * 0.1), "b"]]:
+			await _put_post(u, w[0], side, w[1], mine); if mine != _round: return
+			side = -side
+func _put_post(u: int, s: float, side: float, what: String, mine: int) -> void:
 	var L := length(u); var p := along(u, s); var d := way(u, s)
 	for q in _around(p):      # trails that share the ground share the post
 		if not q.has("tags") or flat(q.pos, p) > 10.0 or q.tags.size() > 2 or q.tags.has(u): continue
 		var n: Dictionary = near(q.pos, 5.6); if not n.has(u): continue
 		var e: float = trails[u].run[n[u][0]]
-		if e - last < 5.0 or absf(e - s) > 9.0 or e - last > 38.0 and last > -1e8 or absf(way(u, e).dot(Vector3(sin(q.yaw), 0, cos(q.yaw)))) < 0.8: continue
+		if absf(e - s) > 9.0 or absf(way(u, e).dot(Vector3(sin(q.yaw), 0, cos(q.yaw)))) < 0.8: continue
 		q.tags.append(u); q.s[u] = e
-		if named: _name(q, u, e)
-		return e
+		_name(q, u, e, what); return
 	var best := 1e9; var at := {}; var offs: Array = rules.main if trails[u].big else rules.side
-	for ds in [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0]:
-		var t: float = s + ds; if t < 0.5 or t > L - 0.5 or last > -1e8 and (t - last > 40.0 or t - last < 6.0): continue
+	for ds in [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0, 11.0, -11.0, 15.0, -15.0]:
+		var t: float = s + ds; if t < 0.5 or t > L - 0.5: continue
 		p = along(u, t); d = way(u, t); var right := d.cross(Vector3.UP); var inner := stops[u].any(func(x): return trails[u].run[x.a] < t and trails[u].run[x.b] > t) as bool
 		for sd in [side, -side]:
 			for off in offs:
 				var bad: float = absf(ds) * 0.35 + off * 1.3 + (0.0 if sd == side else 1.3) + (6.0 if inner else 0.0); if bad >= best: continue
-				if mine != _round: return last
+				if mine != _round: return
 				await _breath(); var q := _on(p + right * sd * off); bad += absf(q.y - p.y) * 1.4; if bad >= best or absf(q.y - p.y) > 3.5 or not _free(q, 0.35): continue
 				if not _nothing(q, 1.3): bad += 1.5
 				if _beside(q, 2.2, "planks") or _beside(q, 1.6, "tags"): bad += 8.0
 				elif _beside(q, 6.0, "planks"): bad += 2.5      # not in front of a board
 				if _hidden(p - d * 16.0 + Vector3.UP * 2.6, q + Vector3.UP * 1.5) or _hidden(p + d * 16.0 + Vector3.UP * 2.6, q + Vector3.UP * 1.5): bad += 2.0
 				if bad < best: best = bad; at = {"pos": q, "low": maxf(q.y, p.y - 0.3), "yaw": atan2(-d.x, -d.z) - sd * 0.2, "tags": [u], "names": [], "s": {u: t}}
-	if at.is_empty(): return last
-	if named: _name(at, u, at.s[u])
-	_keep(posts, at); return at.s[u]
+	if at.is_empty(): return
+	_name(at, u, at.s[u], what); _keep(posts, at)
 ## The name goes under the tag. Each side says where you end up going that way.
-func _name(q: Dictionary, u: int, s: float) -> void: q.names.append([u, way(u, s).dot(Vector3(sin(q.yaw), 0, cos(q.yaw))) < 0.0])
+func _name(q: Dictionary, u: int, s: float, what: String) -> void: q.names.append([u, way(u, s).dot(Vector3(sin(q.yaw), 0, cos(q.yaw))) < 0.0, what])
+## The word on a post, for someone who drives that way.
+static func word_of(what: String, dir: int) -> int: return 1 if what == "m" else 0 if (what == "a") == (dir > 0) else 2
+const WORDS := ["START", "HALFWAY", "END"]
 
 # ---------- the picture everything is printed from
 const WIDE := 2048.0
@@ -377,6 +358,7 @@ const PLANK_PX := Vector2(512, 100)
 func _spot(u: int) -> Rect2: return Rect2(Vector2(u % 16, u / 16) * TAG_PX, TAG_PX)
 func _strip(u: int, dir: int) -> Rect2: var i := u * 2 + int(dir > 0); return Rect2(Vector2((i % 4) * PLANK_PX.x, (trails.size() - 1) / 16 * TAG_PX.y + TAG_PX.y + (i / 4) * PLANK_PX.y), PLANK_PX)
 func _extra() -> Rect2: return Rect2(Vector2(0, _high - 104.0), Vector2(100, 100))      # the arrow. Next to it plain board
+func _said(k: int) -> Rect2: return Rect2(Vector2(600 + k * 440, _high - 104.0), Vector2(420, 100))
 func _uv(r: Rect2, in_ := 1.0) -> Rect2: r = r.grow(-in_); return Rect2(r.position / Vector2(WIDE, _high), r.size / Vector2(WIDE, _high))
 func picture() -> Texture2D: return _atlas
 func _paint() -> void:
@@ -404,6 +386,8 @@ class Brush extends Control:
 				var b := signs._strip(u, dir); draw_rect(b, Color(0.93, 0.87, 0.7)); draw_rect(b.grow(-5), Color(0.17, 0.115, 0.07)); var at := b.position
 				tag(at + Vector2(130, 50), 0.52, t, plate, c, ink)
 				word(at + Vector2(172, 53), t.name, 326.0, 50, Color(1, 0.96, 0.84), 2); poly(at + Vector2(185, 77), Vector2.ONE * 10.5, SideTrails.shape(t.stars), SideTrails.COLOR[t.stars].lightened(0.12)); word(at + Vector2(206, 87), "to " + t.ends[int(dir > 0)], 292.0, 29, Color(0.93, 0.87, 0.7))
+		for k in 3:
+			var b := signs._said(k); draw_rect(b, Color(0.05, 0.05, 0.05)); draw_rect(b.grow(-4), [Color(0.12, 0.42, 0.2), Color(0.85, 0.6, 0.1), Color(0.62, 0.1, 0.08)][k]); var wide := f.get_string_size(WORDS[k], 0, -1, 76).x; draw_string_outline(f, Vector2(b.get_center().x - wide * 0.5, b.position.y + 77), WORDS[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 76, 4, Color.WHITE); draw_string(f, Vector2(b.get_center().x - wide * 0.5, b.position.y + 77), WORDS[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 76, Color.WHITE)
 		var e := signs._extra(); poly(e.get_center(), Vector2(47, 47), TrailSigns.ARROW, Color(1, 0.96, 0.84))
 	func tag(m: Vector2, k: float, t: Dictionary, plate: PackedVector2Array, c: Color, ink: Color) -> void:
 		var f := ThemeDB.fallback_font; poly(m, Vector2(61, 77) * k, plate, Color.WHITE); poly(m, Vector2(50, 66) * k, plate, c); var z := int((104 if t.big else 72) * k); var wide := f.get_string_size(t.num, 0, -1, z).x; var low := m + Vector2(-wide * 0.5, (30 if t.big else 57) * k); draw_string_outline(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, 3, ink); draw_string(f, low, t.num, HORIZONTAL_ALIGNMENT_LEFT, -1, z, ink)
@@ -476,20 +460,20 @@ func _mesh(o: Vector3, far: float) -> void:
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); var i := MeshInstance3D.new(); i.mesh = m; i.material_override = _mat; i.position = o; i.visibility_range_end = far; add_child(i)
 func _plate(u: int, at: Vector3, n: Vector3, big := 1.0, off := Vector2.ZERO) -> void: _quad(at, Vector3.UP.cross(n) * TAG.x * 0.5 * big, Vector3.UP * TAG.y * 0.5 * big, n, _uv(_spot(u)), Color(1, 1, 1, 0.8), off, TAG * 0.5 * big)
 func _post(a: Dictionary, o: Vector3) -> void:
-	var z := Vector3(sin(a.yaw), 0, cos(a.yaw)); var x := Vector3.UP.cross(z); var y: float = a.low + 1.1; var top: float = y + a.names.size() * (LABEL.y + 0.04) + a.tags.size() * (TAG.y + 0.05); _stick(a.pos - o - Vector3.UP * 0.6, top - 0.1, x, z, 0.055)
+	var z := Vector3(sin(a.yaw), 0, cos(a.yaw)); var x := Vector3.UP.cross(z); var y: float = a.low + 1.1; var top: float = y + a.names.size() * (LABEL.y + 0.04) * 2.0 + a.tags.size() * (TAG.y + 0.05); _stick(a.pos - o - Vector3.UP * 0.6, top - 0.1, x, z, 0.055)
 	for nm in a.names:
 		for s in [1.0, -1.0]:      # the part of the printed plank behind its arrow
 			var r := _strip(nm[0], 1 if nm[1] == (s > 0.0) else -1); r = Rect2(r.position + Vector2(168, 4), r.size - Vector2(174, 8)); _quad(Vector3(a.pos.x - o.x, y + LABEL.y * 0.5, a.pos.z - o.z) + z * s * 0.065, x * s * LABEL.x * 0.5, Vector3.UP * LABEL.y * 0.5, z * s, _uv(r, 0.0), Color(1, 1, 1, 0.7), Vector2.ZERO, LABEL * 0.5)
-		y += LABEL.y + 0.04
+			_quad(Vector3(a.pos.x - o.x, y + LABEL.y * 1.5 + 0.04, a.pos.z - o.z) + z * s * 0.065, x * s * LABEL.x * 0.5, Vector3.UP * LABEL.y * 0.5, z * s, _uv(_said(word_of(nm[2], 1 if nm[1] == (s > 0.0) else -1))), Color(1, 1, 1, 0.7), Vector2(0, LABEL.y + 0.04), LABEL * 0.5)
+		y += (LABEL.y + 0.04) * 2.0
 	for t in a.tags:
 		for s in [1.0, -1.0]: _plate(t, Vector3(a.pos.x - o.x, y + TAG.y * 0.5, a.pos.z - o.z) + z * s * 0.07, z * s, 1.0, Vector2(0, y + TAG.y * 0.5 - a.low - 1.1))
 		y += TAG.y + 0.05
 func _board(a: Dictionary, o: Vector3) -> void:
-	var z := Vector3(sin(a.yaw), 0, cos(a.yaw)); var x := Vector3.UP.cross(z); var p := Vector3(a.pos.x - o.x, 0, a.pos.z - o.z); var n: int = a.planks.size()
-	for s in [-1.0, 1.0]: var f := _on(a.pos + x * s * PLANK.x * 0.37); _stick(Vector3(f.x - o.x, f.y - 0.6, f.z - o.z), a.low + a.high + 0.1, x, z, 0.06)
-	for k in n:
-		var up: float = a.high - (k + 0.5) * PLANK.y; var off := Vector2(0, up); var at: Vector3 = p + Vector3.UP * (a.low + up); var q: Dictionary = a.planks[k]
-		_quad(at + z * 0.09, x * PLANK.x * 0.5, Vector3.UP * (PLANK.y * 0.5 - 0.012), z, _uv(_strip(q.u, q.dir)), Color(1, 1, 1, 0.7), off, PLANK * 0.5)
-		_quad(at + z * 0.065, -x * PLANK.x * 0.5, Vector3.UP * (PLANK.y * 0.5 - 0.012), -z, Rect2(), Color(0.3, 0.21, 0.13, 0.0), off, PLANK * 0.5)
-		var ax := (x * cos(q.turn) - Vector3.UP * sin(q.turn)) * 0.19; var ay := (x * sin(q.turn) + Vector3.UP * cos(q.turn)) * 0.19; var b := _v.size(); _quad(at + z * 0.11 - x * (PLANK.x * 0.5 - 0.25), ax, ay, z, _uv(_extra()), Color(1, 1, 1, 0.7))
-		for m in 4: var w: Vector3 = _v[b + m] - at; _t2[b + m] = Vector2(w.dot(x), w.y + up)
+	var p := Vector3(a.pos.x - o.x, 0, a.pos.z - o.z); _stick(a.pos - o * Vector3(1, 0, 1) - Vector3.UP * 0.6, a.low + a.high + 0.15, Vector3.RIGHT, Vector3.BACK, 0.075)
+	for k in a.planks.size():
+		var up: float = a.high - (k + 0.5) * PLANK.y; var off := Vector2(0, up); var q: Dictionary = a.planks[k]; var at: Vector3 = p + Vector3.UP * (a.low + up) + q.out * 0.45; var z: Vector3 = q.out.cross(Vector3.UP)
+		for s in [1.0, -1.0]:      # the same on both sides, and the arrow follows the plank
+			var n: Vector3 = z * s; var x := Vector3.UP.cross(n); var right: float = signf(x.dot(q.out)); _quad(at + n * 0.1, x * PLANK.x * 0.5, Vector3.UP * (PLANK.y * 0.5 - 0.012), n, _uv(_strip(q.u, q.dir)), Color(1, 1, 1, 0.5), off, PLANK * 0.5)
+			var b := _v.size(); _quad(at + n * 0.115 - x * (PLANK.x * 0.5 - 0.25), -Vector3.UP * right * 0.19, x * right * 0.19, n, _uv(_extra()), Color(1, 1, 1, 0.5))
+			for m in 4: var w: Vector3 = _v[b + m] - at; _t2[b + m] = Vector2(w.dot(x), w.y + up)

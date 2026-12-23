@@ -96,13 +96,14 @@ func aim() -> Vector3:
 	return signs.along(cur, clampf(s() + dir * clampf(7.0 + main.truck.linear_velocity.length() * 1.5, 9.0, 22.0), 0.0, signs.length(cur)))
 func _end(p: Vector3) -> Vector3: var a := signs.point(cur, 0); var b := signs.point(cur, 99999); return a if a.distance_to(p) < b.distance_to(p) else b
 ## The next crossing on our way: {turn, in (metres), j}, or nothing.
-func next() -> Dictionary:
+## With ends, also the one where our own trail stops.
+func next(ends := false) -> Dictionary:
 	if cur < 0 or away > 12.0: return {}
 	var R: PackedFloat32Array = signs.trails[cur].run; var best := {}; var most: float = signs.rules.hint
 	for q in signs.stops[cur]:
-		if q.from < 0 or q.to < 0: continue
+		if (q.from if dir > 0 else q.to) < 0 or not ends and (q.to if dir > 0 else q.from) < 0: continue
 		var to := (R[q.mid] - s()) * dir; var over := (R[q.b] - s()) if dir > 0 else (s() - R[q.a])
-		if to < most and over > 2.0 and to > -4.0 and (best.is_empty() or to < best.in): best = {"in": to, "j": q.j, "turn": signs.turn(q.j, q.from if dir > 0 else q.to, q.to if dir > 0 else q.from)}
+		if to < most and (over > 2.0 or ends and (q.to if dir > 0 else q.from) < 0) and to > -4.0 and (best.is_empty() or to < best.in): best = {"in": to, "j": q.j, "from": q.from if dir > 0 else q.to, "to": q.to if dir > 0 else q.from, "turn": signs.turn(q.j, q.from, q.to) if dir > 0 and q.to >= 0 else signs.turn(q.j, q.to, q.from) if dir < 0 and q.from >= 0 else 0.0}
 	return best
 func hint() -> String:
 	if cur < 0 or away > 12.0: return ""
@@ -112,20 +113,39 @@ func hint() -> String:
 	if left() < 30.0 and not signs.trails[cur].big: return "Ends at " + e if e != "the end" else "Ends here"
 	return ""
 
-## The strip under the compass. Returns how much room it took.
+## Every way on from the crossing ahead, the trail we are on first: [{u, turn, ours}]
+func ways_on(n: Dictionary) -> Array:
+	var out := []; var C: Dictionary = signs.crossings[n.j]
+	for w in C.ways.size():
+		if w == n.from: continue
+		for x in C.ways[w].who: out.append({"u": x[0], "turn": signs.turn(n.j, n.from, w), "ours": x[0] == cur and w == n.to})
+	out.sort_custom(func(a, b): return a.ours if a.ours != b.ours else a.turn < b.turn); return out
+## The card under the compass: the trail we are on, how far along we are, and at a fork where each way goes. Returns how much room it took.
+const WIDE := 380.0
 func draw(h: Hud, x: float, y: float, yaw: float) -> float:
 	if not on(): return 0.0
 	var f := ThemeDB.fallback_font; var p: Vector3 = main.net.haul.focus().global_position
-	if note_left > 0.0: h.txt(Vector2(x, y + (62 if cur >= 0 else 20)), note, 17, Color(Hud.INK, clampf(note_left, 0.0, 1.0) * 0.85))
-	if cur < 0 or not signs.known or signs.picture() == null: return 0.0 if note_left <= 0.0 else 26.0
-	var t: Dictionary = signs.trails[cur]; var said := hint(); var far := away > 12.0; var more := "%d m away" % roundi(TrailSigns.flat(aim(), p)) if far else said
-	if more == "" and not t.big and main.side.at == t.i: more = "%d%% done" % roundi(minf(main.side.share(), 1.0) * 100)
-	if more == "": more = SideTrails.GRADE[t.stars]
-	var n := next()      # before a crossing the arrow is the one on the board
-	if not n.is_empty(): more = TrailSigns.say_turn(n.turn).capitalize().replace(" On", " on").replace(" Left", " left").replace(" Right", " right") + (" in %d m" % (roundi(n.in / 5.0) * 5) if n.in > 9.0 else " here")
-	var hot := said != "" and not far; var w1 := f.get_string_size(t.name, 0, -1, 21).x; var w := maxf(w1, f.get_string_size(more, 0, -1, 17).x + 20.0) + 114.0; var a := x - w * 0.5; h.draw_rect(Rect2(a, y, w, 46), Color(0.04, 0.05, 0.05, 0.62))
-	h.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; signs.draw_tag(h, Vector2(a + 22, y + 23), 42.0, cur)
-	h.draw_string(f, Vector2(a + 46, y + 20), t.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Hud.INK); h.draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 6.5, 0.0, Vector2(a + 53, y + 34)) * SideTrails.shape(t.stars), SideTrails.COLOR[t.stars].lightened(0.15)); h.draw_string(f, Vector2(a + 66, y + 40), more, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Hud.AMB if hot else Color(Hud.INK, 0.8))
-	var q := aim() - p; var c := Vector2(a + w - 27, y + 23); h.draw_circle(c, 20, Color(0.1, 0.12, 0.11, 0.9)); h.draw_colored_polygon(Transform2D(n.turn if not n.is_empty() and n.in > 4.0 else wrapf(atan2(q.x, -q.z) - yaw, -PI, PI), Vector2.ONE * 15.0, 0.0, c) * TrailSigns.ARROW, Hud.AMB if hot else Hud.INK)
-	if far: signs.draw_tag(h, Vector2(x + clampf(wrapf(atan2(q.x, -q.z) - yaw, -PI, PI), -1.0, 1.0) * 250, 36), 26.0, cur)      # on the compass too
-	return 52.0 + (18.0 if note_left > 0.0 else 0.0)
+	if cur < 0 or not signs.known or signs.picture() == null:
+		if note_left > 0.0: h.txt(Vector2(x, y + 20), note, 17, Color(Hud.INK, clampf(note_left, 0.0, 1.0) * 0.85))
+		return 0.0 if note_left <= 0.0 else 26.0
+	var t: Dictionary = signs.trails[cur]; var far := away > 12.0; var n := next(true); var stop: bool = not n.is_empty() and n.to < 0; var L := signs.length(cur); var a := x - WIDE * 0.5; var list := [] if n.is_empty() else ways_on(n); var high := 66.0 + (0.0 if list.is_empty() else 30.0 + list.size() * 32.0)
+	h.draw_rect(Rect2(a, y, WIDE, high), Color(0.04, 0.05, 0.05, 0.72)); h.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS; signs.draw_tag(h, Vector2(a + 28, y + 32), 52.0, cur)
+	var z := 25; while z > 14 and f.get_string_size(t.name, 0, -1, z).x > WIDE - 126.0: z -= 1
+	h.draw_string(f, Vector2(a + 58, y + 27), t.name, HORIZONTAL_ALIGNMENT_LEFT, -1, z, Hud.INK); h.draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 6.5, 0.0, Vector2(a + 65, y + 43)) * SideTrails.shape(t.stars), SideTrails.COLOR[t.stars].lightened(0.15))
+	var to := left(); var more := "%d m away" % roundi(TrailSigns.flat(aim(), p)) if far else "%s, %d m to the end" % [SideTrails.GRADE[t.stars], roundi(to / 10.0) * 10] if to > 15.0 else "The end is right here"
+	h.draw_string(f, Vector2(a + 78, y + 49), more, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(Hud.INK, 0.85))
+	if not far:      # start, halfway, end
+		var b := Rect2(a + 58, y + 56, WIDE - 120.0, 4); h.draw_rect(b, Color(1, 1, 1, 0.22)); h.draw_rect(Rect2(b.position, Vector2(b.size.x * clampf(1.0 - to / L, 0.0, 1.0), 4)), Hud.AMB)
+		for q in [0.0, 0.5, 1.0]: h.draw_rect(Rect2(b.position.x + b.size.x * q - 1.5, b.position.y - 3, 3, 10), Hud.INK)
+	var q := aim() - p; var way_ := wrapf(atan2(q.x, -q.z) - yaw, -PI, PI); var c := Vector2(a + WIDE - 32, y + 33); h.draw_circle(c, 24, Color(0.1, 0.12, 0.11, 0.9)); _arrow(h, c, n.turn if not n.is_empty() and not stop and n.in > 4.0 else way_, 18.0, Hud.INK if list.is_empty() else Hud.AMB)
+	if not list.is_empty():
+		var at := y + 66.0; h.draw_rect(Rect2(a, at, WIDE, 2), Color(Hud.AMB, 0.8)); h.draw_string(f, Vector2(a + 12, at + 22), ("Trail ends in %d m" if stop else "Fork in %d m") % (roundi(n.in / 5.0) * 5) if n.in > 7.0 else "Trail ends. From here:" if stop else "Fork", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Hud.AMB); at += 30.0
+		for w in list:
+			if w.ours: h.draw_rect(Rect2(a + 4, at, WIDE - 8, 30), Color(Hud.AMB, 0.2))
+			_arrow(h, Vector2(a + 24, at + 15), w.turn, 12.0, Hud.AMB if w.ours else Hud.INK); signs.draw_tag(h, Vector2(a + 56, at + 15), 28.0, w.u); var o: Dictionary = signs.trails[w.u]; h.draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 5.5, 0.0, Vector2(a + 82, at + 15)) * SideTrails.shape(o.stars), SideTrails.COLOR[o.stars].lightened(0.15))
+			var say := TrailSigns.say_turn(w.turn); var room := WIDE - 108.0 - f.get_string_size(say, 0, -1, 15).x; z = 19; while z > 11 and f.get_string_size(o.name, 0, -1, z).x > room - 8.0: z -= 1
+			h.draw_string(f, Vector2(a + 94, at + 22), o.name, HORIZONTAL_ALIGNMENT_LEFT, -1, z, Hud.INK); h.draw_string(f, Vector2(a + WIDE - 12.0 - f.get_string_size(say, 0, -1, 15).x, at + 21), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(Hud.INK, 0.8)); at += 32.0
+	if note_left > 0.0: h.txt(Vector2(x, y + high + 18), note, 17, Color(Hud.INK, clampf(note_left, 0.0, 1.0) * 0.85))
+	if far: signs.draw_tag(h, Vector2(x + clampf(way_, -1.0, 1.0) * 250, 36), 26.0, cur)      # on the compass too
+	return high + 6.0 + (18.0 if note_left > 0.0 else 0.0)
+func _arrow(h: Hud, c: Vector2, turn: float, big: float, col: Color) -> void: h.draw_colored_polygon(Transform2D(turn, Vector2.ONE * big, 0.0, c) * TrailSigns.ARROW, col)

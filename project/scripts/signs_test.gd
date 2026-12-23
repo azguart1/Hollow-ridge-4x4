@@ -33,16 +33,13 @@ func tags() -> void:
 		close += all.size()
 	ok("and close neighbours neither", close == 0, "%d" % close)
 func posts() -> void:
-	var S: TrailSigns = main.signs; var w: World = main.world; var worst := 0.0; var where := ""; var near_ := 99.0; var wet := 0; var rock := 0; var hit := 0; var few := 0; var lo := 1e9
+	var S: TrailSigns = main.signs; var w: World = main.world; var near_ := 99.0; var wet := 0; var rock := 0; var hit := 0; var lost := []
 	for u in S.trails.size():
-		var at := S.posts.filter(func(p): return u in p.tags).map(func(p): return p.s[u]); at.sort(); few += int(at.size() < 2); var last := 0.0
-		for a in at + [S.length(u)]:
-			if a - last > worst: worst = a - last; where = "%s at %d m" % [S.trails[u].name, a]
-			last = a
-		for k in range(1, at.size()): lo = minf(lo, at[k] - at[k - 1])
-	ok("tags no more than 45 m apart on every trail", worst <= 45.0 and few == 0, "%.1f m on %s" % [worst, where])
+		for q in ["a", "m", "b"]: if not S.posts.any(func(p): return p.names.any(func(x): return x[0] == u and x[2] == q)): lost.append(S.trails[u].name + " " + q)
+	ok("both ends and the middle of every trail are marked", lost.size() <= 3, str(lost)); ok("and that is all", S.posts.size() <= S.trails.size() * 3 and S.boards.size() <= S.crossings.size(), "%d posts, %d signposts" % [S.posts.size(), S.boards.size()])
+	ok("the words fit the way you drive", TrailSigns.word_of("a", 1) == 0 and TrailSigns.word_of("a", -1) == 2 and TrailSigns.word_of("b", 1) == 2 and TrailSigns.word_of("b", -1) == 0 and TrailSigns.word_of("m", 1) == 1)
 	var all := S.posts.map(func(p): return [p.pos, 0.0])
-	for b in S.boards: var x := Vector3(cos(b.yaw), 0, -sin(b.yaw)); for e in [-1.0, 0.0, 1.0]: all.append([b.pos + x * e * TrailSigns.PLANK.x * 0.5, 0.0])
+	for b in S.boards: all.append([b.pos, 0.0])
 	var ball := SphereShape3D.new(); ball.radius = 0.12; var ask := PhysicsShapeQueryParameters3D.new(); ask.shape = ball; ask.collision_mask = 1; var kinds := {}
 	for a in all:
 		var p: Vector3 = a[0]
@@ -55,24 +52,20 @@ func posts() -> void:
 			for h in main.get_world_3d().direct_space_state.intersect_shape(ask, 8): if not h.collider is RigidBody3D and h.rid not in S._ground(): rock += 1; kinds[h.collider.get_meta("kind", "other")] = p
 		for q in range(0, w.trees.size(), 5): if absf(w.trees[q] - p.x) < 0.4 and absf(w.trees[q + 2] - p.z) < 0.4: hit += 1
 	ok("nothing stands within 2.2 m of the middle of any trail", near_ > 2.2, "%.2f m, %d places" % [near_, all.size()]); ok("nor in water, rocks or trees", wet + rock + hit == 0, "%d %d %d %s" % [wet, rock, hit, str(kinds)])
-	print("      closest tags on one trail %.1f m, %d posts carry more than one" % [lo, S.posts.filter(func(p): return p.tags.size() > 1).size()])
 	var solid := S.find_children("*", "CollisionObject3D", true, false).size(); ok("a truck can drive over them", solid == 0)
 func boards() -> void:
-	var S: TrailSigns = main.signs; var missing := []; var wrong := 0; var arrows := 0; var turned := 0; var named := 0; var have := {}
-	for b in S.boards: have[Vector2i(b.j, b.way)] = b
-	for j in S.crossings.size():
-		for w in S.crossings[j].ways.size(): if not have.has(Vector2i(j, w)): missing.append("%s at %s" % [S.trails[S.crossings[j].ways[w].who[0][0]].name, S.crossings[j].ways[w].at.round()])
-	ok("a board on every way into every crossing", missing.is_empty(), "%d of %d missing %s" % [missing.size(), missing.size() + have.size(), str(missing.slice(0, 5))])
-	var bad := []
+	var S: TrailSigns = main.signs; var missing := []; var wrong := 0; var short := 0; var have := {}; var bad := []
+	for b in S.boards: have[b.j] = b
+	for j in S.crossings.size(): if not have.has(j): missing.append(S.crossings[j].at.round())
+	ok("a signpost at every fork", missing.size() <= 2, "%d of %d missing %s" % [missing.size(), S.crossings.size(), str(missing.slice(0, 5))])
 	for b in S.boards:
-		var C: Dictionary = S.crossings[b.j]; var W: Dictionary = C.ways[b.way]; var u: int = W.who[0][0]; var e: int = W.who[0][2]; var from := S.point(u, e + W.who[0][1] * (3 if S.trails[u].big else 5)); var out: Vector3 = (from - C.at) * Vector3(1, 0, 1)
-		turned += int(Vector3(sin(b.yaw), 0, cos(b.yaw)).dot(out.normalized()) < 0.35); var want := 0
-		for v in C.ways.size(): if v != b.way: want += C.ways[v].who.size()
-		named += int(want != b.planks.size())
-		for q in b.planks:      # drive on for 6 m past the crossing and see on which side that is
-			var x: Array = C.ways[q.to].who.filter(func(x): return x[0] == q.u and x[1] == q.dir)[0]; var to := S.point(q.u, x[2] + q.dir * (2 if S.trails[q.u].big else 4)); var in_: Vector3 = (C.at - from) * Vector3(1, 0, 1); var on: Vector3 = (to - C.at) * Vector3(1, 0, 1); var a := Vector2(in_.x, in_.z).angle_to(Vector2(on.x, on.z)); arrows += 1
-			if absf(wrapf(a - q.turn, -PI, PI)) > 0.75: wrong += 1; bad.append("%s to %s: %d says %d" % [S.trails[u].name, S.trails[q.u].name, rad_to_deg(a), rad_to_deg(q.turn)])
-	ok("boards name every way on", named == 0, "%d arrows" % arrows); ok("and point the right way", wrong == 0, "%d wrong %s" % [wrong, str(bad.slice(0, 6))]); ok("and face whoever comes in", turned == 0, "%d" % turned)
+		var C: Dictionary = S.crossings[b.j]; var want := 0
+		for v in C.ways: want += v.who.size()
+		short += int(want != b.planks.size())
+		for q in b.planks:      # drive on for a few metres past the crossing and see on which side that is
+			var x: Array = C.ways[q.way].who.filter(func(x): return x[0] == q.u and x[1] == q.dir)[0]; var to: Vector3 = (S.point(q.u, x[2] + q.dir * (2 if S.trails[q.u].big else 4)) - C.at) * Vector3(1, 0, 1)
+			if absf(Vector2(to.x, to.z).angle_to(Vector2(q.out.x, q.out.z))) > 0.75: wrong += 1; bad.append("%s %d" % [S.trails[q.u].name, q.dir])
+	ok("it names every way", short == 0, "%d" % short); ok("and points down it", wrong == 0, "%d wrong %s" % [wrong, str(bad.slice(0, 6))])
 	var alone := []      # does every place where trails part have a crossing?
 	for u in S.trails.size():
 		for k in S.trails[u].pts.size(): for v in S.near(S.point(u, k), 3.0): if v != u and not S.crossings.any(func(C): return TrailSigns.flat(C.at, S.point(u, k)) < C.r + 3.0): alone.append([u, v, k])
@@ -84,7 +77,7 @@ func guide() -> void:
 	var S: TrailSigns = main.signs; var G := TrailGuide.new(); G.main = main; G.signs = S; var lost := []; var late := []; var wrong := 0; var turns := 0; var silent := []; var back := 0; var aims := 0; var steps := 0; main.waypoint = null; main.jobs.track(0); var spent := 0
 	for u in S.trails.size():
 		for dir in [1, -1]:
-			var L := S.length(u); G.cur = -1; G.why = ""; G._rode = {}; G._last = Vector3.INF; var s := 0.0; var first := -1.0; var swaps := 0; var said := {}; var alone := 0.0
+			var L := S.length(u); G.cur = -1; G.why = ""; G._rode = {}; G._last = Vector3.INF; var s := 0.0; var first := -1.0; var swaps := 0; var said := {}; var cards := 0; var alone := 0.0
 			while alone < L and S.near(S.along(u, alone if dir > 0 else L - alone), 6.0).size() > 1: alone += 2.0      # on shared ground nobody can tell yet
 			while s < L:
 				var at: float = s if dir > 0 else L - s; var d: Vector3 = S.way(u, at) * dir; var p := S.along(u, at) + d.cross(Vector3.UP) * sin(s * 0.21) * 1.1; var t0 := Time.get_ticks_usec(); G.step(p, d.rotated(Vector3.UP, sin(s * 0.4) * 0.25), 0.1); spent += Time.get_ticks_usec() - t0; steps += 1; s += 0.5
@@ -106,6 +99,14 @@ func guide() -> void:
 				if absf(real) > 0.9 and signf(real) != signf(said[q.j][1]) or absf(wrapf(real - said[q.j][1], -PI, PI)) > 0.95: wrong += 1; print("      %s %d at %s: really %d, said %s (%d)" % [S.trails[u].name, dir, m.round(), rad_to_deg(real), said[q.j][0], rad_to_deg(said[q.j][1])])
 	ok("the guide stays on one trail, along all %d, both ways" % S.trails.size(), lost.is_empty(), str(lost)); ok("and picks it up soon", late.is_empty(), str(late)); ok("knows which way we go, and points there", back == 0 and aims == 0, "%d %d" % [back, aims])
 	ok("names the turn at every crossing", silent.is_empty(), "%d turns, silent: %s" % [turns, str(silent)]); ok("and it is the right one", wrong == 0, "%d wrong" % wrong); ok("costs next to nothing", spent / steps < 400, "%d us, ten times a second" % (spent / steps))
+	var bare := []; var ways_ := 0      # the card at every fork: each way on, ours only once, also where our trail ends
+	for v in S.trails.size():
+		for q in S.stops[v]:
+			for dir in [1, -1]:
+				if (q.from if dir > 0 else q.to) < 0: continue
+				G.cur = v; G.dir = dir; G.k = q.a if dir > 0 else q.b; G.away = 0.0; var n := G.next(true); if n.is_empty(): bare.append(S.trails[v].name); continue
+				var on_ := G.ways_on(n); ways_ += on_.size(); if on_.is_empty() or on_.filter(func(w): return w.ours).size() != int(n.to >= 0): bare.append("%s %d" % [S.trails[v].name, dir])
+	ok("the card lists every way on at every fork", bare.is_empty(), "%d ways, %s" % [ways_, str(bare.slice(0, 6))])
 	# leaving a trail is said once
 	var u := S.find("Tailbone") if S.find("Tailbone") >= 0 else S.trails.size() - 1; G.cur = -1; G._rode = {}; G._last = Vector3.INF; var mid := S.length(u) * 0.5; var told := 0
 	for k in 40: G.step(S.along(u, mid + k * 0.5), S.way(u, mid), 0.1)

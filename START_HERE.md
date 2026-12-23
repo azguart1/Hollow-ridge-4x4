@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.17 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.17.1 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.17.zip | Full source of 0.17 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.17.1.zip | Full source of 0.17.1 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -39,6 +39,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.15.1: joining over the internet through playit works. The tunnel loses datagrams over about 1200 bytes and ENet made them 1392 big; net_link.gd (a relay inside the joiner's own PC) makes ENet ask for 576 from the first message. Connection report with a Copy button on the Play together page (net_report.gd)
 - 0.16: no more freezes (warmup.gd draws every material behind the loading screen; a NEW MATERIAL MUST BE ADDED THERE). Eight volume sliders. New tire sounds per ground, K10 engine version C (owner's pick), owner's picked rock sound kept at a steady pace. Low range: about 25 mph top, all four wheels tied together, holds a crawl. High range pulls harder with speed. Automatic that does not hunt on hills, and a manual gearbox (Q and Z, or the bumpers). Drive display with four tires. Yaw gauge gone. Trucks sit lower and tip less. Rock gardens rougher, mud deeper, tire pits are boxes of loose tires you drop into with muddy water. Every trail has named signs, arrows at crossings and an on-screen guide. A map editor in the title menu, with a mud depth view, map packs (up to 8 on at once), Combine packs and Show other packs. Rain falls down
 - 0.17: vehicle editor (8 starter trucks, own .glb models, test course, saved builds show in the garage and to friends). Everything the map editor places can be sunk, raised and turned on three axes (map_pose.gd). Trigger feel page (pedals.gd): how a controller's triggers give gas, with a live picture; the gas is gentler from the start
+- 0.17.1: far fewer signs, because the owner found 1,800 too much: a post at each end and halfway, and one signpost per fork (293 in all). The card under the compass shows the trail, how far to the end, and at a fork every way on. KEEP SIGNS FEW
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
