@@ -57,3 +57,25 @@ def stick_slip(r, secs, rate, depth=.5):      # creaking: friction lets go in sm
 def fade(x, a=.004, b=.03): x = x.copy(); i = int(a * SR); j = int(b * SR); x[:i] *= np.linspace(0, 1, i) ** 2; x[-j:] *= np.linspace(1, 0, j) ** 1.5; return x
 def unit(x): return x / (np.sqrt((x ** 2).mean()) + 1e-12)
 def soft(x, k=1.0): return np.tanh(x * k) / k
+def grains(r, n, rate, dur, band, spread=.8, shape=None, rough=1.0):      # thousands of tiny crunches. dur: shortest and longest in seconds, band: lowest and highest pitch of a grain. No ring: each one is a puff of noise
+    o = np.zeros(n)
+    for k in range(int(rate * n / SR)):
+        at = int(r.random() * n); w = 1.0 if shape is None else shape[at]
+        if w < .01: continue
+        L = np.exp(r.uniform(np.log(dur[0]), np.log(dur[1]))); m = int(L * SR) + 8; f0 = np.exp(r.uniform(np.log(band[0]), np.log(band[1]))); t = np.arange(m) / SR
+        x = r.normal(size=m); a = np.exp(-6.28 * f0 * 1.5 / SR); x = _lp(x, a); x = np.diff(np.r_[0, x]) if f0 > 400 else x
+        put(o, x / (x.std() + 1e-9) * np.exp(-t / L * 4) * np.minimum(1, t / (L * .12)), at, w * np.exp(r.normal() * spread))
+    return o
+def _lp(x, a):
+    from scipy.signal import lfilter
+    return lfilter([1 - a], [1, -a], x)
+def grip(r, n, rate, hold=.75, let=.012, least=.15):      # rubber taking hold and letting go: swells, then drops. Never evenly spaced, or it would sing
+    o = np.zeros(n); at = 0.0; ends = []
+    while at < n: ends.append(at); at += SR / rate * np.exp(r.normal() * .45)
+    k = n / at; ends = [e * k for e in ends] + [n]
+    for a, b in zip(ends[:-1], ends[1:]): i, j = int(a), int(b); u = np.arange(j - i) / max(1, j - i); o[i:j] = least + (1 - least) * np.minimum(1, u / hold) ** 1.4 * np.minimum(1, (1 - u) * (j - i) / (let * SR)) * np.exp(r.normal() * .35)
+    return o
+OCT = [62, 125, 250, 500, 1000, 2000, 4000, 8000]
+def tone(x, want, reach=16.0):      # bring a sound to this balance, dB for each octave in OCT
+    f = fr(len(x)); P = np.abs(np.fft.rfft(x)) ** 2; have = np.array([10 * np.log10(P[(f > a / 1.42) & (f < a * 1.42)].sum() + 1e-9) for a in OCT]); d = np.array(want, float) - have; w = 10 ** (np.array(want) / 10); d -= (d * w).sum() / w.sum()
+    return np.fft.irfft(np.fft.rfft(x) * 10 ** (np.interp(np.log(np.maximum(f, 1)), np.log(OCT), np.clip(d, -reach, reach)) / 20) * hp(32)(f) * lp(13000)(f), len(x))

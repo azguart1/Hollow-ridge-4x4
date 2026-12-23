@@ -8,14 +8,23 @@ const UPGRADES := {
 	"engine": {"name": "Engine", "costs": [600, 1400, 3000], "about": "More power for hills"},
 	"tires": {"name": "Tires", "costs": [500, 1200, 2600], "about": "More grip in dirt, mud and snow"},
 	"lift": {"name": "Suspension lift", "costs": [700, 1500, 2800], "about": "More clearance and wheel travel"},
-	"lockers": {"name": "Diff lockers", "costs": [1600], "about": "Press L: all wheels turn together"},
+	"lockers": {"name": "Diff lockers", "costs": [1600], "about": "Press L: wheels turn together in high range too"},
 	"winch": {"name": "Winch", "costs": [1200], "about": "Hold F to pull yourself out"},
 	"armor": {"name": "Bumpers and skids", "costs": [500, 1300], "about": "Takes less damage"},
 	"snorkel": {"name": "Snorkel", "costs": [900], "about": "Drive through deeper water"},
 	"lights": {"name": "Roof light bar", "costs": [350], "about": "Press H for real night light"},
 }
-const GEARS := [3.7, 2.3, 1.5, 1.05, 0.8]
+const GEARS := [3.7, 2.35, 1.8, 1.45, 1.2]        # high range: 36, 56, 74, 92 and 110 mph at the redline
+const LOW_SET := [3.7, 2.3, 1.5]                # low range has three of its own
 const FINAL := 4.1
+const LOW := 3.32               # how much slower the wheels turn in low range. With LOW_SET and REDLINE that ends at 25 mph
+const REDLINE := 5000.0
+const HIGH_PULL := 1.45         # more twist in high range, so it gets to its top speed and holds it on a hill
+var manual := false             # the driver changes gear
+var shifted := 0.0              # seconds since the last change, and whether it was down
+var shift_down := false
+var _gain := 0.0                # smoothed acceleration along the truck
+var _was_fwd := 0.0
 
 class Wheel:
 	var hard: Vector3      # where the spring starts, on the frame
@@ -67,6 +76,11 @@ var throttle := 0.0
 var brake := 0.0
 var steer_in := 0.0
 var handbrake := false
+const CRAWL_SLOW := 0.55         # metres a second in low range: Shift, the plain key, and the trigger at nine tenths
+const CRAWL_KEY := 1.7
+const CRAWL_TOP := 3.4
+var crawl := 0.0                # the speed low range should hold, or 0 to drive as usual
+var crawl_gas := 0.0            # what it takes to hold it
 var mode := 1                   # 0 = 2H, 1 = 4H, 2 = 4L
 var locked := false
 var winching := false
@@ -130,7 +144,7 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	spring = mass * 9.81 / 4.0 / (travel * 0.42)
 	damper = 2.0 * 0.42 * sqrt(spring * mass / 4.0)
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, spec.weight_height, 0.05)
+	center_of_mass = Vector3(0, weight_y(), 0.05)
 	inertia = spec.spin * mass
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.35; pm.bounce = 0.05
@@ -168,7 +182,7 @@ func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 
 ## Cargo (jobs.gd): it squats on its springs, climbs slower and leans more. `at` is the middle of the load.
 func carry(kg: float, at: Vector3) -> void:
-	load_kg = kg; mass = spec.mass + kg; inertia = spec.spin * mass; center_of_mass = (Vector3(0, spec.weight_height, 0.05) * spec.mass + at * kg) / mass
+	load_kg = kg; mass = spec.mass + kg; inertia = spec.spin * mass; center_of_mass = (Vector3(0, weight_y(), 0.05) * spec.mass + at * kg) / mass
 ## Too broken to run until somebody patches it.
 func dead() -> bool: return damage >= 0.999
 func stalled() -> bool: return flooded or dead() or world != null and world.upkeep.fuel_on() and fuel <= 0.0
@@ -179,18 +193,21 @@ func hook_spot(p: Vector3) -> Vector3: return p.clamp(Vector3(-2, -1, -4), Vecto
 func speed() -> float:
 	return linear_velocity.dot(-global_basis.z)
 
+## Trigger to speed: most of its way is for the slow end.
+static func crawl_speed(pull: float) -> float: return lerpf(0.35, CRAWL_TOP, pow(clampf(pull / 0.92, 0.0, 1.0), 1.7))
+## Where the weight sits. A lift and big tires raise the body, but the heavy axles, wheels and skid plates stay low, and stickier tires tip a truck sooner: so upgrades bring it down.
+func weight_y() -> float: return spec.weight_height - SETTLE * (spec.lift * level("lift") + 0.07 * level("lift") + 0.05 * level("tires")) - 0.03 * level("armor")
+const SETTLE := 0.95
 func intake() -> float:
 	return world.world.river.rules.intake_snorkel if level("snorkel") > 0 else world.world.river.rules.intake
 
-func ratio() -> float:
-	var g: float = -3.6 if reverse else GEARS[gear]
-	return g * FINAL * (2.6 if mode == 2 else 1.0)
+func ratio() -> float: return ratio_of(-1 if reverse else gear)
+func ratio_of(g: int) -> float: return (-3.6 if g < 0 else LOW_SET[mini(g, 2)] if mode == 2 else GEARS[g]) * FINAL * (LOW * radius / 0.45 if mode == 2 else 1.0)
 
 func torque_at(r: float) -> float:
 	var x := (r - 2500.0) / 3400.0
 	var t: float = spec.torque * (1.0 + 0.22 * level("engine")) * (1.0 - x * x * 0.7)
-	if r > 4900.0:
-		t = 0.0
+	if r > REDLINE - 200.0: t *= clampf((REDLINE - r) / 200.0, 0.0, 1.0)
 	return max(t, 0.0) * (1.0 - 0.45 * damage)
 
 func _physics_process(dt: float) -> void:
@@ -220,6 +237,14 @@ func _physics_process(dt: float) -> void:
 			reverse = false; gear = 0; gas = throttle; stop = 0.0
 	elif brake > 0.05 and v_fwd < 0.8 and throttle < 0.05:
 		reverse = true; gear = 0; gas = brake; stop = 0.0
+	var held_back := 0.0
+	if crawl > 0.0 and mode == 2:      # hold a wheel speed: no wheelspin on the way up, no running away on the way down
+		var ws := 0.0
+		for w in wheels: ws += w.spin * radius * 0.25
+		ws *= -1.0 if reverse else 1.0; var miss := crawl - ws; crawl_gas = clampf(crawl_gas + clampf(miss, -0.5, 0.45) * dt * (1.1 if miss > 0.0 else 2.5), 0.0, 1.0)
+		gas = clampf(crawl_gas + miss * 0.35, 0.0, 1.0); held_back = clampf(-miss * 4.0 - 0.1, 0.0, 0.9)
+		if stop < 0.05: stop = held_back
+	else: crawl_gas = 0.12
 	if stalled():
 		gas = 0.0
 	elif self == world.truck: world.upkeep.burn(self, gas, dt)
@@ -244,7 +269,7 @@ func _physics_process(dt: float) -> void:
 	_springs(dt, b)
 
 	# how the engine's twist is shared between the wheels
-	var use_lock := locked and level("lockers") > 0
+	var use_lock := tied()
 	var driven := func(w: Wheel) -> bool: return mode > 0 or not w.front
 	var n := 0; var avg := 0.0; var total_load := 0.0
 	for w in wheels:
@@ -259,18 +284,16 @@ func _physics_process(dt: float) -> void:
 	var rt := ratio()
 	var wheel_rpm := absf(avg * rt) * 9.549
 	var target_rpm := maxf(wheel_rpm, 800.0 + gas * 1500.0)
-	rpm = lerpf(rpm, clampf(target_rpm, 750.0, 5000.0), 1.0 - exp(-dt * 12.0))
-	shift_wait -= dt
-	if not reverse and shift_wait <= 0.0:
-		if wheel_rpm > (4300.0 if gas > 0.6 else 3200.0) and gear < GEARS.size() - 1 and v_fwd > 2.0 and _grip_ok():
-			gear += 1; shift_wait = 0.7
-		elif wheel_rpm < 1500.0 and gear > 0:
-			gear -= 1; shift_wait = 0.35
-	var twist := torque_at(maxf(wheel_rpm, 1500.0 if gas > 0.05 else 800.0)) * gas * rt
+	rpm = lerpf(rpm, clampf(target_rpm, 750.0, REDLINE + 200.0), 1.0 - exp(-dt * 12.0))
+	shift_wait -= dt; shifted += dt; _gain = lerpf(_gain, (v_fwd - _was_fwd) / dt, 1.0 - exp(-dt * 4.0)); _was_fwd = v_fwd
+	if gear >= top_gear() and gear > 0 and mode == 2: gear = top_gear() - 1
+	if not manual and not reverse and shift_wait <= 0.0: _auto_shift(wheel_rpm, gas, v_fwd)
+	var twist := torque_at(maxf(wheel_rpm, 1500.0 if gas > 0.05 else 800.0)) * gas * rt * pull_of(v_fwd)      # the wheels get as much as before in low, it is only slower
 	if gas < 0.05 and wheel_rpm > 900.0:
 		twist = -signf(avg) * 0.16 * float(spec.torque) * absf(rt)
-	if shift_wait > 0.45 and not reverse:
-		twist *= 0.25
+	if wheel_rpm > REDLINE + 150.0 and absf(v_fwd / radius * rt) * 9.549 > REDLINE + 150.0 and signf(avg) == signf(rt): twist = -signf(avg) * 0.35 * float(spec.torque) * absf(rt)      # the engine will not turn faster: downhill it holds you
+	if shift_wait > 0.5 and not reverse:
+		twist *= 0.45
 
 	for w in wheels:
 		var t := 0.0
@@ -290,7 +313,7 @@ func _physics_process(dt: float) -> void:
 		elif idle_hold and (not winching or hook != 0 or roped):
 			bt = maxf(bt, mass * 1.6)
 		elif throttle < 0.05 and brake < 0.05 and (not winching or hook != 0 or roped) and absf(v_fwd) < (9.0 if mode == 2 else 5.0):
-			bt = maxf(bt, mass * 0.62)      # foot off the pedals: creeps to a stop, even on a hill
+			bt = maxf(bt, mass * (1.6 if mode == 2 and absf(v_fwd) < 1.5 else 0.62))      # foot off the pedals: creeps to a stop, even on a hill
 		_tire(w, t, bt, dt, b)
 	if not use_lock:
 		for a in [0, 2]:      # brakes nip a wheel that runs away, like modern traction control
@@ -303,7 +326,7 @@ func _physics_process(dt: float) -> void:
 			if driven.call(w): m += w.spin
 		m /= n
 		for w in wheels:
-			if driven.call(w): w.spin = lerpf(w.spin, m, 0.6)
+			if driven.call(w): w.spin = lerpf(w.spin, m, 0.95 if mode == 2 else 0.6)
 
 	apply_central_force(-linear_velocity * linear_velocity.length() * 0.95)
 	_winch(dt)
@@ -319,6 +342,32 @@ func _physics_process(dt: float) -> void:
 		var pain := minf((jolt - 1.7) * 0.035, hit_left); hit_left -= pain; hurt(pain)
 	last_vel = linear_velocity
 
+## In low range all four wheels are locked together and turn as one. In high range the bought lockers do it.
+func tied() -> bool: return mode == 2 or locked and level("lockers") > 0
+## Extra twist for high range comes in with speed. At a walk it would only dig holes in mud.
+func pull_of(v: float) -> float: return 2.6 / LOW if mode == 2 else lerpf(1.0, HIGH_PULL, smoothstep(3.0, 8.0, absf(v)))
+func top_gear() -> int: return LOW_SET.size() if mode == 2 else GEARS.size()
+## Push at the wheels in this gear at this speed with the pedal down, in newtons.
+func pull_in(g: int, v: float) -> float:
+	var r := ratio_of(g); return torque_at(maxf(absf(v) / radius * r * 9.549, 1500.0)) * r * pull_of(v) / radius
+## A gear up only when the next one can hold this speed on this hill, and then it stays there for a while. That is what stops it from hunting.
+func _auto_shift(now: float, gas: float, v: float) -> void:
+	var g := gear; var after: float = now * ratio_of(mini(gear + 1, top_gear() - 1)) / ratio_of(gear)
+	if gear < top_gear() - 1 and v > 1.2 and _grip_ok() and (crawl <= 0.0 or now > 3600.0):
+		var need := pull_in(gear, v) * gas - mass * _gain      # what the hill, the ground and the air take right now
+		var wants := now > lerpf(2300.0, 4300.0, clampf(gas * 1.15, 0.0, 1.0))
+		if wants and after > 1250.0 and (gas < 0.05 or pull_in(gear + 1, v) > need * 1.12 + mass * 0.12) and (not shift_down or shifted > 2.5) or now > REDLINE - 350.0 and pull_in(gear + 1, v) > need and (not shift_down or shifted > 1.5): g = gear + 1
+	if g == gear and gear > 0:
+		var up_there: float = now * ratio_of(gear - 1) / ratio_of(gear)
+		if up_there < REDLINE - 700.0 and (now < 1250.0 or gas > 0.6 and _gain < -0.3 and now < 3000.0 and (shift_down or shifted > 3.0) or gas > 0.9 and now < 2100.0 and shifted > 1.5): g = gear - 1
+	if g != gear: _to_gear(g)
+func _to_gear(g: int) -> void: shift_down = g < gear; gear = g; shifted = 0.0; shift_wait = 0.65 if not shift_down else 0.55
+## The driver's own hand on the lever. Says no when it would tear the engine apart.
+func shift(way: int) -> bool:
+	var g := clampi(gear + way, 0, top_gear() - 1)
+	if g == gear or reverse: return false
+	if way < 0 and absf(speed()) / radius * ratio_of(g) * 9.549 > REDLINE + 600.0: return false
+	_to_gear(g); return true
 func _grip_ok() -> bool:
 	var s := 0.0
 	for w in wheels:
@@ -431,7 +480,9 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	w.angle += w.spin * dt
 	f.x -= clampf(vx, -3.0, 3.0) / 3.0 * w.load * (0.012 + w.drag)
 	if w.thick > 0.0: f += Vector2(-clampf(vx / 0.25, -1.0, 1.0) * w.thick, w.pull * clampf(absf(vx), 0.0, 1.0)) * w.load      # plowing through mud
-	apply_force(fwd * f.x + side * f.y, rel)
+	# at speed the sideways grip pulls a bit higher up, so a hard swerve slides before it rolls. At a crawl nothing changes
+	var high := maxf(0.0, (global_basis * center_of_mass - rel).dot(b.y)) * 0.4 * clampf((linear_velocity.length() - 3.0) / 7.0, 0.0, 1.0)
+	apply_force(fwd * f.x, rel); apply_force(side * f.y, rel + b.y * high)
 	if w.on: w.on.apply_force(-(fwd * f.x + side * f.y), w.hit - w.on.global_position)
 
 func winch_attach() -> bool:

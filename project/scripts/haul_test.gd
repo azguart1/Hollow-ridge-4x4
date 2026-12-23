@@ -156,7 +156,7 @@ func _speed_on(t: Truck, m: Trailer) -> float: return (t.linear_velocity - m.spe
 
 ## Two players: the host owns the trailer, Ben brings the truck. Run at normal speed, best through a slow connection.
 func duo() -> void:
-	var host := bot.arg("haul2") == "host"; who = "Host: " if host else "Ben:  "; var net: Net = main.net; var t: Truck = main.truck; haul = net.haul; bot.active = true; main.settings.name = "Aram" if host else "Ben"
+	var host := bot.arg("haul2") == "host"; who = "Host: " if host else "Ben:  "; var net: Net = main.net; var t: Truck = main.truck; haul = net.haul; bot.active = true; main.settings.name = "Sam" if host else "Ben"
 	var wait := func(s: float) -> void: await get_tree().create_timer(s).timeout
 	var sync := func(n: int) -> void: idle(); net.rpc("_test_step", n); ok("step %d" % n, await bot.until(func(): return net.test_step >= n, 90.0)) if n == 1 else await bot.until(func(): return net.test_step >= n, 90.0); step_ = n; await wait.call(0.4)
 	if host: main.save.money = 9000; main.save.up = {"ridgeback": {"engine": 1, "tires": 1}}; main.respawn_truck(true); haul.buy(); haul.mine.put_on_ground(30, -108, PI); main.menu._host()
@@ -330,7 +330,7 @@ func tiller() -> void:
 
 ## Two players and The Tiller: -- --seat2=host and -- --seat2=ADDRESS
 func seat_duo() -> void:
-	var host := bot.arg("seat2") == "host"; who = "Host: " if host else "Ben:  "; var net: Net = main.net; var t: Truck = main.truck; haul = net.haul; bot.active = true; main.jobs.quiet = true; main.jobs.wipe(); main.settings.name = "Aram" if host else "Ben"; main.settings.fuel = false
+	var host := bot.arg("seat2") == "host"; who = "Host: " if host else "Ben:  "; var net: Net = main.net; var t: Truck = main.truck; haul = net.haul; bot.active = true; main.jobs.quiet = true; main.jobs.wipe(); main.settings.name = "Sam" if host else "Ben"; main.settings.fuel = false
 	var wait := func(s: float) -> void: await get_tree().create_timer(s).timeout
 	var sync := func(n: int) -> void:
 		net.rpc("_test_step", n); await bot.until(func(): return net.test_step >= n, 90.0); await wait.call(0.5)

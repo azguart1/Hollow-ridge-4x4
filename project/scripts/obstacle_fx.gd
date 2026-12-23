@@ -2,6 +2,7 @@ class_name ObstacleFx
 extends Node3D
 ## What rocks and logs sound, feel and look like: thuds, scraping, creaking wood, bark chips, stone dust and rumble. Only for the truck we drive.
 
+const HITS := {"drop": "tires", "knock": "wood", "creak": "wood"}
 var o: Obstacles
 var snd := {}
 var chips: CPUParticles3D
@@ -14,9 +15,8 @@ var _rub := 0.0                # how hard the body drags over something
 var _wood := false
 
 func _ready() -> void:
-	for k in ["thud", "knock", "creak", "scrape"]:
-		var p := AudioStreamPlayer.new(); p.stream = SoundBank.loop("body", k) if k == "scrape" else SoundBank.takes("body" if k == "thud" else "wood", k, 1.06); add_child(p); snd[k] = p
-		if k == "scrape": p.volume_db = -60.0; p.play()
+	for k in HITS: var p := AudioStreamPlayer.new(); p.stream = SoundBank.takes(HITS[k], k, 1.06); p.bus = SoundBank.bus_of(HITS[k]); p.max_polyphony = 3; add_child(p); snd[k] = p
+	for k in ["wood", "body"]: var p := AudioStreamPlayer.new(); p.stream = SoundBank.loop(k, "scrape"); p.bus = SoundBank.bus_of(k); p.volume_db = -60.0; add_child(p); p.play(); p.stream_paused = true; snd["scrape_" + k] = p
 	chips = _spray(26, 0.9); var b := BoxMesh.new(); b.size = Vector3(0.05, 0.015, 0.09); var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 1.0; b.material = m; chips.mesh = b
 	chips.angular_velocity_max = 700.0; chips.initial_velocity_max = 3.6; chips.gravity = Vector3(0, -9.0, 0); chips.scale_amount_min = 0.5; chips.scale_amount_max = 1.7
 	puff = _spray(14, 1.1); puff.mesh = o.main.dust.mesh.duplicate(); puff.mesh.size = Vector2(0.7, 0.7); puff.mesh.material = puff.mesh.material.duplicate(); puff.color_ramp = o.main.dust.color_ramp; puff.gravity = Vector3(0, 0.15, 0); puff.initial_velocity_max = 1.1; puff.scale_amount_min = 0.5; puff.scale_amount_max = 1.5
@@ -35,18 +35,20 @@ func _physics_process(dt: float) -> void:
 		if w.kind != "" and w.grounded:
 			if jump > 1.6 or _was[i] == "" and v > 1.5:      # rolled onto an edge, or landed on it
 				var s := clampf(maxf(jump, 1.0) * 0.12 + v * 0.05, 0.1, 1.0)
-				if w.kind == "tire": _play("thud", -18.0 + s * 10.0, 0.75 - s * 0.15, 180)
-				elif w.kind == "log": _play("knock", -17.0 + s * 12.0, 1.15 - s * 0.3, 160)
-				else: _play("thud", -17.0 + s * 12.0, 1.2 - s * 0.35, 140)
+				# rubber on rock hardly makes a sound: a soft low thump, and only when it really drops. Old tires: truck_sounds.gd
+				if w.kind == "log": _play("knock", -25.0 + s * 17.0, 1.05 - s * 0.25, 220)
+				elif w.kind == "rock" and jump > 2.2: _play("drop", -27.0 + minf(jump * 2.6, 17.0), 1.12 - s * 0.3, 260)
 				if s > 0.25: o.main.rumble(s * 0.35, s * 0.3, 0.09)
 			if w.slip > 1.8 and w.load > 300.0 and w.slip > hard: hard = w.slip; throwing = w.kind; where = w.hit
-			if w.kind == "log" and w.load > t.mass * 3.2 and v > 0.05 and v < 2.5: _play("creak", -13.0, 0.9, 1500)
+			if w.kind == "log" and w.load > t.mass * 3.2 and v > 0.05 and v < 2.5: _play("creak", -17.0, 0.9, 4500)
 		_was[i] = w.kind
 	_rub = move_toward(_rub, 0.0, dt * 5.0)
 	if v > 0.15 and o.rough(t):
 		for b in t.get_colliding_bodies():
 			if b.has_meta("kind"): _rub = minf(_rub + dt * 14.0, 1.0); _wood = b.get_meta("kind") == "log"
-	snd.scrape.volume_db = lerpf(snd.scrape.volume_db, -60.0 if _rub < 0.05 else (-24.0 if _wood else -19.0) + minf(v * 3.0, 9.0), 1.0 - exp(-dt * 14.0)); snd.scrape.pitch_scale = (0.55 if _wood else 0.85) + minf(v * 0.08, 0.4)
+	for k in ["wood", "body"]:      # wood under the frame, or steel on stone
+		var p: AudioStreamPlayer = snd["scrape_" + k]; var want := -60.0 if _rub < 0.05 or _wood != (k == "wood") else (-26.0 if _wood else -25.0) + minf(v * 3.0, 9.0)
+		p.volume_db = lerpf(p.volume_db, want, 1.0 - exp(-dt * 14.0)); p.pitch_scale = 0.82 + minf(v * 0.05, 0.3); p.stream_paused = p.volume_db < -57.0
 	if _rub > 0.3 and v > 0.4: o.main.rumble(0.12, minf(v * 0.08, 0.3), 0.06)
 	var col := Color.WHITE
 	if throwing != "" and o.types.kinds.has(throwing): var c: Array = o.types.kinds[throwing].chips; col = Color(c[0], c[1], c[2])

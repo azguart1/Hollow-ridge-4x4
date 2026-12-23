@@ -45,7 +45,7 @@ func _ready() -> void:
 	jobs = Jobs.new(); jobs.name = "Jobs"; jobs.main = main; jobs.net = self; main.jobs = jobs; add_child(jobs)
 	report = NetReport.new(); report.name = "Report"; report.net = self; add_child(report)
 	multiplayer.peer_connected.connect(_steady)
-	multiplayer.connected_to_server.connect(func(): _linked = true; report.reach("answer"); report.reach("linked"); _hello.rpc_id(1, version(), my_info()))
+	multiplayer.connected_to_server.connect(func(): _linked = true; report.reach("answer"); report.reach("linked"); _say_hello())
 	multiplayer.connection_failed.connect(func(): _dead = true)
 	multiplayer.server_disconnected.connect(_cut_off)
 	multiplayer.peer_disconnected.connect(_gone)
@@ -67,13 +67,39 @@ func me() -> int:      # remembered, because the link can be gone a moment befor
 	return _id if on else 1
 func my_info() -> Dictionary:
 	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck), "tag": jobs.me()}
+func _say_hello() -> void: var i := my_info(); i.packs = MapPacks.list_hash(); _hello.rpc_id(1, version(), i)
+## The game listens on PORT. "0.0.0.0" is the plain old kind of internet, which every tunnel uses; "*" also takes the new kind, but some PCs never deliver to that.
+const WAYS := ["0.0.0.0", "*"]
+var port_now := 0               # where we really listen
+var deaf := ""                  # what is wrong with it, in plain words, or ""
 func host() -> bool:
-	leave()
-	var p := ENetMultiplayerPeer.new()
-	if p.create_server(PORT, MAX - 1) != OK:
-		note = "Could not host. Another game or program is already using port %d." % PORT; return false
-	multiplayer.multiplayer_peer = p; on = true; hosting = true; note = ""; players = {1: my_info()}; report.start(true)
+	leave(); port_now = PORT
+	if not _listen(WAYS[0], PORT) and not _listen(WAYS[1], PORT):
+		note = "Port %d is already used by another program on this PC. Close it (another game's server, maybe, or a second copy of this one) and try again." % PORT; return false
+	on = true; hosting = true; note = ""; players = {1: my_info()}; report.start(true); _hear_ourselves(_try)
 	return true
+func _listen(way: String, port: int) -> bool:
+	var p := ENetMultiplayerPeer.new(); p.set_bind_ip(way)
+	if p.create_server(port, MAX - 1) != OK: return false
+	multiplayer.multiplayer_peer = p; port_now = port; return true
+## Knock on our own door. When nothing comes in, no friend can get in either: another program may be sitting on the port, or this PC does not deliver to it.
+func _hear_ourselves(mine: int) -> void:
+	deaf = ""
+	for way in WAYS:
+		if way != WAYS[0]:
+			if players.size() > 1 or multiplayer.get_peers().size() > 0: return
+			multiplayer.multiplayer_peer.close()
+			if not _listen(way, PORT): report.add("Listening the other way did not work"); break
+		var got := 0
+		for k in 4:
+			var u := PacketPeerUDP.new(); u.connect_to_host("127.0.0.1", PORT + (1 if "--deaf" in OS.get_cmdline_user_args() else 0)); u.put_packet(PackedByteArray([0, 0, 0])); report.own += 1; await get_tree().create_timer(0.35, true, false, true).timeout; u.close()
+			if mine != _try or not hosting: return
+			got = report.count_heard()
+			if got > 0: break
+		if got > 0: report.add("This PC hears its own knock (%s)" % way); main.menu.net_changed(); return
+		report.add("This PC does not hear its own knock (%s)" % way)
+	deaf = "This PC does not deliver anything to port %d, so nobody can join. Most likely another program is using that port: close other games and servers, or restart the PC, and host again." % PORT
+	report.add(deaf); main.hud.toast("Nobody can join yet", "Something else is using port %d. See Play together" % PORT, 9.0); main.menu.net_changed()
 ## Whatever was pasted, as [name or number, port], or [] when there is no address in it.
 static func address_of(s: String) -> Array:
 	var clean_ := ""
@@ -128,13 +154,13 @@ func _look_up(where: String, port: int, mine: int) -> void:
 func _knock(ip: String, port: int, mine: int) -> String:
 	for direct in [false, true]:
 		_unlink(); _dead = false; var p := ENetMultiplayerPeer.new(); link = NetLink.new()
-		if direct or not link.open(ip, port): link = null; report.add("Without the link")
+		if direct or not link.open(ip, port): link = null; report.add("Without small pieces: this PC would not let the game talk to itself")
 		if p.create_client("127.0.0.1" if link else ip, link.port if link else port) != OK: _unlink(); continue
-		multiplayer.multiplayer_peer = p; _tell("Connecting..."); var t := Time.get_ticks_msec(); var stop := t + 12000; var heard := false
+		multiplayer.multiplayer_peer = p; _tell("Connecting..."); var t := Time.get_ticks_msec(); var stop := t + 12000; var heard := false; var frames := 0
 		while mine == _try and not on and not _dead and Time.get_ticks_msec() < stop:
-			await get_tree().process_frame
+			await get_tree().process_frame; frames += 1
 			if (link and link.first > 0 or _linked) and not heard and mine == _try: heard = true; stop = Time.get_ticks_msec() + 40000; report.reach("answer"); _tell("Your friend's game answered. Getting in...")
-			if link and link.sent == 0 and Time.get_ticks_msec() > t + 3000: break      # something on this PC keeps us from talking to ourselves: go without
+			if link and link.sent == 0 and frames > 60 and Time.get_ticks_msec() > t + 3000: break      # and we were not just busy loading: something on this PC keeps us from talking to ourselves: go without
 		if mine != _try or on: return ""
 		if link == null or link.sent > 0: break
 	if report.reached.has("answer"): return "Your friend's game answered, but we did not get in: the player list never came through. Try again. If it keeps happening, both send each other the report."
@@ -182,6 +208,11 @@ func _hello(v: String, info: Dictionary) -> void:
 		await get_tree().create_timer(1.0).timeout
 		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
+	var other := MapPacks.missing(MapPacks.list_hash(), info.get("packs"))      # everybody needs the same map packs
+	if other != "":
+		_refused.rpc_id(id, other); await get_tree().create_timer(1.0).timeout
+		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
+		return
 	var fresh_face := not players.has(id); players[id] = clean(info)
 	if fresh_face: report.guest(id, "players")
 	_share_players()
@@ -221,7 +252,7 @@ func _gone(id: int) -> void:
 func push_info() -> void:
 	if not on: return
 	if hosting: players[1] = my_info(); _share_players()
-	else: _hello.rpc_id(1, version(), my_info())
+	else: _say_hello()
 func color(id: int) -> Color:
 	var k := players.keys(); k.sort(); return COLORS[maxi(k.find(id), 0) % COLORS.size()]
 func who(id: int) -> String: return players[id].name if players.has(id) else "the " + jobs.victims[id].spec.name if jobs.victims.has(id) else "Someone"
@@ -236,7 +267,7 @@ func _make_ghost(id: int) -> void:
 	g.setup(main, i.truck, i.up, main.PAINTS[clampi(i.paint, 0, main.PAINTS.size() - 1)], 0.0); g.collision_layer = 0; g.collision_mask = 0
 	g.set_meta("info", i.duplicate(true)); g.visible = snaps.has(id); ghosts[id] = g
 	var l := Label3D.new(); l.name = "Tag"; l.text = i.name; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.fixed_size = true; l.pixel_size = 0.0011; l.font_size = 30; l.outline_size = 10; l.position.y = 2.5; l.modulate = color(id); l.no_depth_test = true; g.add_child(l)
-	var s := AudioStreamPlayer3D.new(); s.name = "Engine"; var own := EngineSound.new(SoundBank.engine_of(g)); s.stream = own.stream; s.set_meta("own", own); s.unit_size = 7.0; s.max_distance = 140.0; s.volume_db = -8.0; g.add_child(s); s.play()
+	g.set_meta("engine", EngineSound.new(SoundBank.engine_of(g)).start(g, false))
 	var c := MeshInstance3D.new(); c.name = "Cable"; c.top_level = true; c.mesh = ImmediateMesh.new(); c.material_override = main.cable.material_override; g.add_child(c)
 	haul.greet.call_deferred(id)      # after the player list has gone out, or they would not know who is talking
 func _send() -> void:
@@ -289,7 +320,7 @@ func _move_ghosts(dt: float) -> void:
 func _dress_ghosts() -> void:
 	for id in ghosts:
 		var g: Truck = ghosts[id]
-		var e: AudioStreamPlayer3D = g.get_node("Engine"); var own: EngineSound = e.get_meta("own"); var dt := get_physics_process_delta_time() if Engine.is_in_physics_frame() else get_process_delta_time(); own.run(dt, e, g.rpm, own.guess(g.rpm, dt), g.visible and not g.stalled(), 4.0)
+		var own: EngineSound = g.get_meta("engine"); var dt := get_physics_process_delta_time() if Engine.is_in_physics_frame() else get_process_delta_time(); own.hear(g.global_position, main.cam, dt); own.run(dt, g.rpm, own.guess(g.rpm, dt), g.visible and not g.stalled(), 4.0)
 		main.draw_cable(g, g.get_node("Cable").mesh)
 		var far: float = g.global_position.distance_to(main.truck.global_position); g.get_node("Tag").text = players[id].name + trouble(g) + ("   %d m" % roundi(far) if far > 60 else "")
 func trouble(g: Truck) -> String: return "   rolled over" if Crew.rolled(g) else "   broken down" if g.dead() else "   flooded" if g.flooded else "   out of fuel" if g.stalled() else ""

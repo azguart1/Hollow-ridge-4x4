@@ -14,6 +14,7 @@ const BUILT := {"engine": 2, "tires": 2, "lift": 2, "lockers": 1, "winch": 1}
 func solo() -> void:
 	await wait(5); main.menu._go(); bot.active = true; main.settings.fuel = false; main.jobs.quiet = true
 	var only: String = bot.arg("only")
+	if only == "pitout": await pitout(); get_tree().quit(); return
 	if only == "steep": await steep()
 	elif only == "drive": await drive_all()
 	elif only == "pits": await pits()
@@ -107,6 +108,15 @@ func pictures(dir: String) -> void:
 			while (t.global_position - m).dot(way) < -0.6 and n < 1400: t.throttle = clampf((1.6 - t.speed()) * 0.7 + 0.25, 0, 1); await get_tree().physics_frame; n += 1
 			await see.call("yard_%d" % k, t.global_position + way * 5.6 - sd * 4.2 + Vector3.UP * 1.9, t.global_position - Vector3.UP * 0.5); await see.call("yard_%d_low" % k, t.global_position + way * 2.4 - sd * 2.9 + Vector3.UP * 0.4, t.global_position + way * 1.4 - Vector3.UP * 0.6); t.throttle = 0.0
 		get_tree().quit(); return
+	if bot.arg("pit") != "":      # --pit="Tailbone,Hog Wallow": a tire pit empty and with a truck in it
+		for i in S.list.size():
+			if not str(S.list[i].name) in bot.arg("pit").split(","): continue
+			for z in S.list[i].pits:
+				if z[0] != "tirepit": continue
+				var a := S.point(i, int(z[1] / 2.0) - 1); var b := S.point(i, int(z[1] / 2.0) + 1); var m := (a + b) * 0.5; var f := ((b - a) * Vector3(1, 0, 1)).normalized(); var r := f.cross(Vector3.UP); main.set_process(false); main.hud.visible = false; var cm: Camera3D = main.cam; main.world.tree_mat.set_shader_parameter("target", m)
+				t.place(m - f * 40.0 + Vector3.UP * 3.0, 0.0); cm.global_position = m - f * 9.0 + Vector3.UP * 5.5 + r * 2.0; cm.look_at(m); await wait(12); await snap.call("pit_%d_a" % i)
+				t.place(m + Vector3.UP * 1.6, atan2(-f.x, -f.z)); await wait(150); cm.global_position = m + f * 7.5 + Vector3.UP * 3.2 - r * 3.0; cm.look_at(m); await wait(6); await snap.call("pit_%d_b" % i)
+		get_tree().quit(); return
 	for nm in want:
 		if bot.arg("only") != "" and not nm in bot.arg("only").split(","): continue
 		var i: int = want[nm][0]; var k: int = maxi(want[nm][1] - 3, 1); var up := 1 if S.point(i, k + 6).y >= S.point(i, k).y or nm == "sign" else -1; k = want[nm][1] - 3 * up if nm != "sign" else 1; var p := S.point(i, k); var q := S.point(i, k + 2 * up) - p
@@ -169,3 +179,24 @@ func film() -> void:
 			await get_tree().physics_frame; time += 1.0 / 120.0
 		main.set_process(true)
 	get_tree().quit()
+## Drop into the middle of every tire pit, stop, and get out again, both ways, with trucks a player would bring: -- --side --only=pitout [--truck=xj]
+func pitout() -> void:
+	var S: SideTrails = main.side; var bad := []; var n := 0; var slowly := 0; var times := []
+	for i in S.list.size():
+		for p in S.list[i].get("pits", []):
+			if p[0] != "tirepit": continue
+			var k := int(p[1] / 2.0); var a := S.point(i, k - 1); var b := S.point(i, k + 1); var mid := (a + b) * 0.5; var way := (b - a) * Vector3(1, 0, 1); way = way.normalized()
+			for dir in [1.0, -1.0]:
+				use(bot.arg("truck") if bot.arg("truck") != "" else ["", "ridgeback", "ridgeback", "xj", "yj"][int(S.list[i].stars)], {} if bot.arg("stock") != "" else BUILT); main.obstacles.scatter_logs(5); var t: Truck = main.truck; idle(); t.mode = 2; t.locked = t.level("lockers") > 0; var f: Vector3 = way * dir
+				t.place(Vector3(mid.x, main.world.height(mid.x, mid.z) + 1.9, mid.z), atan2(-f.x, -f.z)); await wait(240); var time := 0.0; var back := 0.0; var last := t.global_position; var still := 0.0; var push := 0.0; var out := false; var tries := 0
+				while time < 90.0 and not out:
+					var far := (t.global_position - mid).dot(f); var goal := mid + f * (far + 5.0) if absf(far) < float(p[2]) * 0.4 else S.point(i, k + int(roundf((far + 5.0) * dir / 2.0))); var loc := t.global_transform.affine_inverse() * goal; var dt := 1.0 / 120.0; time += dt
+					if back > 0.0: back -= dt; t.throttle = 0.0; t.brake = 0.8; t.steer_in = sin(time * 3.0) * 0.6
+					else:
+						t.brake = 0.0; t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2 + (sin(time * 5.0) * 0.4 if still > 1.0 else 0.0), -1, 1); t.throttle = clampf((2.6 + push - t.speed()) * 0.7 + 0.35, 0.0, 1.0); still += dt
+						if t.global_position.distance_to(last) > 1.2: last = t.global_position; still = 0.0
+						if still > 3.5: back = 1.7; still = 0.0; push = minf(push + 0.8, 4.0); tries += 1; last = t.global_position
+					out = far > float(p[2]) * 0.5 + (8.0 if dir > 0.0 else 5.5); await get_tree().physics_frame
+				n += 1; slowly += int(time > 9.0); times.append(time); if not out: bad.append("%s %s" % [S.list[i].name, "forward" if dir > 0 else "back"])
+				print("PIT %-18s %s  %s in %.0f s, %d tries, damage %.2f" % [S.list[i].name, "forward" if dir > 0 else "back   ", "out" if out else "STUCK", time, tries, t.damage])
+	idle(); times.sort(); print("CHECK %s you can get out of every tire pit  %d of %d, middle %.0f s, %d took a fight %s" % ["ok  " if bad.is_empty() else "FAIL", n - bad.size(), n, times[times.size() / 2], slowly, bad])

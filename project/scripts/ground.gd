@@ -30,6 +30,9 @@ func start(w: World) -> void:
 	_task = WorkerThreadPool.add_task(_build)
 func finish() -> void:      # wait for the background work; safe to call twice
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+## Stop halfway: a map pack (editor/map_layer.gd) is about to change the ground, and will start it again.
+var _stop := false
+func cancel() -> void: _stop = true; finish(); _stop = false; ready = false; _wet.clear()
 func check() -> bool:
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task): finish()
 	return ready
@@ -39,6 +42,7 @@ static func middle(c: int) -> Vector2: return Vector2((c % N + 0.5) * CELL - HAL
 func _build() -> void:
 	var t := N * N; slope.resize(t); open.resize(t); trail.resize(t); trail.fill(9999.0)
 	for i in t:
+		if _stop: return
 		var m := middle(i); var a := world.height(m.x - 2, m.y); var b := world.height(m.x + 2, m.y); var c := world.height(m.x, m.y - 2); var d := world.height(m.x, m.y + 2)
 		var s := sqrt((a - b) * (a - b) + (c - d) * (c - d)) * 0.25; slope[i] = s
 		var y := (a + b + c + d) * 0.25
@@ -68,7 +72,9 @@ func _build() -> void:
 			if nx < 0 or nz < 0 or nx >= N or nz >= N: continue
 			var j := nz * N + nx
 			if open[j] == 1: open[j] = 2; todo.append(j)
-	_paths(); _climbs(); ready = true
+	if not _stop: _paths()
+	if not _stop: _climbs()
+	ready = not _stop
 func _block(x: float, z: float, r: float) -> void:
 	var n := ceili(r / CELL); var at := Vector2(x, z)
 	for dx in range(-n, n + 1):
@@ -78,6 +84,7 @@ func _block(x: float, z: float, r: float) -> void:
 func _paths() -> void:
 	_star = AStarGrid2D.new(); _star.region = Rect2i(0, 0, N, N); _star.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES; _star.update()
 	for i in N * N:
+		if _stop: return
 		var c := Vector2i(i % N, i / N)
 		if open[i] != 2: _star.set_point_solid(c)
 		else: _star.set_point_weight_scale(c, 1.0 + slope[i] * slope[i] * 14.0 + (0.0 if trail[i] < 3.0 else 0.35))
@@ -130,6 +137,7 @@ func _climbs() -> void:
 	_hard = AStarGrid2D.new(); _hard.region = Rect2i(0, 0, N, N); _hard.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES; _hard.update(); var tree := {}
 	for k in range(0, world.trees.size(), 5): tree[cell(world.trees[k], world.trees[k + 2])] = true
 	for i in N * N:
+		if _stop: return
 		var c := Vector2i(i % N, i / N)
 		if open[i] != 2 and (slope[i] > 0.78 or tree.has(i) or world.height(middle(i).x, middle(i).y) < world.water + 0.4): _hard.set_point_solid(c)
 		else: _hard.set_point_weight_scale(c, 1.0 + slope[i] * slope[i] * 20.0 + (0.0 if open[i] == 2 else 0.8))

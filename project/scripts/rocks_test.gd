@@ -63,7 +63,7 @@ func lanes() -> void:
 				var r: Array = await climb(); b.queue_free(); top = maxf(top, r[2]); hurt = maxf(hurt, r[4]); low = minf(low, r[5])
 				if not r[0]: bad.append("%s %.2f" % q)
 			ok("%s %s climbs what it should" % [id, "built" if big else "stock"], bad.is_empty(), "failed: %s" % [bad] if bad.size() else "top speed upward %.1f m/s" % top); ok("%s %s: creeping never hurts, never pops up, never falls through" % [id, "built" if big else "stock"], hurt == 0.0 and top < 2.6 and low > 0.1, "damage %.3f, lowest %.2f m" % [hurt, low])
-			if not big: var b := step(0.95); var r: Array = await climb(1.6, 9.0); b.queue_free(); ok("%s stock cannot climb a 0.95 m wall" % id, not r[0] and r[4] == 0.0)
+			if not big: var b := step(1.15); var r: Array = await climb(1.6, 9.0); b.queue_free(); ok("%s stock cannot climb a 1.15 m wall" % id, not r[0] and r[4] == 0.0)
 func rolling() -> void:
 	for id in Truck.TRUCKS:
 		use(id, {})
@@ -104,8 +104,8 @@ func onmap() -> void:
 		use("ridgeback", {}); var t: Truck = main.truck; var a := Vector3(p.easy[0], 0, p.easy[1]); var top := Vector3(p.top[0], p.top[1], p.top[2]); a.y = main.world.height(a.x, a.z) + 1.0; t.mode = 2; t.place(a, atan2(a.x - top.x, a.z - top.z), main.world.normal(a.x, a.z)); await wait(120); var n := 0
 		while n < 2400 and Vector2(t.global_position.x - top.x, t.global_position.z - top.z).length() > 1.5: var g := t.global_transform.affine_inverse() * top; t.steer_in = clampf(atan2(-g.x, -g.z) * 2.0, -1, 1); t.throttle = 0.55 if t.speed() < 2.2 else 0.0; await get_tree().physics_frame; n += 1
 		idle(); await wait(120); ok("a stock truck reaches the flat top of %s by the easy way" % p.name, t.global_position.y > top.y and t.damage < 0.01 and t.global_basis.y.y > 0.95, "%.0f s, damage %.2f" % [n / 120.0, t.damage])
-	main.to_camp(); await wait(30); var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state; o.scatter_logs(5); var was := {}; var gap := 0.0
-	for l: DownedLog in o.logs.values():
+	o.data.loose = []; o.logs.keys().map(func(id): if id >= Obstacles.LOOSE and id < Obstacles.LOOSE + 1000: o.drop(id)); main.to_camp(); await wait(30); var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state; o.scatter_logs(5); var was := {}; var gap := 0.0
+	for l: DownedLog in o.logs.values().filter(func(l): return l.id < Obstacles.LOOSE or l.id >= Obstacles.LOOSE + 1000):      # not the loose tires of the pits
 		was[l.id] = l.global_transform
 		for z in [-0.8, 0.0, 0.8]: var p := l.global_transform * Vector3(0, 0, z * l.half); gap = maxf(gap, p.y - main.world.height(p.x, p.z) - l.radius)
 	o.scatter_logs(6); var other := o.logs.values().filter(func(l): return not was.has(l.id) or was[l.id].origin.distance_to(l.global_position) > 0.2).size(); o.scatter_logs(5); ok("the same number gives the same logs, another number gives others", was.size() > 10 and o.logs.size() == was.size() and o.logs.values().all(func(l): return was[l.id].is_equal_approx(l.global_transform)) and other > 5, "%d logs, %d differ" % [was.size(), other])

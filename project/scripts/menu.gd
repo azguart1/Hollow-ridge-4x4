@@ -24,7 +24,7 @@ func pad_mode() -> void:
 func pad_button(b: JoyButton) -> void:
 	if b == JOY_BUTTON_B or b == JOY_BUTTON_START or (b == JOY_BUTTON_BACK and page == "map"): back()
 	elif page == "map" and b == JOY_BUTTON_A: map_rect.mark(map_rect.aim)
-	elif page == "map" and b == JOY_BUTTON_X: main.waypoint = null; main.jobs.track(0)
+	elif page == "map" and b == JOY_BUTTON_X: map_rect.clear()
 func _buttons() -> Array: return holder.find_children("*", "Button", true, false)
 ## Buying something redraws the page: stay on the same button.
 func _refocus(i: int) -> void:
@@ -38,8 +38,10 @@ func _open(p: String) -> int:
 	return was
 func back() -> void:
 	if page == "title": return
-	if page == "help" and main.state == "title": show_title(); return
-	if page in ["help", "log"]: show_pause(); return
+	if PacksPage.back(self): return      # map packs
+	if page == "credits": show_sound(); return
+	if page in ["help", "sound"] and main.state == "title": show_title(); return
+	if page in ["help", "log", "sound"]: show_pause(); return
 	if page == "trailers": show_garage(); return
 	if page == "saves" or page == "together":
 		if page == "together": _keep_fields()
@@ -59,7 +61,7 @@ func _col(x: float, y: float, w: float) -> VBoxContainer:
 func show_title() -> void:
 	_open("title"); main.state = "title"
 	var g := TextureRect.new(); var gt := GradientTexture2D.new(); var gr := Gradient.new(); gr.set_color(0, Color(0.03, 0.05, 0.04, 0.88)); gr.set_color(1, Color(0.03, 0.05, 0.04, 0)); gt.gradient = gr; g.texture = gt; g.set_anchors_and_offsets_preset(PRESET_LEFT_WIDE); g.custom_minimum_size.x = 780; g.stretch_mode = TextureRect.STRETCH_SCALE; holder.add_child(g)
-	var v := _col(90, 170, 360); _label(v, "HOLLOW RIDGE", 82, Color(1, 0.86, 0.6)); _label(v, "4x4", 58, Color(1, 0.6, 0.22)); _label(v, "Find your own way up.", 22)
+	var v := _col(90, 76, 360); _label(v, "HOLLOW RIDGE", 82, Color(1, 0.86, 0.6)); _label(v, "4x4", 58, Color(1, 0.6, 0.22)); _label(v, "Find your own way up.", 22)
 	var s := Control.new(); s.custom_minimum_size.y = 24; v.add_child(s)
 	var used: bool = main.used(main.slot)
 	var b := _btn(v, "Keep driving   (Save %d)" % main.slot if used else "Start driving", func(): _go() if used else _play_slot(main.slot)); b.grab_focus()
@@ -69,7 +71,7 @@ func show_title() -> void:
 		if u.state == "loading":
 			var tick := Timer.new(); tick.wait_time = 0.2; tick.autostart = true; ub.add_child(tick); tick.timeout.connect(func(): ub.text = "Getting version %s   %d%%" % [u.version, roundi(u.progress() * 100)])
 		if u.note != "": _label(v, u.note, 18, Color(1, 0.75, 0.5))
-	_btn(v, "Controls", show_help); _btn(v, "Quit", func(): get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Quit", func(): get_tree().quit())
 	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
 func _go() -> void:
 	page = ""; holder.queue_free(); holder = null; main.play()
@@ -103,14 +105,32 @@ func _delete_btn(p: Node, n: int) -> void:
 func show_help() -> void:
 	var was := _open("help"); _shade(0.82); var v := _col(120, 80, 800); _label(v, "Controls", 44, Color(1, 0.86, 0.6))
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
-	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Load, unload, start a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
+	for r in [["", "Keyboard", "Controller"], ["Gas / brake and reverse", "W / S", "Right / left trigger"], ["Steer", "A / D", "Left stick"], ["Gentle pedal", "Hold Shift", "Half trigger"], ["Handbrake", "Space", "A"], ["2H / 4H / 4L", "T", "Right bumper"], ["Lockers", "L", "Left bumper"], ["Manual gearbox: up / down", "Q / Z", "Tap right / left bumper. Hold for range / lockers"], ["Winch: hook, then hold", "F  (X lets go)", "X  (B lets go)"], ["Load, unload, start a trail", "E", "B"], ["Garage, at camp", "Tab", "D-pad left"], ["Map", "M", "Back"], ["Repair, hold", "V", "Right stick click"], ["Pour fuel, hold", "B", "Left stick click"], ["Lights", "H", "D-pad up"], ["Flip over / get towed", "R", "D-pad down"], ["Camera", "C, mouse to look", "Y, right stick"], ["Full screen", "F11", ""], ["Pause", "Esc", "Start"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
 	_trailer_help()
-	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Radio calls: %s" % ["off", "on, without the beep", "on"][int(main.settings.radio)], _flip_radio); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
+	_label(v, "Climbing tip: use 4L and feather the gas. Spinning wheels grip less.", 19, Color(0.75, 0.85, 0.65)); v = _col(980, 150, 460); _label(v, "Options", 30, Color(1, 0.7, 0.35)); _btn(v, "Fuel: %s" % (("on" if main.upkeep.fuel_on() else "off") + ("  (the host decides)" if main.net.on and not main.net.hosting else "")), _flip_fuel, not main.net.on or main.net.hosting); _btn(v, "Gearbox: %s" % ("manual" if main.settings.get("manual") == true else "automatic"), _flip_gears); _btn(v, "Radio calls: %s" % ["off", "on, without the beep", "on"][int(main.settings.radio)], _flip_radio); _btn(v, "Trail guide: %s" % ("on" if main.signs.guide.on() else "off"), _flip_guide); _btn(v, "Controller rumble: %s" % ("on" if main.settings.rumble else "off"), _flip_rumble); _btn(v, "Back", back).grab_focus(); _refocus(was)
+## One slider for each kind of sound. Up and down picks one, left and right moves it.
+func show_sound() -> void:
+	_open("sound"); _shade(0.6); var v := _col(120, 110, 760); _label(v, "Sound", 44, Color(1, 0.86, 0.6)); _label(v, "The changes are heard right away.", 19, Color(0.75, 0.85, 0.65)); var first: HSlider
+	for k in Volume.KINDS:
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 24); v.add_child(row); var l := _label(row, k, 22); l.custom_minimum_size = Vector2(230, 38); l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var s := HSlider.new(); s.min_value = 0; s.max_value = 100; s.step = 5; s.value = Volume.of(main.settings, k) * 100.0; s.custom_minimum_size = Vector2(380, 38); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; s.focus_mode = Control.FOCUS_ALL; row.add_child(s)
+		var n := _label(row, "%d%%" % s.value, 22); n.custom_minimum_size.x = 80; n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; s.set_meta("kind", k)
+		s.value_changed.connect(func(x): n.text = "%d%%" % x; Volume.put(main.settings, k, x / 100.0))
+		s.focus_entered.connect(func(): l.add_theme_color_override("font_color", Color(1, 0.6, 0.22))); s.focus_exited.connect(func(): l.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85)))
+		if first == null: first = s
+	var low := HBoxContainer.new(); low.add_theme_constant_override("separation", 14); v.add_child(low); _btn(low, "Back", back); _btn(low, "Reset all", func(): main.settings.sound = {}; Volume.apply(main.settings); show_sound()); _btn(low, "Credits", show_credits); first.grab_focus()
+	holder.tree_exiting.connect(main.keep_settings)
+## Who made the sounds. The engine-sim notice in it must stay with the game.
+func show_credits() -> void:
+	_open("credits"); _shade(0.85); var v := _col(120, 60, 1100); _label(v, "Sound credits", 40, Color(1, 0.86, 0.6)); var box := ScrollContainer.new(); box.custom_minimum_size = Vector2(1100, 640); box.follow_focus = true; box.focus_mode = Control.FOCUS_NONE; v.add_child(box)
+	var l := _label(box, FileAccess.get_file_as_string("res://sfx/CREDITS.md").replace("# ", "").replace("#", ""), 17); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size.x = 1070; _btn(v, "Back", back).grab_focus()
 func _flip_fuel() -> void: main.settings.fuel = not main.settings.fuel; main.keep_settings(); main.net.set_hour(main.hour); show_help()
+func _flip_gears() -> void: main.settings.manual = not main.settings.get("manual") == true; main.keep_settings(); show_help()
 func _flip_radio() -> void: main.settings.radio = (int(main.settings.radio) + 2) % 3; main.keep_settings(); show_help()
+func _flip_guide() -> void: main.settings.guide = not main.signs.guide.on(); main.keep_settings(); show_help()
 func _trailer_help() -> void:
-	var v := _col(980, 440, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
+	var v := _col(980, 552, 560); _label(v, "Trailer and second truck", 24, Color(1, 0.86, 0.6)); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 26); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
 	for r in [["", "Keyboard", "Controller"], ["Hitch", "G", "D-pad right"], ["Unhitch", "G", "Hold D-pad right"], ["Ramps", "J", "D-pad right"], ["Straps", "K", "D-pad right"], ["Switch trucks", "N", "Hold D-pad right"]]:
 		for i in 3: _label(g, r[i], 19, Color(1, 0.7, 0.35) if r[0] == "" else Color(0.96, 0.93, 0.85))
 	_label(v, "Load up: lower the ramps, drive on slowly in 4L,\nstop with all four wheels on the deck, strap down.\nBring a second truck: in the garage, leave this one\noutside and pick another. Then switch between them.", 18, Color(0.75, 0.85, 0.65))
@@ -118,18 +138,19 @@ func _flip_rumble() -> void:
 	main.settings.rumble = not main.settings.rumble; main.keep_settings(); show_help()
 	if main.settings.rumble and main.using_pad: Input.start_joy_vibration(main.pad, 0.4, 0.4, 0.3)
 func show_pause() -> void:
-	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 150, 380); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
+	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 110, 380); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
 	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
 	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
 	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
 	_btn(v, "Logbook", show_log)
 	if not main.net.on: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
-		var d: Dictionary = main.save.trails.get(t.name, {}); _label(r, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
 	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
 var log_page := 0
+func show_maps() -> void: PacksPage.show(self)      # editor/packs_page.gd
 func show_log() -> void: Logbook.show(self)
 func _about(s: String) -> String:
 	return s.replace("Press L", "Press " + main.say("L", "Left bumper")).replace("Hold F", "Hold " + main.say("F", "X")).replace("Press H", "Press " + main.say("H", "D-pad up"))
@@ -202,6 +223,7 @@ func show_together() -> void:
 		_btn(v, "Keep driving", _go).grab_focus(); _btn(v, "Stop hosting" if net.hosting else "Leave this game", func(): net.leave(); show_together())
 		if net.hosting:
 			var r := _col(840, 150, 640); _label(r, "How friends join", 30, Color(1, 0.7, 0.35)); _label(r, "Same house: they type  %s" % _home_address(), 20)
+			if net.deaf != "": var bad := _label(r, net.deaf, 22, Color(1, 0.5, 0.4)); bad.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bad.custom_minimum_size.x = 620
 			_label(r, "Over the internet: start playit, with a UDP tunnel\nto local port %d, and send them the playit address." % Net.PORT, 20)
 			_label(r, "Who knocked", 24, Color(1, 0.7, 0.35))
 			for l in net.report.knocks(): _wrap(r, l, 20)

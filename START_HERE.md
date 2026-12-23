@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.15.1 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.16 (2026-12-22). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.15.1.zip | Full source of 0.15.1 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.16.zip | Full source of 0.16 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -37,6 +37,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.14: six trailers (car trailer, Trail Runner, The Tiller, log trailer, service trailer, heavy lowboy), a Trailers page in the garage, two new big loads, 25% more pay for the right trailer. The Tiller has a seat, four wheel steering and its own engine: a friend rides on the back, or anyone drives it alone. Named gauges for roll, pitch and yaw
 - 0.15: new sound for everything. Engines made from scratch that follow speed and gas: V8 (K10), V6 (Homesteader), straight six (XJ, YJ), diesel (Old Mule), 4 cylinder (The Tiller). Mud, water, wood, tires, springs, chains, wind, birds from public domain recordings (sfx/CREDITS.md). Versions A, B, C of the engines, mud, water and wood: one letter each in data/sounds.json
 - 0.15.1: joining over the internet through playit works. The tunnel loses datagrams over about 1200 bytes and ENet made them 1392 big; net_link.gd (a relay inside the joiner's own PC) makes ENet ask for 576 from the first message. Connection report with a Copy button on the Play together page (net_report.gd)
+- 0.16: no more freezes (warmup.gd draws every material behind the loading screen; a NEW MATERIAL MUST BE ADDED THERE). Eight volume sliders. New tire sounds per ground, K10 engine version C (owner's pick), owner's picked rock sound kept at a steady pace. Low range: about 25 mph top, all four wheels tied together, holds a crawl. High range pulls harder with speed. Automatic that does not hunt on hills, and a manual gearbox (Q and Z, or the bumpers). Drive display with four tires. Yaw gauge gone. Trucks sit lower and tip less. Rock gardens rougher, mud deeper, tire pits are boxes of loose tires you drop into with muddy water. Every trail has named signs, arrows at crossings and an on-screen guide. A map editor in the title menu, with a mud depth view, map packs (up to 8 on at once), Combine packs and Show other packs. Rain falls down
 
 ## Direction
 The owner wants a FREE ROAM game first: an open map that always has objectives to find and do, with trails as one kind among them.
@@ -50,10 +51,11 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The owner and their brother play first. Whether it is ever sold is undecided, so keep art and sounds we are allowed to sell. The K10 is a real Chevrolet model name and shape, and would need a new name and look before selling.
 
 ## To do, in order
-1. Sound: the owner listens to Listen_and_pick.html and names the versions he wants (V8, V6, 4 cylinder, mud, water, wood). Put the letters in data/sounds.json. Until then the recommended ones are in: V8 B, all others A
-2. A friendly map editor and a vehicle editor in the game, using the same tools and files we use, so players can build things for the Steam Workshop. Workshop things stay data only, never scripts. Plan: first add trails, rocks, mud and jobs to this map, later whole new maps
-3. Have the owner and his brother play, then tune: pay (`multiplier` in data/jobs/money.json), rocks, mud, side trails, trailers
-4. Ideas not started: more maps, new names and looks for the real truck brands before selling, riding The Tiller during a group trail
+1. The vehicle editor (branch work, same idea as the map editor: data files only)
+2. The big map (6.1 km, 12 regions). The terrain is done and MUST NOT be regenerated: the owner draws the roads on it (Draw_roads.html, or the 3D road editor), and tools/bigmap_roads.py cuts them in from hollow_ridge_roads.json
+3. Joining through Steam (friends list), tested with Valve's practice app. Then a store page, with new names and looks for the real truck brands
+4. Two people building one map at the same time. Until then: each builds his own pack, then Combine packs
+5. Tune with the owner and his brother: pay (`multiplier` in data/jobs/money.json), rocks, mud, side trails, trailers
 
 ## Code map
 - project/scripts/truck.gd: driving physics, truck stats, prices, upgrades (top of file)
@@ -65,12 +67,15 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - project/scripts/obstacles.gd, log.gd, wheel_contact.gd: rocks and logs. Types in data/obstacle_types.json, placed by tools/obstacles.py. RUN THAT TOOL AGAIN AFTER ANY CHANGE TO THE GROUND
 - project/scripts/soft_tires.gd, shaders/tire.gdshader: old tires that give way. Kinds and stiffness under `tires` in data/obstacle_types.json. A wheel remembers how far it sank in (`Wheel.give`). Pits are dug by sidegen.py (`pits` and `yard` in data/side.json) and filled by sideobs.py
 - project/scripts/side_trails.gd, job_types/job_side.gd: the side trails. Names, numbers and what lies on them in data/side.json. Made by tools/sidegen.py (ground, mud, trees) and tools/sideobs.py (rocks and logs, run by obstacles.py)
-- THE MAP IS BUILT IN THIS ORDER: tools/worldgen.py (it runs wetgen.py), then `python3 tools/sidegen.py FOLDER`, then `python3 tools/obstacles.py`. FOLDER is the map from before side trails: the `data` folder of git tag v0.11. Needs numpy, scipy, pillow, numba
+- THE MAP IS BUILT IN THIS ORDER: tools/worldgen.py (it runs wetgen.py), then `python3 tools/sidegen.py FOLDER`, then `python3 tools/obstacles.py`. Then the game with `-- --settle` (loose tires fall into place and are saved), then `-- --signs=bake`. FOLDER is the map from before side trails: the `data` folder of git tag v0.11. Needs numpy, scipy, pillow, numba
 - project/scripts/mud.gd, river.gd, weather.gd, wet_fx.gd: mud, water, rain. Every patch, ford and number in data/wet.json, shaped into the ground by tools/wetgen.py (see its top: it needs the untouched ground from before 0.11)
 - project/scripts/jobs.gd, job_types/, pay.gd, logbook.gd, victim.gd (stranded trucks), hazards.gd (joins objectives to rocks, mud and rain): free roam objectives. Cargo, places, words and pay in data/jobs, with a README. The host decides, everyone sees the same list
 - project/trailers/*/trailer.json: every trailer is data (README there). `style` picks its look in trailer_model.gd. save.trailers is what the player owns, save.trailer the one outside
 - project/scripts/haul.gd, trailer.gd, trailer_model.gd, trailer_library.gd: the trailer, the parked second truck, straps. A wheel standing on something that moves is `Wheel.on` in truck.gd
 - project/scripts/truck_sounds.gd (everything around our truck), engine_sound.gd (one engine: 12 loops kept in step), sound_bank.gd (finds the files): sound. A truck.json picks its engine with "sound": v8, v6, i4, i6 or diesel. Made by tools/sound/build.py
+- project/scripts/editor/, map_packs.gd, project/maps/README.md: the map editor and map packs. A pack stores only its differences; ground and mud of several packs add up. Everyone in a group needs the same packs
+- project/scripts/trail_signs.gd, trail_guide.gd: signs and the guide. data/signs.bin is baked and must match the map
+- project/scripts/warmup.gd, volume.gd: the loading screen that prevents freezes, and the sliders
 - project/scripts/upkeep.gd: repair kits, fuel, jerry cans, the pump, helping a friend
 - project/scripts/updater.gd: checks GitHub for a newer release and swaps the game file
 - project/scripts/world.gd, places.gd: terrain, trees, rocks, landmarks
@@ -79,7 +84,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - The K10's id in code and saves is still "ridgeback", so old saves work. Do not rename it.
 
 ## Testing
-- godot --headless --path project --fixed-fps 60 -- --self   (18 rule checks)
+- godot --headless --path project --fixed-fps 60 -- --self   (20 rule checks)
 - same with -- --trail=0 to 5, add --upg for a built truck   (a test driver runs the trail)
 - godot --headless --path project --fixed-fps 60 -- --pad   (25 controller checks with a pretend controller; --pad=FOLDER without --headless also saves pictures)
 - godot --headless --path project --fixed-fps 60 -- --saves   (12 save slot checks; does nothing if real saves exist on that computer)
@@ -90,6 +95,7 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet. Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The six trailers and The Tiller: --haul --only=fleet. Two players on The Tiller: --seat2=host with --seat2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS
+- Crawling, gears and tipping: --crawl (also =gears, =tippy, =lever). Signs: --signs. Map editor: --mapedit. Freezes: --perf
 - Sounds: --sound (it can measure, not listen)
 - Joining through a tunnel that loses big messages: --tunnel=self, or --tunnel=host --port=N and --tunnel=127.0.0.1:M through tools/tunnel_proxy.py (wait for READY from the host)
 - Repairs and fuel: --fix=solo, and --fix=host with --fix=ADDRESS
@@ -98,8 +104,8 @@ The owner wants everything built to expand, and may go the Steam Workshop route 
 - Any run with -- options uses slot 0, a test save, so real saves are safe
 - godot --path project -- --look=FOLDER   (pictures of the K10)
 
-Results for 0.15, all passed: sound 46, rocks 60, wet 34, self 20, pad 31, saves 12, fix 17, trucks 7, side 11, haul 62, jobs 105. Each new trailer pulled along Timber Run and up a blue side trail (the lowboy is too long for that one, as meant). Two players: seat2 23, haul2 50, jobs2 34.
-Not tested by Claude: running on Windows, how the sounds are to the ear, a real controller or its rumble, a person driving, playit.gg, two real PCs.
+Results for 0.16: self 20, pad 31, saves 12, trucks 7, fix 17, side 11, signs 31, sound 56, crawl 68, mapedit 161 all passed. haul 61 of 62 (Old Mule lifted on big tires), rocks 59 of 60 (Homesteader over a loose heavy log is slow). Tire pits: built trucks 34 of 34 out, stock 32 of 34 (Elbow Room backward and Bad Idea forward; the other way out works). Trails 2 and 4 driven on the final version, all six just before. Two players: seat2 23, haul2 50, jobs2 34, logs2 22, tunnel 8.
+Not tested by Claude: running on Windows, how the sounds are to the ear, a real controller or its rumble, a person driving.
 
 ## Putting out a new version
 1. Raise config/version in project/project.godot (and the two version lines in export_presets.cfg), update this file.

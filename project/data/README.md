@@ -15,3 +15,9 @@
 
 Pictures and sounds come from `tools/obstacle_assets.py`.
 Checks: `godot --headless --path . --fixed-fps 60 -- --rocks`, and for two players `--logs2=host` with `--logs2=ADDRESS`. Pictures: `-- --rockpics=FOLDER`.
+
+# Trail tags, posts and boards
+- Which trail has which tag, where the posts and arrow boards stand and what they say is worked out from `world.json` by `scripts/trail_signs.gd`. Numbers are under `marks` in `side.json`; `fixed` there gives a trail a tag of your own choice.
+- `signs.bin` keeps the result, because finding room for 1800 signs takes a while. AFTER ANY CHANGE to the ground, trails, trees, rocks or `marks`: `godot --headless --path . --fixed-fps 60 -- --signs=bake`. Forgotten? Then the game works it out again at every start, for about 10 to 40 seconds in the background.
+
+Checks: `-- --signs`, with a real truck `-- --signs=drive --list=4,21`. Pictures: `-- --signpics=FOLDER`.

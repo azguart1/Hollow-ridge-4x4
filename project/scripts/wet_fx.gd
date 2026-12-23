@@ -34,7 +34,7 @@ var _next := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
-	_squelch = AudioStreamPlayer.new(); _squelch.stream = SoundBank.loop("mud", "roll"); _squelch.volume_db = -60.0; add_child(_squelch); _squelch.play()
+	_squelch = AudioStreamPlayer.new(); _squelch.stream = SoundBank.loop("mud", "roll"); _squelch.volume_db = -60.0; _squelch.bus = SoundBank.bus("Mud and water"); add_child(_squelch); _squelch.play()
 	var q := PlaneMesh.new(); q.size = Vector2.ONE; var m := ShaderMaterial.new(); m.shader = load("res://shaders/foam.gdshader"); m.render_priority = 1; q.material = m
 	_foam = MultiMesh.new(); _foam.transform_format = MultiMesh.TRANSFORM_3D; _foam.use_custom_data = true; _foam.mesh = q; _foam.instance_count = FOAM; _foam.visible_instance_count = 0
 	var i := MultiMeshInstance3D.new(); i.multimesh = _foam; i.custom_aabb = AABB(Vector3.ONE * -3000, Vector3.ONE * 6000); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i)

@@ -6,7 +6,6 @@ SLOP = ["40-cc0-water-splash-slime-sfx/slime_%02d.ogg" % i for i in (2, 3, 4, 8,
 SPL = ["40-cc0-water-splash-slime-sfx/splash_%02d.ogg" % i for i in (2, 3, 5, 7, 8, 11, 12, 13, 14)]
 WL = ["100-cc0-sfx-2/sfx100v2_loop_water_01.ogg", "100-cc0-sfx-2/sfx100v2_loop_water_02.ogg", "100-cc0-sfx-2/sfx100v2_loop_water_03.ogg", "40-cc0-water-splash-slime-sfx/loop_water_01.ogg", "40-cc0-water-splash-slime-sfx/loop_water_03.ogg"]
 WM = "100-CC0-wood-metal-SFX/"; BFH = "75-cc0-breaking-falling-hit-sfx/bfh1_"; RPG = "80-CC0-RPG-SFX/"; S2 = "100-cc0-sfx-2/sfx100v2_"
-STONE = [RPG + "stones_%02d.ogg" % i for i in (1, 2, 3, 4)] + [S2 + "stones_%02d.ogg" % i for i in (1, 2, 3)] + [BFH + "rock_falling_%02d.ogg" % i for i in range(1, 10)]
 WOODF = [0, 62.5, 125, 250, 395, 560, 790]
 def n_(s): return int(s * SR)
 def texture(r, n, names, lo=.9, hi=1.1, size=1.0):      # one long water sound out of overlapping pieces, so nobody hears it repeat
@@ -26,7 +25,8 @@ def wood_ring(x, k=1.0, wet=1.0):      # the log's own tones
     for f0, q, g in ((62.5, 3, .5), (125, 4, .9), (250, 6, 1), (395, 7, .9), (560, 8, .7), (790, 9, .6), (1350, 9, .4), (2300, 8, .25)):
         f0 *= k; H = H + wet * g * (1j * f * f0 / q) / (f0 * f0 - f * f + 1j * f * f0 / q)
     return np.fft.irfft(np.fft.rfft(np.concatenate([x, np.zeros(6000)])) * H, len(x) + 6000)
-def creak(r, secs, a, b, k, depth=.5): return unit(wood_ring(stick_slip(r, secs, lambda u: a + (b - a) * np.sin(np.pi * min(1, u * 1.15)) ** 1.5, depth), k)) * 1.0
+def creak(r, secs, a, b, k, depth=.5):      # a groan, not a squeak: slow slips, uneven, dull
+    x = stick_slip(r, secs, lambda u: a + (b - a) * np.sin(np.pi * min(1, u * 1.15)) ** 1.5, depth); x = x * (1 + .8 * r.normal(size=len(x))); return unit(pad_eq(x, bell(140 * k, 7, .5), bell(330 * k, 4, .5), hp(55), lp(620 * k)))
 def shape_(x, d0=.05, d1=.4): n = len(x); u = np.arange(n) / n; return x * np.minimum(1, u / d0) * np.minimum(1, (1 - u) / d1)
 
 def mud(v):
@@ -44,7 +44,7 @@ def mud(v):
     k = {"A": .72, "B": .45, "C": .85}[v]; src = MUD if v != "C" else SLOP + MUD[:6]
     for i in range(4):      # the boot coming out: a slow pull that gets busier, then the pop
         m = n_(1.05); u = np.arange(m) / m; pull = scatter(r, m, src, 16, k * .75, k * 1.05, .5, 1, u ** 1.6) * (u < .74); R = {"A": 11, "B": 17, "C": 8}[v] * r.uniform(.8, 1.2)
-        o["suck_%d" % (i + 1)] = shape_(lay(m, (unit(pull), 0, .55), (pitch(bubble(R, 1, .35), .8), .72, 3.4), (ping(r, src, k * .8, k), .73, 2.6), (bubble(R * .6, 1, .3), .79 + r.random() * .05, 1.6)), .15, .15)
+        o["suck_%d" % (i + 1)] = shape_(lay(m, (unit(pull), 0, .55), (pitch(bubble(R, 1, .35), .8), .72, .9), (fade(pad_eq(burst(r, n_(.12), .03, -.4, .004), lp(700), hp(70))[:n_(.12)]), .715, 1.6), (ping(r, src, k * .8, k), .73, 2.6), (bubble(R * .6, 1, .3), .79 + r.random() * .05, .5)), .15, .15)
     for i in range(5):      # a clod hitting the wheel arch
         m = n_(.5); f0 = {"A": 150, "B": 95, "C": 190}[v] * r.uniform(.85, 1.2)
         o["splat_%d" % (i + 1)] = fade(lay(m, (ping(r, src, k * .8, k * 1.3), .004, 1.1), (modes(m, [f0, f0 * 1.62, f0 * 2.7], [.045, .03, .02], [1, .5, .25], r, .04), 0, .75), (ping(r, src, k, k * 1.4), .05 + r.random() * .06, .5)), .001, .1)
@@ -75,10 +75,9 @@ def wood(v):
     snaps = [WM + "wood_breaking_01.ogg", WM + "wood_breaking_02.ogg", BFH + "wood_breaking_03.ogg", BFH + "wood_breaking_04.ogg", BFH + "wood_breaking_01.ogg", WM + "wood_cracking_03.ogg", WM + "wood_cracking_02.ogg", WM + "wood_cracking_04.ogg"]
     hits = [WM + "wood_hit_%02d.ogg" % i for i in (3, 4, 5, 7, 8, 9)] + [WM + "wood_hammer_01.ogg", WM + "wood_hammer_02.ogg", WM + "wood_slam_04.ogg", WM + "wood_misc_06.ogg", BFH + "wood_hit_01.ogg", BFH + "wood_hit_02.ogg"]
     for i in range(4):      # weight settling on the log
-        s = {"A": 1.1, "B": 1.7, "C": .8}[v] * r.uniform(.85, 1.2); a, b = {"A": (22, 95), "B": (11, 46), "C": (45, 190)}[v]; c = creak(r, s, a * r.uniform(.8, 1.2), b * r.uniform(.8, 1.2), k * r.uniform(.9, 1.1), .45)
+        s = {"A": 1.1, "B": 1.7, "C": .8}[v] * r.uniform(.85, 1.2); a, b = {"A": (12, 34), "B": (8, 24), "C": (16, 44)}[v]; c = creak(r, s, a * r.uniform(.8, 1.2), b * r.uniform(.8, 1.2), k * r.uniform(.9, 1.1), 1.0)
         m = len(c); u = np.arange(m) / m; c = c * np.sin(np.pi * np.minimum(1, u * 1.05)) ** .6
-        extra = [(ping(r, [WM + "wood_squeak_01.ogg", WM + "wood_squeak_02.ogg"], .45, .7), s * r.uniform(.2, .5), 1.6)] if v == "A" else []
-        o["creak_%d" % (i + 1)] = shape_(lay(m, (c, 0, 1), *extra), .05, .3)
+        o["creak_%d" % (i + 1)] = shape_(c, .05, .3)
     for i in range(4):      # fibres letting go: small ticks, the snap, splinters
         m = n_({"A": .75, "B": 1.05, "C": .5}[v]); p = {"A": .85, "B": .55, "C": 1.15}[v]; parts = []; at = .02
         for q in range(r.integers(2, 5)): parts.append((ping(r, snaps[4:], p, p * 1.4), at, r.uniform(.12, .3))); at += r.uniform(.025, .07)
@@ -86,42 +85,63 @@ def wood(v):
         for q in range(r.integers(2, 6)): at += r.uniform(.03, .1); parts.append((ping(r, snaps[4:], p, p * 1.6), min(at, m / SR - .16), r.uniform(.08, .25)))
         o["crack_%d" % (i + 1)] = fade(lay(m, *parts), .002, .15)
     for i in range(5):      # tire bumping a log
-        m = n_({"A": .4, "B": .6, "C": .28}[v]); f0 = {"A": 118, "B": 74, "C": 210}[v] * r.uniform(.88, 1.14); body = modes(m, [f0, f0 * 2.1, f0 * 3.4, f0 * 5.2, f0 * 7.7], np.array([.075, .05, .03, .018, .012]) * (1.4 if v == "B" else 1), [1, .7, .45, .3, .2], r, .03)
-        o["knock_%d" % (i + 1)] = fade(lay(m, (body, 0, .55 if v == "A" else .9), (ping(r, hits, k * .72, k * .95), 0, .9 if v == "A" else .4), (burst(r, n_(.03), .004, -.2), 0, .15)), .0008, .12)
-    n = n_(4.0); w = slow(r, n, 3, .3, 1)
-    o["scrape_loop"] = eq(unit(scatter(r, n, [WM + "wood_squeak_01.ogg", WM + "wood_squeak_02.ogg", WM + "wood_falling_03.ogg", WM + "wood_falling_05.ogg", BFH + "wood_falling_01.ogg"], 9, .4 * k ** .5, .8 * k ** .5, .5, 1, w)) + .55 * unit(eq(noise(r, n, -.3), hp(150), lp(2600, 1)) * w * slow(r, n, 40, .2, 1)), bell(250 * k, 5, .5), bell(560 * k, 4, .4), hp(70), lp(6000, 1))
+        m = n_({"A": .4, "B": .6, "C": .28}[v]); f0 = {"A": 118, "B": 74, "C": 210}[v] * r.uniform(.88, 1.14); body = modes(m, [f0, f0 * 2.1, f0 * 3.4, f0 * 5.2, f0 * 7.7], np.array([.030, .022, .014, .009, .006]) * (1.5 if v == "B" else 1), [1, .7, .5, .35, .25], r, .03)
+        o["knock_%d" % (i + 1)] = fade(lay(m, (body, 0, .5 if v == "A" else .6), (pad_eq(ping(r, hits, k * .6, k * .8), lp(1500)), 0, .9 if v == "A" else .5)), .003, .12)
+    n = n_(5.0); w = slow(r, n, 3, .3, 1); g = grip(r, n, 16, .6, .025, .25)      # bark dragging along the frame
+    o["scrape_loop"] = eq(unit(eq(noise(r, n, -.3), hp(90), lp(900 * k ** .5, 1)) * w * g) + .6 * unit(grains(r, n, 350, (.004, .03), (250, 2200), .8, w)) + .5 * unit(eq(noise(r, n, -.5), lp(200)) * w), bell(230 * k, 4, .7), hp(55), lp(2400, 1))
     return o
 
+KEN = "kenney_impactsounds/Audio/footstep_"
 def tires():
-    r = np.random.default_rng(41); o = {}; n = n_(5.0)
-    grit = np.zeros(n)
-    for q in range(n // SR * 900): j = r.integers(60, 420); put(grit, burst(r, j, j / SR / 4, .2), r.random() * n, np.exp(r.normal() * .9) * .3)
-    o["gravel_loop"] = eq(unit(grit) + .75 * unit(scatter(r, n, STONE, 26, .7, 1.4, .7)) + .35 * unit(eq(noise(r, n, -.5), lp(260))) * slow(r, n, 5, .6, 1), hp(70), lp(9000, 1), bell(1300, -2, 1))
-    o["dirt_loop"] = eq(unit(noise(r, n, -.55) * slow(r, n, 14, .45, 1)) + .3 * unit(grit) + .22 * unit(scatter(r, n, STONE, 5, .5, .9, .6)), hp(45), lp(2600, 1), bell(180, 3))
-    o["rock_loop"] = eq(unit(noise(r, n, -.3) * slow(r, n, 22, .3, 1) ** 1.5) + .6 * unit(scatter(r, n, STONE, 12, .4, .75, .6)) + .35 * unit(eq(noise(r, n, -.4), lp(160)) * slow(r, n, 7) ** 2), hp(50), lp(4200, 1), bell(420, 2))
-    for i in range(6):      # a stone thrown into the wheel arch
-        m = n_(.22); f0 = r.uniform(420, 900); o["kick_%d" % (i + 1)] = fade(lay(m, (modes(m, [f0, f0 * 1.71, f0 * 2.63, f0 * 3.9], [.035, .025, .018, .012], [1, .7, .5, .4], r, .05), 0, .5), (ping(r, STONE, .8, 1.3)[:m], .001, .7), (burst(r, 200, .001, .3), 0, .5)), .0006, .08)
-    for i in range(4):      # rubber on rubber
-        s = r.uniform(.22, .5); m = n_(s); u = np.arange(m) / m; f0 = r.uniform(330, 620); f = f0 * (1 + .18 * np.sin(np.pi * u) - .1 * u + .012 * slow(r, m, 60, -1, 1)); ph = 2 * np.pi * np.cumsum(f) / SR
-        saw = sum(np.sin(ph * h) / h ** 1.1 * (1 if h % 2 else .6) for h in range(1, 12)); am = .55 + .45 * slow(r, m, 45, 0, 1); x = saw * am + .5 * eq(noise(r, m), hp(700), lp(3500)) * am
-        o["squeak_%d" % (i + 1)] = shape_(pad_eq(x, bell(900, 5, .5), lp(3800, 1), hp(220))[:m], .15, .45)
-    for i in range(4):      # an old tire taking the weight: hollow, no ring
-        m = n_(.45); f0 = r.uniform(58, 82); t = np.arange(m) / SR; o["bounce_%d" % (i + 1)] = fade(lay(m, (np.sin(2 * np.pi * (f0 * t + 6 * (1 - np.exp(-t / .03)) * .35)) * np.exp(-t / .075), 0, 1), (modes(m, [f0 * 3.1, f0 * 4.7], [.03, .02], [.5, .3], r, .05), 0, .7), (pad_eq(burst(r, n_(.12), .025, -.4), lp(900))[:n_(.12)], 0, .8 / 3)), .002, .15)
+    """Tires. How a big soft tire really sounds, from tire noise research and recordings: rubber never clicks. What you hear on
+    rock is the tread taking hold and letting go, sand ground between rubber and stone, and the tire's own hollow low end. Every loop is noise with no note in it.
+    _slow: walking pace, _roll: faster, _slip: the wheel spins. No recordings of stones being hit."""
+    r = np.random.default_rng(41); o = {}; n = n_(6.0); low = lambda f0, k=4: unit(eq(noise(r, n, -.5), lp(f0), hp(38)) * slow(r, n, k, .45, 1)); air = lambda a, b: eq(noise(r, n), hp(a), lp(b, 1))
+    # solid rock
+    g = grip(r, n, 7, .8, .03, .3); o["rock_slow_loop"] = tone(low(230, 3) + .8 * unit(air(140, 800) * g) + .3 * unit(grains(r, n, 420, (.002, .009), (1200, 6000), .6, g)), [0, 0, -2, -6, -12, -17, -22, -30])
+    g = grip(r, n, 15, .7, .03, .45); o["rock_roll_loop"] = tone(low(260, 7) + .7 * unit(air(140, 1100) * g) + .35 * unit(grains(r, n, 900, (.002, .008), (1200, 7000), .6, g)), [0, 1, -2, -6, -11, -15, -20, -28])
+    g = grip(r, n, 26, .6, .014, .2); o["rock_slip_loop"] = tone(.8 * low(200, 6) + unit(air(180, 1500) * g) + .4 * unit(grains(r, n, 900, (.002, .010), (900, 5000), .6, g)), [-5, -1, 0, -2, -7, -13, -20, -29])
+    # loose gravel
+    snow = [KEN + "snow_%03d.ogg" % i for i in range(5)]; grass = [KEN + "grass_%03d.ogg" % i for i in range(5)]; w = slow(r, n, 5, .3, 1)
+    o["gravel_slow_loop"] = tone(.55 * low(200, 3) + unit(grains(r, n, 170, (.004, .035), (500, 4500), .9, w)) + .6 * unit(scatter(r, n, snow, 5, .6, .9, .5)), [-3, -4, -5, -3, -2, -4, -8, -16])
+    o["gravel_roll_loop"] = tone(.8 * low(220, 8) + unit(grains(r, n, 900, (.003, .025), (450, 5000), .8, slow(r, n, 9, .5, 1))) + .35 * unit(air(500, 7000) * slow(r, n, 12, .5, 1)), [-1, -1, -4, -3, -2, -4, -8, -16])
+    o["gravel_slip_loop"] = tone(low(240, 9) + unit(grains(r, n, 1500, (.003, .02), (600, 6000), .9, slow(r, n, 11, .4, 1))) + .5 * unit(air(500, 8000) * slow(r, n, 14, .4, 1)), [-2, 0, -3, -2, 0, -2, -6, -13])
+    # packed dirt
+    o["dirt_roll_loop"] = tone(low(300, 6) + .5 * unit(air(150, 1200) * slow(r, n, 12, .5, 1)) + .3 * unit(grains(r, n, 160, (.003, .02), (400, 2500), .8)), [0, 1, -2, -7, -13, -20, -28, -38])
+    g = grip(r, n, 17, .6, .03, .35); o["dirt_slip_loop"] = tone(low(260, 8) + .9 * unit(air(150, 2500) * g) + .4 * unit(grains(r, n, 600, (.003, .02), (500, 3500), .8, g)), [-2, 0, -1, -4, -7, -12, -19, -29])
+    # grass and forest floor
+    w = slow(r, n, 3.5, .15, 1) ** 1.5; twig = np.zeros(n)
+    for q in range(16): j = n_(r.uniform(.006, .02)); put(twig, pad_eq(burst(r, j, j / SR / 4, -.2), lp(r.uniform(900, 2600)), hp(250))[:j + 400], r.random() * n, np.exp(r.normal() * .6))
+    o["grass_roll_loop"] = tone(.7 * low(240, 4) + unit(air(900, 6500) * w) + .5 * unit(scatter(r, n, grass, 6, .6, .9, .5)) + .25 * unit(twig), [0, 0, -4, -9, -11, -11, -14, -22])
+    g = grip(r, n, 12, .6, .05, .3); o["grass_slip_loop"] = tone(.8 * low(260, 7) + unit(air(400, 6000) * g) + .5 * unit(scatter(r, n, grass, 14, .7, 1.1, .5)), [-1, 0, -3, -5, -6, -8, -12, -21])
+    # rubber on rubber: old tires in a pit. Nearly everything is under 400
+    g = grip(r, n, 5, .8, .05, .2); o["rubber_roll_loop"] = tone(low(150, 3) + .9 * unit(eq(noise(r, n, -.3), hp(60), lp(330)) * g), [0, 1, -3, -12, -24, -34, -44, -54])
+    g = grip(r, n, 19, .6, .02, .12); o["rubber_slip_loop"] = tone(.7 * low(160, 6) + unit(eq(noise(r, n, -.2), hp(70), lp(420)) * g), [-3, 1, 0, -8, -19, -29, -40, -50])
+    # bark and wood
+    g = grip(r, n, 9, .7, .03, .35); o["wood_roll_loop"] = tone(low(240, 5) + .6 * unit(eq(noise(r, n, -.3), hp(120), lp(700)) * g) + .35 * unit(grains(r, n, 90, (.004, .03), (300, 2200), .8)), [-2, 1, 0, -4, -11, -18, -26, -36])
+    g = grip(r, n, 22, .6, .02, .2); o["wood_slip_loop"] = tone(.6 * low(260, 7) + unit(eq(noise(r, n, -.3), hp(140), lp(1100)) * g) + .5 * unit(grains(r, n, 420, (.004, .03), (300, 2600), .8, g)), [-6, -1, 0, -3, -8, -14, -22, -32])
+    def thump(m, f0, hold, slap, bright, attack):      # low and soft: air and rubber giving way, no knock on top
+        x = np.zeros(m); x[:n_(attack)] = np.hanning(n_(attack)); f = fr(m + 8000); H = sum(g / (1 + 1j * q * (f / a - a / np.maximum(f, 1))) for a, q, g in ((f0, 2.2, 1), (f0 * 1.9, 2.0, .45), (f0 * 3.2, 1.8, .22))); y = np.fft.irfft(np.fft.rfft(np.r_[x, np.zeros(8000)]) * H, m + 8000)[:m]
+        t = np.arange(m) / SR; s = pad_eq(noise(r, m, -.3) * np.minimum(1, t / attack) * np.exp(-t / hold), lp(bright), hp(70))[:m]; return y / np.abs(y).max() + slap * s / np.abs(s).max()
+    for i in range(5): m = n_(.45); o["drop_%d" % (i + 1)] = fade(thump(m, r.uniform(48, 66), r.uniform(.03, .05), .45, 620, .012), .002, .2)      # off an edge, onto rock
+    for i in range(5): m = n_(.55); o["bounce_%d" % (i + 1)] = fade(thump(m, r.uniform(58, 84), r.uniform(.05, .08), .35, 330, .016), .002, .25)      # onto old tires: hollow
+    for i in range(4):      # rubber dragged over rubber
+        m = n_(r.uniform(.35, .7)); q = grip(r, m, r.uniform(14, 24), .6, .02, .15); o["rub_%d" % (i + 1)] = shape_(pad_eq(noise(r, m, -.3) * q, hp(65), lp(r.uniform(280, 380)))[:m], .2, .5)
+    for i in range(6):      # a pebble thrown into the wheel arch: small and dull
+        m = n_(.12); f0 = r.uniform(900, 2600); t = np.arange(m) / SR; o["kick_%d" % (i + 1)] = fade(pad_eq(burst(r, m, .004, -.1), bell(f0, 9, .5), hp(250), lp(4500, 1))[:m] + .8 * pad_eq(burst(r, m, .012, -.4), lp(480), hp(110))[:m], .0008, .05)
     return o
 
 def body():
     r = np.random.default_rng(51); o = {}; sheet = [WM + "metal_sheet_%02d.ogg" % i for i in range(1, 7)]; slam = [WM + "metal_slam_01.ogg", WM + "metal_close_01.ogg", WM + "metal_hit_01.ogg", WM + "metal_hit_03.ogg", BFH + "metal_falling_01.ogg", BFH + "metal_falling_02.ogg"]
     for i in range(4):      # slap, body panel, low thump, bits
         m = n_(1.1); t = np.arange(m) / SR; f0 = r.uniform(60, 78); parts = [(np.sin(2 * np.pi * (f0 * t + 3 * (1 - np.exp(-t / .02)))) * np.exp(-t / .09), 0, 1.0), (ping(r, sheet, .5, .72), .002, .8), (ping(r, slam, .55, .8), .012, .7), (burst(r, n_(.05), .008, -.2), 0, .22)]
-        for q in range(r.integers(4, 8)): parts.append((ping(r, sheet[:2] + slam[2:4] + STONE[:4], .8, 1.4), r.uniform(.12, .6), r.uniform(.05, .2)))
+        for q in range(r.integers(4, 8)): parts.append((ping(r, sheet[:2] + slam[2:4], .7, 1.2), r.uniform(.12, .6), r.uniform(.05, .2)))
         o["crash_%d" % (i + 1)] = fade(soft(lay(m, *parts), 1.3), .0008, .3)
     for i in range(4):      # springs and shock absorbers bottoming out
         m = n_(.35); f0 = r.uniform(88, 125); o["clunk_%d" % (i + 1)] = fade(lay(m, (modes(m, [f0, f0 * 2.3, f0 * 4.1, f0 * 7.2], [.05, .035, .02, .012], [1, .6, .4, .25], r, .04), 0, .8), (ping(r, slam[:4], .5, .75), 0, .35), (modes(m, [f0 * 1.3], [.04], [1]), .055 + r.random() * .02, .35)), .001, .1)
-    for i in range(4):      # tire meets rock
-        m = n_(.4); t = np.arange(m) / SR; f0 = r.uniform(62, 90); o["thud_%d" % (i + 1)] = fade(lay(m, (np.sin(2 * np.pi * (f0 * t + 2.4 * (1 - np.exp(-t / .018)))) * np.exp(-t / .07), 0, 1), (ping(r, [BFH + "rock_hit_01.ogg", BFH + "rock_falling_01.ogg", BFH + "rock_falling_02.ogg"], .55, .85), .002, .5), (pad_eq(burst(r, n_(.1), .02, -.4), lp(1200))[:n_(.1)], 0, .2)), .001, .14)
     n = n_(4.0); w = slow(r, n, 9, .25, 1); x = noise(r, n) * w * slow(r, n, 60, .3, 1); f = fr(n); H = 0
-    for f0 in (310, 530, 870, 1240, 1900, 2750, 3900): H = H + (1j * f * f0 / 9) / (f0 * f0 - f * f + 1j * f * f0 / 9)
-    o["scrape_loop"] = eq(unit(np.fft.irfft(np.fft.rfft(x) * H, n)) + .5 * unit(eq(x, hp(300), lp(4500, 1))) + .5 * unit(scatter(r, n, STONE, 14, .5, .9, .6)) + .3 * unit(eq(noise(r, n, -.4), lp(220)) * w), hp(70), lp(6500, 1), bell(3000, -3))
+    for f0 in (310, 530, 870, 1240, 1900, 2750, 3900): H = H + (1j * f * f0 / 3) / (f0 * f0 - f * f + 1j * f * f0 / 3)
+    o["scrape_loop"] = tone(unit(np.fft.irfft(np.fft.rfft(x) * H, n)) + .5 * unit(eq(x, hp(300), lp(4500, 1))) + .3 * unit(grains(r, n, 300, (.003, .02), (500, 3000), .7, w)) + .5 * unit(eq(noise(r, n, -.4), lp(220)) * w), [-5, -1, 0, -1, -4, -8, -14, -24])
     return o
 
 def gear():      # winch, trailer, straps

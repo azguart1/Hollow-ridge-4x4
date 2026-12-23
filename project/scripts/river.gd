@@ -11,6 +11,7 @@ var pts: PackedVector3Array = []        # middle of the creek; y is the water's 
 var wide: PackedFloat32Array = []       # half its width
 var fast: PackedFloat32Array = []       # metres a second
 var cells := {}                         # square of the map -> creek pieces near it
+var pools := {}                         # square of the map -> muddy pools that touch it: [middle, way, half long, half wide]
 var raised := 0.0                       # metres above normal right now
 var _want := 0.0
 var mats: Array[ShaderMaterial] = []
@@ -28,7 +29,7 @@ func setup(w: World, r: Dictionary) -> void:
 				var k := Vector2i(cx, cz)
 				if not cells.has(k): cells[k] = PackedInt32Array()
 				cells[k].append(i)
-	_draw_water(); _posts()
+	_draw_water(); _posts(); _pools()
 
 # ---------- asking about it
 ## Works out the water at a spot: height in _lv (-999 for none) and its speed in _dir.
@@ -47,6 +48,9 @@ func _find(x: float, z: float) -> void:
 				_lv = lerpf(pts[bi].y, pts[bi + 1].y, bt); _lv += _lift(_lv)
 				var d := pts[bi + 1] - pts[bi]; d.y = 0.0
 				_dir = d.normalized() * lerpf(fast[bi], fast[bi + 1], bt) * (1.0 + raised) * clampf(1.15 - sqrt(best) / (w + 2.4), 0.15, 1.0)      # slower at the sides
+	for p in pools.get(Vector2i(floori(x / CELL), floori(z / CELL)), []):      # they stand still
+		var dx: float = x - p[0].x; var dz: float = z - p[0].z
+		if absf(dx * p[1].x + dz * p[1].y) < p[2] and absf(dx * p[1].y - dz * p[1].x) < p[3] and p[0].y > _lv: _lv = p[0].y; _dir = Vector3.ZERO
 	if _lv < world.water and world.height(x, z) < world.water: _lv = world.water
 ## High water fades out where the creek runs into the lake.
 func _lift(lv: float) -> float: return raised * clampf((lv - world.water) / 0.6, 0.0, 1.0)
@@ -77,6 +81,19 @@ func push(b: RigidBody3D, spots: PackedVector3Array) -> PackedFloat32Array:
 	return out if any else PackedFloat32Array()
 
 # ---------- looks
+## Muddy water in the bottom of the tire pits: "pools" in data/world.json, made by tools/sidegen.py.
+var murk: ShaderMaterial        # map packs draw their water with it too
+func _pools() -> void:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/murk.gdshader"); m.set_shader_parameter("heights", world.height_tex)
+	murk = m
+	for d in world.data.get("pools", []):
+		var c := Vector3(d.pos[0], d.pos[1], d.pos[2]); var w := Vector2(d.way[0], d.way[1]); var p := [c, w, float(d.long) * 0.5, float(d.wide) * 0.5]; var r: float = maxf(p[2], p[3]) + 1.0
+		for cx in range(floori((c.x - r) / CELL), floori((c.x + r) / CELL) + 1):
+			for cz in range(floori((c.z - r) / CELL), floori((c.z + r) / CELL) + 1):
+				var k := Vector2i(cx, cz)
+				if not pools.has(k): pools[k] = []
+				pools[k].append(p)
+		var q := PlaneMesh.new(); q.size = Vector2(d.wide, d.long); q.material = m; var i := MeshInstance3D.new(); i.mesh = q; i.position = c; i.rotation.y = atan2(w.x, w.y); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; i.visibility_range_end = 260.0; add_child(i)
 func _draw_water() -> void:
 	var ht: Texture2D = world.height_tex; var sh: Shader = load("res://shaders/water.gdshader")
 	var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("heights", ht)

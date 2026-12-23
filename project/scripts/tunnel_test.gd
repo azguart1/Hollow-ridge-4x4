@@ -22,12 +22,16 @@ func alone() -> void:
 	for x in [["127.0.0.1:%d" % (d + 50), "no answer from the game"], ["no-such-name.invalid:5", "Could not find"], ["127.0.0.1:%d" % (d + 50), "no answer from the game"], ["[::1]:%d" % (d + 50), "no answer from the game"]]:
 		main.menu.show_together(); net.join(x[0]); await bot.until(func(): return net.joining <= 0.0, 60.0); ok("failed try: " + x[0], x[1] in net.note, net.note)
 	ok("the page offers the report", main.menu._buttons().any(func(b): return b.text == "Copy report")); print(FileAccess.get_file_as_string(NetReport.FILE))
-	ok("can still host afterwards", net.host()); ok("the host page says nobody came", "Nobody" in net.report.knocks()[0]); main.menu.show_together(); net.leave(); get_tree().quit()
+	ok("can still host afterwards", net.host()); ok("the host page says nobody came", "Nobody" in net.report.knocks()[0]); await wait(2.5)
+	if "--deaf" in OS.get_cmdline_user_args(): await wait(4.0); ok("a port that hears nothing is said plainly", net.deaf != "" and net.hosting, net.deaf)
+	else: ok("the port hears itself", net.deaf == "" and "hears its own knock" in net.report.text()); ok("our own knock is not a visitor", "Nobody" in net.report.knocks()[0] and "outside: 0" in net.report.text())
+	main.menu.show_together(); print(net.report.text()); net.leave()
+	var other := ENetMultiplayerPeer.new(); other.create_server(Net.PORT, 2); ok("a taken port is said plainly", not net.host() and "already used" in net.note, net.note); other.close(); get_tree().quit()
 func duo() -> void:
 	if bot.arg("tunnel") == "self": alone(); return
 	var net: Net = main.net; var jobs: Jobs = main.jobs; var host_ := bot.arg("tunnel") == "host"; who = "Sam" if host_ else "Ben"; main.settings.name = who; main.new_game(); jobs.quiet = true
 	if host_:
-		await bot.until(func(): return jobs.known(), 60.0)
+		print("Sam: loading, not hosting yet: wait for the next line"); await bot.until(func(): return jobs.known(), 60.0)
 		main.save.money = 99999; main.save.owned = ["ridgeback", "homesteader"]; net.haul.buy_for_test(); net.haul.mine.follow(main.truck)
 		main.menu._host(); await wait(1.0); var rng := RandomNumberGenerator.new(); rng.seed = 7
 		for k in 200:
@@ -42,7 +46,7 @@ func duo() -> void:
 		for k in 6: all[k * 99999999 + 1] = net.my_info()
 		size_of("players list, 6 players", ["_players", all]); size_of("run", ["_run", net.run]); size_of("objective board, %d" % jobs.board.size(), ["_board", jobs.board]); size_of("logs, %d" % main.obstacles.logs.size(), ["_all", 1, main.obstacles._layout()]); size_of("rig with parked truck", ["_rig", net.haul._about()]); size_of("one objective", jobs.board[0])
 		var f := PackedFloat32Array(); f.resize(35); size_of("own place (25 a second)", ["_state", 1, f, 1, 1]); f.resize(36); size_of("trailer and parked truck", ["_move", 1, f, 1]); f.resize(104); var i8 := PackedInt32Array(); i8.resize(8); size_of("8 rolling logs", ["_move", 1, i8, f]); f.resize(Victim.SIZE * 12); size_of("12 stranded trucks", ["_vics", 1, f])
-		print("Sam: READY"); ok("friend is here", await bot.until(func(): return net.ghosts.size() == 1, 120.0)); await wait(1.0)
+		ok("hosting", net.hosting, net.note); print("Sam: READY"); ok("friend is here", await bot.until(func(): return net.ghosts.size() == 1, 120.0)); await wait(1.0)
 		var want := sum(); print("Sam: SUM ", want); await bot.until(func(): return net.test_step >= 1, 60.0); ok("friend drove around with us", net.on and net.players.size() == 2 and net.ghosts.values()[0].visible)
 		if net.get("report"): print(net.report.text())
 		net._test_step.rpc(2); await wait(3.0); net.leave(); await wait(1.0); get_tree().quit(); return

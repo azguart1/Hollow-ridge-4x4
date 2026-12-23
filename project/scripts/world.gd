@@ -21,6 +21,10 @@ var tree_mat: ShaderMaterial
 var landmark_nodes: Array = []
 var crate_nodes: Array = []
 var obstacles: Obstacles        # rocks and logs: it clears trees where its playgrounds are
+# map packs (editor/map_layer.gd) change the map while the game runs, so they need to reach these parts
+var ground_body: StaticBody3D; var ground_solid: CollisionShape3D; var ground_tiles := []      # tile z * 16 + x -> [near, far]
+var tree_nodes := {}; var grass: PackedFloat32Array; var grass_cells := {}; var grass_nodes := {}      # square of the map -> what is drawn there
+var camp_node: Node3D
 
 func height(x: float, z: float) -> float:
 	var fx := clampf((x + HALF) / S, 0.0, N - 1.001); var fz := clampf((z + HALF) / S, 0.0, N - 1.001)
@@ -94,8 +98,9 @@ func _ground() -> void:
 			for z in range(cz * 64, mini(cz * 64 + 65, N), 4):
 				for x in range(cx * 64, mini(cx * 64 + 65, N), 4):
 					top = maxf(top, h[z * N + x]); bot = minf(bot, h[z * N + x])
+			ground_tiles.append([])      # map packs
 			for k in 2:
-				var i := MeshInstance3D.new(); i.mesh = [hi, lo][k]; i.material_override = mats[k]
+				var i := MeshInstance3D.new(); ground_tiles[-1].append(i); i.mesh = [hi, lo][k]; i.material_override = mats[k]
 				i.position = Vector3(cx * 128.0 - HALF, 0, cz * 128.0 - HALF)
 				i.custom_aabb = AABB(Vector3(0, bot - 15, 0), Vector3(128, top - bot + 30, 128))
 				if k == 0: i.visibility_range_end = 430.0
@@ -107,6 +112,7 @@ func _ground() -> void:
 	for i in h.size(): half[i] = h[i] / S
 	shape.map_data = half
 	var body := StaticBody3D.new(); body.collision_layer = 1; var cs := CollisionShape3D.new(); cs.shape = shape; cs.scale = Vector3.ONE * S; body.add_child(cs); add_child(body)
+	ground_body = body; ground_solid = cs      # map packs
 
 func _patch(cells: int, step: int) -> ArrayMesh:
 	var n := cells / step
@@ -165,21 +171,27 @@ func _trees() -> void:
 		if not tree_cells.has(c): tree_cells[c] = []
 		tree_cells[c].append(i)
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tree.gdshader"); tree_mat = m
-	var meshes := [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
-	for c in tree_cells:
-		var body := StaticBody3D.new(); body.collision_layer = 1; add_child(body)
-		var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0)
-		for kind in 2:
-			var tf: Array[Transform3D] = []
-			for i in tree_cells[c]:
-				if int(trees[i + 4]) != kind: continue
-				var s := trees[i + 3]
-				tf.append(Transform3D(Basis(Vector3.UP, trees[i] * 7.0).scaled(Vector3(s, s * (0.9 + fmod(absf(trees[i + 2]), 0.3)), s)), Vector3(trees[i], trees[i + 1], trees[i + 2]) - org))
-				var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0
-				var cs := CollisionShape3D.new(); cs.shape = cy; cs.position = Vector3(trees[i], trees[i + 1] + 1.6, trees[i + 2]); body.add_child(cs)
-			if tf.is_empty(): continue
-			for lod in 2:
-				_scatter(meshes[kind][lod], tf, org, m, 0.0 if lod == 0 else 230.0, 230.0 if lod == 0 else 2600.0, lod == 0)
+	_tree_looks = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
+	for c in tree_cells: tree_cell(c)
+var _tree_looks := []
+## The trees of one 128 m square. Map packs call it again when trees moved or went. A tree that is gone lies far outside the map.
+func tree_cell(c: Vector2i) -> void:
+	var meshes := _tree_looks; var m := tree_mat; var was := get_child_count()
+	for n in tree_nodes.get(c, []): n.free(); was -= 1
+	var body := StaticBody3D.new(); body.collision_layer = 1; add_child(body)
+	var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0)
+	for kind in 2:
+		var tf: Array[Transform3D] = []
+		for i in tree_cells[c]:
+			if int(trees[i + 4]) != kind or trees[i] > 5000.0: continue
+			var s := trees[i + 3]
+			tf.append(Transform3D(Basis(Vector3.UP, trees[i] * 7.0).scaled(Vector3(s, s * (0.9 + fmod(absf(trees[i + 2]), 0.3)), s)), Vector3(trees[i], trees[i + 1], trees[i + 2]) - org))
+			var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0
+			var cs := CollisionShape3D.new(); cs.shape = cy; cs.position = Vector3(trees[i], trees[i + 1] + 1.6, trees[i + 2]); body.add_child(cs)
+		if tf.is_empty(): continue
+		for lod in 2:
+			_scatter(meshes[kind][lod], tf, org, m, 0.0 if lod == 0 else 230.0, 230.0 if lod == 0 else 2600.0, lod == 0)
+	tree_nodes[c] = get_children().slice(was)
 
 func _scatter(mesh: Mesh, tf: Array[Transform3D], org: Vector3, m: Material, from: float, to: float, shadow: bool) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = tf.size()
@@ -200,18 +212,27 @@ func _grass() -> void:
 		for v in [o - sd, tip, o + sd]:
 			st.set_normal(Vector3(0, 1, 0)); st.set_color(Color(0.3, 0.36, 0.16) if v.y < 0.1 else Color(0.55, 0.56, 0.27)); st.add_vertex(v)
 	var mesh := st.commit(); var m := ShaderMaterial.new(); m.shader = load("res://shaders/leaf.gdshader"); m.set_shader_parameter("sway", 1.4)
-	var cells := {}
+	grass = g; _grass_look = [mesh, m]
 	for i in range(0, g.size(), 4):
 		var c := Vector2i(floori(g[i] / 64.0), floori(g[i + 2] / 64.0))
-		if not cells.has(c):
-			var t: Array[Transform3D] = []; cells[c] = t
+		if not grass_cells.has(c): grass_cells[c] = PackedInt32Array()
+		grass_cells[c].append(i)
+	for c in grass_cells: grass_cell(c)
+var _grass_look := []
+## The grass of one 64 m square, also for map packs.
+func grass_cell(c: Vector2i) -> void:
+	var g := grass; var t: Array[Transform3D] = []; var was := get_child_count()
+	for n in grass_nodes.get(c, []): n.free(); was -= 1
+	for i in grass_cells[c]:
+		if g[i] > 5000.0: continue
 		var s := g[i + 3]
-		cells[c].append(Transform3D(Basis(Vector3.UP, g[i] * 5.0).scaled(Vector3(s * 1.3, s, s * 1.3)), Vector3(g[i], g[i + 1], g[i + 2]) - Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0)))
-	for c in cells: _scatter(mesh, cells[c], Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0), m, 0.0, 120.0, false)
+		t.append(Transform3D(Basis(Vector3.UP, g[i] * 5.0).scaled(Vector3(s * 1.3, s, s * 1.3)), Vector3(g[i], g[i + 1], g[i + 2]) - Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0)))
+	if t.size() > 0: _scatter(_grass_look[0], t, Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0), _grass_look[1], 0.0, 120.0, false)
+	grass_nodes[c] = get_children().slice(was)
 
 func _places() -> void:
 	for l in data.landmarks:
 		var n := Places.make(l.kind); n.position = Vector3(l.pos[0], height(l.pos[0], l.pos[2]) if l.kind != "dock" else l.pos[1], l.pos[2]); n.rotation.y = l.get("rot", fmod(absf(l.pos[0]) * 0.37, TAU)); add_child(n); landmark_nodes.append(n)
 	for c in data.crates:
 		var n := Places.make("crate"); n.position = Vector3(c[0], c[1], c[2]); add_child(n); crate_nodes.append(n)
-	var camp := Places.make("garage"); camp.position = Vector3(data.camp[0], data.camp[1], data.camp[2]); add_child(camp)
+	var camp := Places.make("garage"); camp.position = Vector3(data.camp[0], data.camp[1], data.camp[2]); add_child(camp); camp_node = camp

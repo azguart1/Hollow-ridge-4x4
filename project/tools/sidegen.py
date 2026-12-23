@@ -194,12 +194,15 @@ for q,p in enumerate(paths):
         while a<k and score[a]<-5: a+=1
         while b>k and score[b]<-5: b-=1
         if (b-a)*2<6: score[max(0,k-2):k+3]=-9; continue
-        dp=[0,.10,.2,.3,.36][p['stars']]*R.uniform(.7,1.15); seg=P[a:b+1]; c,d,i,f=near_line(seg,6.0); e=np.minimum(i,len(f)-1-i)*.5; v=dp*sm((TREAD+1.6-d+rag[c]*.35)/1.5)*sm(e/3.5+.12)*hold[c]; mud[c]=np.maximum(mud[c],v)
+        dp=A['mud']['deep'][p['stars']]*R.uniform(.75,1.12); seg=P[a:b+1]; c,d,i,f=near_line(seg,6.0); e=np.minimum(i,len(f)-1-i)*.5; v=dp*sm((TREAD+1.6-d+rag[c]*.35)/1.5)*sm(e/3.5+.12)*hold[c]; mud[c]=np.maximum(mud[c],v)
         p['mud'].append([round(a*2.0,1),round(b*2.0,1),round(float(dp),2)]); left-=(b-a)*2; score[max(0,a-16):b+17]=-9
 # pits: deep, with a flat bottom and steep ends. What lies in them comes from sideobs.py
 PT=A['pits']; RP=np.random.default_rng(99); deepmud=np.zeros((N,N))
 def dig(P,dp,half=1.75):
     c,d,i,f=near_line(P,6.0); ln=(len(f)-1)*.5; s=i*.5; f=f[:, :2]; t=(np.c_[X[c],Z[c]]-f[i]); g=np.gradient(f,axis=0)[i]; g/=np.hypot(*g.T)[:,None]; along=(t*g).sum(1); s=s+along; v=dp*sm((half+1.1-d)/1.5)*sm((np.minimum(s,ln-s)+.9)/1.5); deepmud[c]=np.maximum(deepmud[c],v*hold[c]); return v
+pools=[]; HOLE=np.zeros((N,N))
+def hole(mid,way,L,n):      # a tire pit: flat bottom, one long way out and one short drop, and muddy water standing in it
+    dp=PT['drop'][n]; c,d,i,f=near_line(np.array([mid+way*e for e in np.arange(-L/2-7,L/2+7.1,1.0)]),6.0); r=np.c_[X[c],Z[c]]-mid; along=r@way; u=np.abs(r@np.array([-way[1],way[0]])); a=sm((along+L/2+4.4)/4.4)*sm((L/2+5.6-along)/5.6); v=dp*a*sm((4.4-u)/2.2); HOLE[c]=np.maximum(HOLE[c],v*hold[c]); deepmud[c]=np.maximum(deepmud[c],[0,0,.12,.15,.19][n]*sm((3.0-u)/1.2)*sm((L/2+.6-np.abs(along))/1.2)); return dp
 total=0
 for q,p in enumerate(paths):
     p['pits']=[]; k=str(p['stars'])
@@ -208,14 +211,17 @@ for q,p in enumerate(paths):
     others=np.vstack([o['P'] for o in paths if o is not p]); near=cKDTree(others).query(P)[0]; bad=(worst>PT['flat'])|(wb>.06)|(hat(hold,*P.T)<.99)|(near<11); bad[:11]=bad[-11:]=True; score[bad]=-99; left=max(1,int(round(len(P)*2/PT['apart'])))
     kinds=PT['kinds'][k]
     while left>0 and score.max()>-50:
-        j=int(score.argmax()); a,b=max(0,j-n2+1),min(len(P)-1,j+n2-1); mid=P[j]; way=P[b]-P[a]; way/=np.hypot(*way); seg=np.array([mid-way*L/2,mid,mid+way*L/2]); dp=PT['deep'][p['stars']]*RP.uniform(.92,1.0); dig(np.array([mid+way*e for e in np.arange(-L/2,L/2+.1,1.0)]),dp); kind=kinds[(q+len(p['pits']))%len(kinds)]
+        j=int(score.argmax()); a,b=max(0,j-n2+1),min(len(P)-1,j+n2-1); mid=P[j]; way=P[b]-P[a]; way/=np.hypot(*way); seg=np.array([mid-way*L/2,mid,mid+way*L/2]); dp=PT['deep'][p['stars']]*RP.uniform(.92,1.0); kind=kinds[(q+len(p['pits']))%len(kinds)]
+        if kind=='tirepit': dp=hole(mid,way,L,p['stars']); pools.append([mid,way,L,p['stars']])
+        else: dig(np.array([mid+way*e for e in np.arange(-L/2,L/2+.1,1.0)]),dp)
         p['pits'].append([kind,round(j*2.0,1),L,round(float(dp),3)]); left-=1; total+=1; score[max(0,j-30):j+31]=-99
         c,d,i,f=near_line(np.array([mid+way*e for e in np.arange(-L/2-3,L/2+3.1,1.0)]),3.2); mud[c]=0      # no ordinary mud right at its ends
 print(total,'pits')
 for k,kind in enumerate(yard['lanes']):
     yw,yu=np.array(yard['way']),np.array(yard['side']); m0=np.array([yard['pos'][0],yard['pos'][2]])+yu*(k-(len(yard['lanes'])-1)/2)*yard['apart']
-    if kind in('tirepit','logtrap','bridge'): dig(np.array([m0+yw*e for e in np.arange(-5,5.1,1.0)]),.5)
-mud=np.maximum(mud,deepmud); mud=np.round(np.clip(mud/FULL,0,1)*255)/255; mud[mud<.02]=0; H-=mud*FULL*(SP[...,1]<.02); SP[...,1]=np.maximum(SP[...,1],mud)
+    if kind=='tirepit': hole(m0,yw,10.0,3); pools.append([m0,yw,10.0,3])
+    elif kind in('logtrap','bridge'): dig(np.array([m0+yw*e for e in np.arange(-5,5.1,1.0)]),.5)
+mud=np.where(HOLE>.15,deepmud,np.maximum(mud,deepmud)); H-=HOLE; mud=np.round(np.clip(mud/FULL,0,1)*255)/255; mud[mud<.02]=0; H-=mud*FULL*(SP[...,1]<.02); SP[...,1]=np.maximum(SP[...,1],mud)
 hf=H.astype('<f4').astype(float); dH=np.where(np.abs(H-H0)<1e-6,0,H-H0); top=H+mud*FULL-H0      # what things stand on
 # ---------- trees, stones and grass along them
 at=lambda F,x,z: hat(F,x,z); L2=np.vstack([resample(p['P'],.5) for p in paths]); lt=cKDTree(L2)
@@ -243,6 +249,9 @@ for c in crates: c[1]+=float(at(H-H0,c[0],c[2])[0])
 M=2048; mx=(np.arange(M)+.5)/M*N-.5; gx=mx*S-HALF; ZZ,XX=np.meshgrid(gx,gx,indexing='ij'); d=lt.query(np.c_[XX.ravel(),ZZ.ravel()],distance_upper_bound=4.0)[0].clip(0,4).reshape(M,M)
 img=np.clip(1-d/4,0,1); img*=sm((cKDTree(mainp).query(np.c_[XX.ravel(),ZZ.ravel()],distance_upper_bound=9)[0].clip(0,9).reshape(M,M)-1.0)/3.0); Image.fromarray((img*255).round().astype('u1')).save('data/paths.png')
 # ---------- names and the list for the game
+W['pools']=[]
+for mid,way,L,n in pools:      # the water stands level, a bit above the mud
+    bed=min(float((hat(H,*(mid+way*e))+hat(mud,*(mid+way*e))*FULL)[0]) for e in np.arange(-L*.3,L*.31,1.0)); W['pools'].append(dict(pos=[round(float(mid[0]),2),round(bed+PT['water'][n],3),round(float(mid[1]),2)],way=[round(float(k),4) for k in way],long=round(L+4.5,1),wide=5.6))
 out=[]; used_n=set()
 paths.sort(key=lambda p:(p['stars'],np.hypot(*(p['P'][len(p['P'])//2]-[W['camp'][0],W['camp'][2]]))))
 for p in paths:

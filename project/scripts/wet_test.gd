@@ -47,6 +47,10 @@ const SOUP := [[-318, 36.5], [-326, 40], [-334, 42], [-342, 42], [-350, 38], [-3
 func run() -> void:
 	var only := bot.arg("wet")
 	main.menu._go(); bot.active = true; main.save.money = 20000; main.settings.fuel = false; var t: Truck = main.truck; var mud: Mud = main.world.mud; var river: River = main.world.river
+	if only == "bog":
+		fit({}); t.mode = 1; await at(-323, 39, -334, 42); t.throttle = 1.0
+		for k in 16: await secs(0.5); print("BOGT ", k, " x %.1f v %.2f gear %d mud %.2f sink %.2f spin %.0f slip %.1f mu %.2f thick %.2f load %d com %s mass %d" % [t.global_position.x, t.speed(), t.gear, t.wheels[2].mud, t.wheels[2].sink, t.wheels[2].spin, t.wheels[2].slip, t.wheels[2].mu, t.wheels[2].thick, t.wheels[2].load, t.center_of_mass, t.mass])
+		get_tree().quit(); return
 	# ---------- mud
 	fit({}); t.mode = 1; var road := trail(2, 58, 82); await at(road[0][0], road[0][1], road[1][0], road[1][1]); var r := await drive(road, 5.0, 45.0)
 	ok("stock truck crosses medium mud with steady gas", r.done and not r.hint, "%.1f s, sank %.2f m, slowest %.1f m/s" % [r.time, r.sink, r.slow]); var here := t.global_position
@@ -54,6 +58,7 @@ func run() -> void:
 	for k in 41: var q: Vector3 = mid + (main.pt(2, 65) - mid).cross(Vector3.UP).normalized() * (k - 20) * 0.1; deep = maxf(deep, mud.rut(q.x, q.z))
 	ok("it leaves ruts", deep > 0.05, "%.2f m deep" % deep)
 	fit({}); t.mode = 1; await at(-323, 39, -334, 42); t.throttle = 1.0; await secs(8.0); var stood := t.global_position; var hint: bool = main.wet.stuck; await secs(3.0); hint = hint or main.wet.stuck; var moved := t.global_position.distance_to(stood)
+	print("BOG at ", t.global_position, " mud ", t.wheels.map(func(w): return [snappedf(w.mud, 0.01), snappedf(w.sink, 0.01), snappedf(w.spin, 0.1), w.kind]), " gear ", t.gear, " v ", t.speed(), " rpm ", t.rpm, " dead ", t.damage)
 	ok("full wheelspin digs into the deep bog", moved < 0.5 and sink() > 0.3, "sank %.2f of %.2f m, moved %.2f m" % [sink(), t.wheels[0].mud, moved]); ok("a clear hint comes up", hint)
 	idle(); var down := t.global_position; await secs(0.6); var tries := 0
 	for k in 6:      # rock it: back up gently, then forward, then back, like the hint says

@@ -15,6 +15,7 @@ def put(G):
     fixed[:]=[e for e in fixed if not any(bad(e['pos'][0]+v[0]*q,e['pos'][2]+v[1]*q,1.6) for v in [axis(e)] for q in np.linspace(-e['length']/2,e['length']/2,9))]; print('moved aside for side trails: %d rocks, %d logs'%(k0[0]-len(rocks),k0[1]-len(fixed)))
     def clear(t,s,half):      # room for it: away from both ends, other trails, mud and bends
         if s-half<13 or s+half>t.len-13: return False
+        if any(z_[0]=='tirepit' and abs(s-z_[1])<z_[2]/2+9+half for z_ in W['paths'][t.i].get('pits',[])): return False
         for q in np.arange(s-half,s+half+.1,2.0):
             x,z=t.at(q)
             if mud(x,z)>.03 or mt.query((x,z))[0]<9: return False
@@ -97,21 +98,22 @@ def put(G):
         for side in (-1,1):
             for m in range(wide): c=t.at(s)+np.array([-w[1],w[0]])*(side*.88+(m-(wide-1)/2)*rad*2.02); beam(c,top(s)+.13-rad+(m%2)*.015,yaw+np.pi*(m%2),run*R.uniform(.97,1.0),rad*R.uniform(.96,1.03),tilt*(1 if m%2==0 else -1))
         for q in (-L*.27,L*.27): beam(t.spot(s+q,0),top(s+q)-.36,across(t,s+q),3.4,.15)      # what they rest on
-    def tirepit(t,s,L,dp):      # a jumble of tires in the mud, two layers deep
-        n=t.stars; top=level(t,s,L); done=[]
-        for lay_ in (0,1):
-            for _ in range(160):
-                q=R.uniform(-L/2+.3,L/2-.3); u=R.uniform(-1.35,1.35); kd=str(R.choice(['tractor','mudder','car','loader'],p=[.4,.33,.17,.1] if n>2 else [.25,.45,.3,0])); T_=TT[kd]; x,z=t.spot(s+q,u)
-                if any(o[3]==lay_ and np.hypot(q-o[0],u-o[1])<(o[2]+T_['radius'])*(.86 if lay_==0 else 1.0) for o in done): continue
-                if lay_==1 and (R.random()<.45 or T_['radius']>.8): continue
-                base=top(s+q)-dp; y=base+T_['width']/2+(.0 if lay_==0 else .3+.04*n); stand=R.random()<(.16 if lay_==0 else .1)
-                M=frame(t,s+q,.5)@(about([0,0,1],np.pi/2+R.uniform(-.2,.2)*(1+lay_)) if not stand else about([0,0,1],R.uniform(-.35,.35)))
-                if stand: y=min(base+T_['radius'],top(s+q)+[0,0,.3,.4,.5][n]-T_['radius'])
-                y=min(y,top(s+q)+[0,0,.12,.2,.28][n]-(T_['width']/2 if not stand else T_['radius'])) if not stand else y
-                tire(kd,x,y,z,M); done.append((q,u,T_['radius'],lay_))
-                if sum(1 for o in done if o[3]==lay_)>=[int(L*1.7),int(L*.75)][lay_]: break
-        for q in np.arange(-L/2,L/2+.1,1.9):
-            for w in (-1,1): x,z=t.spot(s+q,w*2.35); kd='tractor'; tire(kd,x,top(s+q)+.2-TT[kd]['radius']*.45,z,frame(t,s+q,.15))
+    loose=G['loose']=[]
+    def tirepit(t,s,L,dp):      # a hole boxed in by logs with loose tires thrown in. They roll, tip and get under the belly. The far end is the gentle way out
+        n=t.stars; w=t.way(s); yaw=np.arctan2(w[0],w[1]); nrm=np.array([-w[1],w[0]]); c0=t.at(s); bed=min(float(H(*(c0+w*e))) for e in np.arange(-L*.3,L*.31,1.0)); rad=.2
+        for side in (-1,1):      # the walls
+            for lv in range(int(np.ceil((dp+.25)/(rad*1.75)))+1):
+                for half in (-1,1): beam(c0+nrm*side*(2.55+lv*.07)+w*half*(L/4+.9),bed+.08+rad+lv*rad*1.78,yaw+R.uniform(-.015,.015)+np.pi*(lv%2),L/2+1.7,rad*R.uniform(.92,1.05))
+        for q in (-L/2-4.5,L/2+5.6): beam(c0+w*q,float(H(*(c0+w*q)))-.12,yaw+np.pi/2,4.6,.17)      # the edges
+        for q in (-L/2-1.0,-L/2-2.8): beam(c0+w*q,float(H(*(c0+w*q)))-.12,yaw+np.pi/2,4.3,.16)      # a step half way down the steep end: something to climb on
+        for q in (L/2+1.2,L/2+3.4): beam(c0+w*q,float(H(*(c0+w*q)))-.125,yaw+np.pi/2,4.3,.15)
+        done=[]; many=[0,0,17,24,32][n]
+        for _ in range(4000):
+            if len(done)>=many: break
+            q=R.uniform(-L/2+.7,L/2-.7); u=R.uniform(-1.6,1.6); kd=str(R.choice(['tractor','mudder','car','loader'],p=[.46,.28,.12,.14] if n>2 else [.38,.42,.2,0])); T_=TT[kd]; lay_=sum(1 for o in done if np.hypot(q-o[0],u-o[1])<(o[2]+T_['radius'])*.8)
+            if lay_>2 or abs(u)+T_['radius']>2.2: continue
+            stand=R.random()<.2; y=bed+[0,0,.1,.13,.16][n]+lay_*.5+(T_['radius'] if stand else T_['width']/2); M=frame(t,s+q,1.2)@(about([0,0,1],R.uniform(-.2,.2)) if stand else about([0,0,1],np.pi/2+R.uniform(-.15,.15))); x,z=c0+w*q+nrm*u
+            loose.append([kd]+[round(float(v),3) for v in (x,y,z)]+[round(float(v),4) for v in quat(M)]); done.append((q,u,T_['radius']))
     def twister(t,s,k):      # heaps left and right in turn, half a wheelbase apart: one wheel up, one wheel down
         h=[0,.16,.28,.42,.56][t.stars]*max(k,.65)
         for r,q in enumerate(np.arange(-4.4,4.5,1.47)):
@@ -123,7 +125,7 @@ def put(G):
         Y=W['yard']; way=np.array(Y['way']); sd=np.array(Y['side']); c0=np.array([Y['pos'][0],Y['pos'][2]]); G['TR']; 
         for k,kind in enumerate(Y['lanes']):
             m0=c0+sd*(k-(len(Y['lanes'])-1)/2)*Y['apart']; pts=[[float(q[0]),float(H(*q)),float(q[1])] for q in (m0+way*e for e in np.arange(-Y['long']/2-4,Y['long']/2+4.1,2.0))]; t=Side(-1,dict(pts=pts,stars=3,name='lane',kind='lane',mud=[])); mid=t.len/2
-            if kind in PITS: PITS[kind](t,mid,10.0,.5)
+            if kind in PITS: PITS[kind](t,mid,10.0,json.load(open('data/side.json'))['map']['pits']['drop'][3] if kind=='tirepit' else .5)
             else: dict(tires=tires_,twister=twister)[kind](t,mid,1.0)
         hw,hl=Y['half']; rad=float(np.hypot(hw,hl))*.8; s0=c0-way*(hl+1.5)+sd*(hw*.0+2.0); face=-way; G['places'].append(dict(name=Y['name'],pos=[round(c0[0],1),round(float(H(*c0)),1),round(c0[1],1)],about='Five lanes: tires, a tire pit, a log trap, a log bridge and a frame twister. Practise here.',radius=round(rad,1),sign=[round(float(s0[0]),1),round(float(s0[1]),1),round(float(np.arctan2(face[0],face[1])),2)]))
     HALF={'pebbles':5,'garden':0,'ledge':2.6,'ledges':7,'gully':5,'squeeze':3.5,'jumble':6,'log':1.6,'poles':3.8,'tires':4.6,'twister':5.4}; notes=[]; total={}
@@ -149,7 +151,8 @@ def put(G):
             got.append([nm,round(q,1)]); s=q+half+O['every'][t.stars]*R.uniform(.25,.6); total[nm]=total.get(nm,0)+1
         for q in np.arange(8,t.len-8,3.0):      # stones along the edges, where the hill was cut
             w=R.choice([-1,1]); 
+            if any(z_[0]=='tirepit' and abs(q-z_[1])<z_[2]/2+9 for z_ in W['paths'][t.i].get('pits',[])): continue
             if R.random()<.16+.05*t.stars and mt.query(t.at(q))[0]>7: wall(t,q,w,.7,1.62)
         notes.append(dict(name=t.name,things=got+[[q[0],q[1]] for q in W['paths'][t.i].get('pits',[])]))
-    json.dump(notes,open('/tmp/side_things.json','w')); print('side trails:',total,len(tires),'soft tires')
+    json.dump(notes,open('/tmp/side_things.json','w')); print('side trails:',total,len(tires),'soft tires',len(loose),'loose tires')
 def axis(e): x,y,z,w=e['rot']; v=np.array([2*(x*z+w*y),1-2*(x*x+y*y)]); l=np.hypot(*v); return v/l if l>1e-6 else np.array([0,1.])

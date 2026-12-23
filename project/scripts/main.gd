@@ -16,7 +16,7 @@ var env: Environment
 var sky: ProceduralSkyMaterial
 var save := fresh()
 var slot := 1                   # which save is being played; 0 is for tests, so they never touch a real one
-var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "tag": ""}
+var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "guide": true, "tag": "", "sound": {}, "manual": false}
 var state := "title"
 var hour := 9.0
 var trail := -1                 # the trail being driven
@@ -38,13 +38,17 @@ var cam_look := Vector3.ZERO
 var cable: MeshInstance3D
 var snd := {}
 var noise: TruckSounds
+var warm: Warmup
 var dust: CPUParticles3D
 var bot: TestDriver
+var packs: MapLayer             # what map packs add to the map (editor/map_layer.gd)
+var editor: MapEditor           # the map editor, while it is open. Nothing is saved then
 var net: Net
 var updater: Updater
 var upkeep := Upkeep.new()
 var obstacles: Obstacles        # rocks and logs
 var side: SideTrails            # the narrow trails through the hills
+var signs: TrailSigns           # tags, posts and boards along all trails, and the guide under the compass
 var jobs: Jobs                  # what there is to do out there: jobs.gd
 var twist := ""                 # the trail being driven is done differently: job_twist.gd
 var twist_ok := true
@@ -71,7 +75,8 @@ func _ready() -> void:
 	net = Net.new(); net.main = self; add_child(net)
 	wet = WetFx.new(); wet.main = self; add_child(wet)
 	add_child(obstacles); obstacles.build()
-	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start()
+	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start(); signs = TrailSigns.new(); signs.main = self; add_child(signs); signs.start()
+	packs = MapLayer.new(); add_child(packs); packs.setup(self); packs.play()      # map packs
 	respawn_truck(true); net.haul.load_rig(); jobs.load_board()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
@@ -79,6 +84,7 @@ func _ready() -> void:
 	menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
+	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != ""): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
 
 # ---------- saving
 func fresh() -> Dictionary:
@@ -109,7 +115,7 @@ func _startup() -> void:
 		keep_settings()
 ## Switch to a save, or start a new game in an empty slot.
 func open_slot(n: int) -> void:
-	slot = n; end_trail(); waypoint = null; truck.lights_on = false; truck.locked = false; truck.mode = 1
+	slot = n; end_trail(); waypoint = null; signs.guide.follow(-1); truck.lights_on = false; truck.locked = false; truck.mode = 1
 	if used(n):
 		_load(); truck.damage = float(save.damage); _tank()
 		for i in world.crate_nodes.size(): world.crate_nodes[i].visible = not (save.crates.has(float(i)) or save.crates.has(i))
@@ -131,7 +137,7 @@ func _load() -> void:
 	save.truck = Truck.known(save.truck)
 	hour = save.hour
 func store() -> void:
-	if bot and bot.active: return
+	if bot and bot.active or editor: return
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
 	var f := FileAccess.open(path(slot), FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(save))
@@ -169,8 +175,8 @@ func _daylight() -> void:
 
 func _sounds() -> void:
 	for k in ["chime", "fanfare", "click", "radio", "shutter"]:
-		var p := AudioStreamPlayer.new(); p.stream = load("res://sfx/%s.wav" % k); p.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(p); snd[k] = p
-	noise = TruckSounds.new(); noise.main = self; add_child(noise)      # everything else you hear
+		var p := AudioStreamPlayer.new(); p.stream = load("res://sfx/%s.wav" % k); p.bus = Volume.bus("Menu"); p.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(p); snd[k] = p
+	Volume.apply(settings); noise = TruckSounds.new(); noise.main = self; add_child(noise)      # everything else you hear
 
 func _dust() -> void:
 	dust = CPUParticles3D.new(); dust.amount = 70; dust.lifetime = 1.5; dust.local_coords = false; dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; dust.emission_box_extents = Vector3(0.9, 0.1, 0.3)
@@ -389,6 +395,11 @@ func _drive_input() -> void:
 	truck.throttle = maxf(float(key(KEY_W) or key(KEY_UP)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_RIGHT, 0.06))
 	truck.brake = maxf(float(key(KEY_S) or key(KEY_DOWN)) * (0.45 if key(KEY_SHIFT) else 1.0), axis(JOY_AXIS_TRIGGER_LEFT, 0.06))
 	truck.handbrake = key(KEY_SPACE) or held(JOY_BUTTON_A)
+	# low range: the pedal picks a walking speed and the truck keeps it. The trigger right down, or Ctrl, is all the power there is.
+	truck.crawl = 0.0; truck.manual = settings.get("manual") == true
+	if truck.mode == 2:
+		var trig := maxf(axis(JOY_AXIS_TRIGGER_RIGHT, 0.06), axis(JOY_AXIS_TRIGGER_LEFT, 0.06)); var pedal := maxf(truck.throttle, truck.brake)
+		if pedal > 0.05 and not key(KEY_CTRL) and trig < 0.92: truck.crawl = Truck.crawl_speed(trig) if trig > 0.05 else Truck.CRAWL_SLOW if key(KEY_SHIFT) else Truck.CRAWL_KEY
 	truck.winching = truck.winch_on and (truck.hook == 0 or net.crew.reel) and not obstacles.strapped() and (key(KEY_F) or held(JOY_BUTTON_X))
 	truck.steer_in = net.haul.guide(truck.steer_in)
 
@@ -406,6 +417,8 @@ func _process(dt: float) -> void:
 			flip_time += dt
 			if flip_time > 1.0 and not net.crewed(): hud.hint = "Press %s to flip back over" % say("R", "D-pad down")
 		else: flip_time = 0.0
+	if _bumper[0] >= 0: _bumper[1] += dt
+	if _bumper[1] > 0.38: var b: int = _bumper[0]; _bumper = [-1, 0.0]; _key(KEY_T if b == JOY_BUTTON_RIGHT_SHOULDER else KEY_L)
 	_camera(dt); _audio(dt); _cable()
 	var spin := 0.0; var g := false
 	for w in truck.wheels: spin = maxf(spin, w.slip); g = g or w.grounded
@@ -432,6 +445,7 @@ func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
 	im.surface_end()
 
 func _camera(dt: float) -> void:
+	if state == "edit": return      # the map editor moves it
 	var who: Node3D = net.haul.focus(); var p := who.global_position; var on: Trailer = net.haul.seat
 	if state == "title":
 		var a := Time.get_ticks_msec() * 0.00006 + 2.6
@@ -465,7 +479,16 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam_yaw -= e.relative.x * 0.0035; cam_pitch = clampf(cam_pitch + e.relative.y * 0.003, -0.35, 1.0); cam_idle = 0.0
 
+## With the manual gearbox the bumpers are the lever: a tap changes gear, holding one does its old job (range on the right, lockers on the left).
+var _bumper := [-1, 0.0]        # which one is down, and for how long
+func _bumpers(e: InputEvent) -> bool:
+	if not (e is InputEventJoypadButton and e.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]) or not settings.get("manual") == true or menu.is_open() or state != "play": return false
+	if e.pressed: _bumper = [e.button_index, 0.0]
+	elif _bumper[0] == e.button_index: _bumper = [-1, 0.0]; _key(KEY_Q if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else KEY_Z)
+	return true
+func _key(k: Key) -> void: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; _unhandled_input(e)
 func _unhandled_input(e: InputEvent) -> void:
+	if _bumpers(e): return
 	var k := KEY_NONE
 	if e is InputEventKey and e.pressed and not e.echo: k = e.physical_keycode
 	elif e is InputEventJoypadButton and e.pressed:
@@ -492,10 +515,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			if at_camp(): menu.show_garage()
 			else: hud.toast("Garage is at camp", "Open the map with %s to find your way back" % say("M", "Back"))
 		KEY_C: cam_mode = (cam_mode + 1) % 3; snd.click.play()
-		KEY_T: truck.mode = (truck.mode + 1) % 3; snd.click.play(); hud.toast(["2H: two wheel drive", "4H: four wheel drive", "4L: low range, for crawling"][truck.mode], "")
+		KEY_T: truck.mode = (truck.mode + 1) % 3; snd.click.play(); hud.tip(["2H: two wheel drive", "4H: four wheel drive", "4L: low range"][truck.mode], ["Back wheels only. For roads and easy dirt.", "All four pull. For mud, sand and hills.", "All four wheels lock together. The pedal sets a slow, steady speed, also downhill. %s" % say("Shift is slower, Ctrl is full power.", "Trigger all the way down is full power.")][truck.mode])
 		KEY_L:
-			if truck.level("lockers") > 0: truck.locked = not truck.locked; snd.click.play(); hud.toast("Lockers " + ("on" if truck.locked else "off"), "")
-			else: hud.toast("No lockers yet", "Buy them in the garage")
+			if truck.mode == 2: hud.tip("4L: all four locked", "In low range the wheels are always locked together. Lockers are for high range.")
+			elif truck.level("lockers") > 0: truck.locked = not truck.locked; snd.click.play(); hud.tip("Lockers " + ("on" if truck.locked else "off"), "Left and right wheels turn together, so one in the air does not stop you. Harder to steer." if truck.locked else "Wheels turn freely again. Easier to steer.")
+			else: hud.tip("No lockers yet", "They keep you moving with a wheel in the air. Buy them in the garage at camp.")
+		KEY_Q, KEY_Z:      # the gear lever
+			if not settings.get("manual") == true: hud.tip("Automatic gearbox", "It changes gear by itself. For your own hand on the lever, switch to manual on the Controls page.")
+			elif truck.shift(1 if k == KEY_Q else -1): snd.click.play()
 		KEY_H: truck.lights_on = not truck.lights_on; snd.click.play()
 		KEY_R:
 			if net.held(): pass

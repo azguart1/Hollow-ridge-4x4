@@ -32,4 +32,5 @@ void fragment() {
 	vec2 slope = vec2(texture(heights_smooth, g + o.xy).r - texture(heights_smooth, g - o.xy).r, texture(heights_smooth, g + o.yx).r - texture(heights_smooth, g - o.yx).r) / (2.0 * S);
 	vec3 n = normalize(vec3(-slope.x - (dr.x + dl.x) * k * (1.0 - pool), 1.0, -slope.y - (dr.y + dl.y) * k * (1.0 - pool)));
 	ALBEDO = col * mix(1.0, 0.75, smoothstep(0.0, 0.3, -r)); ROUGHNESS = ro; SPECULAR = mix(0.2, 0.3, pool); NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	float edge = fwidth(thick); if (depth_view > 0.5) { ALBEDO = vec3(0.0); SPECULAR = 0.0; ROUGHNESS = 1.0; EMISSION = depth_look(thick, edge); }      // map editor
 }

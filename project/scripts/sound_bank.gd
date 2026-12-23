@@ -7,6 +7,8 @@ const ENGINES := ["v8", "v6", "i4", "i6", "diesel"]
 const TOPICS := ["mud", "water", "wood", "tires", "body", "gear", "outside"]
 const BANDS := [12, 8, 6, 4, 3, 2]      # how long one engine turn is in each loop; loop 1 is idle, loop 6 is flat out
 
+const BUS := {"tires": "Tires", "mud": "Mud and water", "water": "Mud and water", "wood": "Logs and hits", "body": "Logs and hits", "gear": "Winch and trailer", "outside": "Outside"}
+
 static var sets: Dictionary = _json("res://data/sound_sets.json")
 static var choice: Dictionary = check(_json(FILE))
 static var _loops := {}
@@ -39,6 +41,18 @@ static func engine_of(t: Truck) -> String: return choice.trucks.get(t.id, engine
 static func engine_named(v) -> String: return v if v is String and v in ENGINES else "v8"
 static func engine_info(kind: String, letter := "") -> Dictionary:
 	var d = sets.get("engines", {}).get("%s_%s" % [kind, letter if letter != "" else choice["engine_" + kind]], {}); return d if d is Dictionary else {}
+
+## The volume group a sound belongs to: "Engine", "Tires", "Mud and water", "Logs and hits", "Winch and trailer", "Outside" or "Menu". Made when first asked for, so any script may ask first.
+static func bus(name: String) -> StringName:
+	if AudioServer.get_bus_index(name) < 0:
+		_guard(); AudioServer.add_bus(); var i := AudioServer.bus_count - 1; AudioServer.set_bus_name(i, name); AudioServer.set_bus_send(i, &"Master")
+	return StringName(name)
+static func bus_of(topic: String) -> StringName: return bus(BUS.get(topic, "Menu"))
+## A limiter at the very end. It does nothing in normal driving; when six trucks and a crash add up to too much it turns down for a moment instead of crackling.
+static func _guard() -> void:
+	for k in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, k) is AudioEffectHardLimiter: return
+	var l := AudioEffectHardLimiter.new(); l.ceiling_db = -1.0; l.release = 0.15; AudioServer.add_bus_effect(0, l)
 
 static func path(topic: String, name: String, ext := ".ogg", letter := "") -> String: return "res://sfx/%s/%s/%s%s" % [topic, letter if letter != "" else choice[topic], name, ext]
 ## A sound that goes round without a seam.

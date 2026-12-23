@@ -19,6 +19,7 @@ class Block:
 	var dirty := false
 	var fade_row := 0
 	var fade_at := 0.0
+	var nodes := []; var mat: ShaderMaterial
 var world: World
 var rules: Dictionary
 var full := 0.64                # depth where the map says 1
@@ -32,15 +33,29 @@ var _clock := 0.0
 
 func setup(w: World, r: Dictionary) -> void:
 	world = w; rules = r; full = w.data.get("mud_full", 0.64); bytes = w.splat.get_data(); step = bytes.size() / (World.N * World.N)
-	var near := _grid(64); var far := _grid(16); var sh: Shader = load("res://shaders/mud.gdshader"); var blank := PackedByteArray(); blank.resize(W * W); blank.fill(128)
-	for k in w.data.get("mud_blocks", []):
-		var b := Block.new(); b.ruts = blank.duplicate(); b.tex = ImageTexture.create_from_image(Image.create_from_data(W, W, false, Image.FORMAT_R8, blank)); blocks[Vector2i(k[0], k[1])] = b
-		var org := Vector3(k[0] * BLOCK - World.HALF, 0, k[1] * BLOCK - World.HALF); var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("ruts", b.tex); m.set_shader_parameter("full", full); m.set_shader_parameter("heights", w.height_tex); m.set_shader_parameter("heights_smooth", w.height_tex); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("mud_t", load("res://tex/mud.png")); mats.append(m)
-		var lo := 1e9; var hi := -1e9
-		for z in range(0, 17, 4):
-			for x in range(0, 17, 4): var h := w.height(org.x + x, org.z + z); lo = minf(lo, h); hi = maxf(hi, h)
-		for q in [[near, 0.0, 42.0], [far, 42.0, 430.0]]:
-			var i := MeshInstance3D.new(); i.mesh = q[0]; i.material_override = m; i.position = org; i.custom_aabb = AABB(Vector3(0, lo - 2, 0), Vector3(BLOCK, hi - lo + 4, BLOCK)); i.visibility_range_begin = q[1]; i.visibility_range_end = q[2]; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i)
+	_near = _grid(64); _far = _grid(16); _blank.resize(W * W); _blank.fill(128)
+	for k in w.data.get("mud_blocks", []): add_block(Vector2i(k[0], k[1]))
+var _near: ArrayMesh; var _far: ArrayMesh; var _blank := PackedByteArray(); var splat_tex: Texture2D = load("res://data/splat.png")
+## One square of mud. Map packs (editor/map_layer.gd) add and remove them too.
+func add_block(k: Vector2i) -> void:
+	var w := world; var b := Block.new(); b.ruts = _blank.duplicate(); b.tex = ImageTexture.create_from_image(Image.create_from_data(W, W, false, Image.FORMAT_R8, _blank)); blocks[k] = b
+	var org := Vector3(k.x * BLOCK - World.HALF, 0, k.y * BLOCK - World.HALF); var m := ShaderMaterial.new(); m.shader = load("res://shaders/mud.gdshader"); m.set_shader_parameter("ruts", b.tex); m.set_shader_parameter("full", full); m.set_shader_parameter("heights", w.height_tex); m.set_shader_parameter("heights_smooth", w.height_tex); m.set_shader_parameter("splat", splat_tex); m.set_shader_parameter("mud_t", load("res://tex/mud.png")); m.set_shader_parameter("wet", wetness); mats.append(m); b.mat = m
+	if depth_view: MudDepth.paint(m, true)
+	for q in [[_near, 0.0, 42.0], [_far, 42.0, 430.0]]:
+		var i := MeshInstance3D.new(); i.mesh = q[0]; i.material_override = m; i.position = org; i.visibility_range_begin = q[1]; i.visibility_range_end = q[2]; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i); b.nodes.append(i)
+	fit_block(k)
+var depth_view := false         # the map editor shows how deep it is in colours
+## How far a wheel with this much weight on it sinks when it stands in mud this deep. The same sum as under().
+func parked(load: float, m: float, tires := 0) -> float: return minf(m, float(rules.rest) * sqrt(maxf(load, 500.0) / 6000.0) * soft_of(m) * (1.0 - float(rules.tire_float) * tires))
+## The box a square is drawn in follows the ground.
+func fit_block(k: Vector2i) -> void:
+	var lo := 1e9; var hi := -1e9
+	for z in range(0, 17, 4):
+		for x in range(0, 17, 4): var h := world.height(k.x * BLOCK - World.HALF + x, k.y * BLOCK - World.HALF + z); lo = minf(lo, h); hi = maxf(hi, h)
+	for i in blocks[k].nodes: i.custom_aabb = AABB(Vector3(0, lo - 2, 0), Vector3(BLOCK, hi - lo + 4, BLOCK))
+func drop_block(k: Vector2i) -> void:
+	var b: Block = blocks[k]; mats.erase(b.mat); blocks.erase(k)
+	for i in b.nodes: i.free()
 
 static func _grid(n: int) -> ArrayMesh:
 	var v := PackedVector3Array(); var nr := PackedVector3Array(); var ix := PackedInt32Array(); var w := n + 1

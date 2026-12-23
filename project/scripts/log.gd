@@ -24,7 +24,20 @@ var feed := {}                 # friends moving it: the last message
 var still := 0.0
 var away := 0.0                # seconds since anything last touched it
 
+## A loose tire is one of these too: short, wide and hollow, with its axle along z.
+const TIRE := "tire_"
+static func known(o: Obstacles, type_: String) -> bool: return o.types.logs.has(type_) or type_.begins_with(TIRE) and o.types.get("tires", {}).has(type_.trim_prefix(TIRE))
+static func _tire(o: Obstacles, type_: String, id_: int) -> DownedLog:
+	var l := DownedLog.new(); var k: Dictionary = o.types.tires[type_.trim_prefix(TIRE)]; l.id = id_; l.type = type_; l.spec = {"radius": k.radius, "length": k.width, "tire": k}; l.radius = k.radius; l.half = k.width * 0.5; l.name = "Tire%d" % id_
+	if not o._parts.has(type_): var turn := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO); o._parts[type_] = {"mesh": SoftTires._mesh(k), "mat": SoftTires._mat(k), "turn": turn, "shapes": SoftTires._pieces(k, 0.97, 0.92)}
+	var b: Dictionary = o._parts[type_]; var i := MeshInstance3D.new(); i.mesh = b.mesh; i.material_override = b.mat; i.transform = b.turn; i.visibility_range_end = 200.0; l.add_child(i)
+	for s in b.shapes: var c := CollisionShape3D.new(); c.shape = s; c.transform = b.turn; l.add_child(c)
+	l.collision_layer = 1; l.collision_mask = 1 | 2 | 8; l.set_meta("kind", "tire"); l.set_meta("loose", true)
+	var pm := PhysicsMaterial.new(); pm.friction = 0.95; pm.bounce = 0.12; l.physics_material_override = pm
+	var r2: float = k.radius * k.radius; l.mass = k.mass; l.center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM; l.center_of_mass = Vector3.ZERO; var across: float = l.mass * (0.4 * r2 + k.width * k.width / 12.0); l.inertia = Vector3(across, across, l.mass * r2 * 0.75)
+	l.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; l.freeze = true; l.continuous_cd = true; l.can_sleep = false; return l
 static func make(o: Obstacles, type_: String, id_: int) -> DownedLog:
+	if type_.begins_with(TIRE): return _tire(o, type_, id_)
 	var l := DownedLog.new(); l.id = id_; l.type = type_; l.spec = o.types.logs[type_]; l.radius = l.spec.radius; l.half = l.spec.length * 0.5; l.name = "Log%d" % id_
 	var b: Dictionary = o.log_parts(type_, absi(id_) % 3); var i := MeshInstance3D.new(); i.mesh = b.mesh; i.material_override = LogModel.mat(l.spec.looks); i.visibility_range_end = 420.0; l.add_child(i)
 	for s in b.shapes: var c := CollisionShape3D.new(); c.shape = s; l.add_child(c)

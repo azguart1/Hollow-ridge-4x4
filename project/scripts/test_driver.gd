@@ -52,10 +52,25 @@ func _ready() -> void:
 		if arg("side") != "": sd.solo.call_deferred()
 		elif arg("film") != "": sd.film.call_deferred()
 		else: sd.pictures.call_deferred(arg("sidepics"))
+	if arg("signs") + arg("signpics") != "":      # tags, posts, boards and the trail guide
+		var sg := SignsTest.new(); sg.main = main; sg.bot = self; add_child(sg); set_physics_process(false)
+		if arg("signs") != "": sg.solo.call_deferred()
+		else: sg.pictures.call_deferred(arg("signpics"))
+	if arg("mapedit") + arg("mapeditpics") != "":      # the map editor and map packs
+		var me := MapEditTest.new(); me.main = main; me.bot = self; add_child(me); set_physics_process(false)
+		if arg("mapedit") != "": me.run.call_deferred()
+		else: me.pictures.call_deferred(arg("mapeditpics"))
 	if arg("wet") != "" or arg("wetpics") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
 		else: wt.pictures.call_deferred(arg("wetpics"))
+	if arg("perf") != "":
+		var pt := PerfTest.new(); pt.main = main; pt.bot = self; add_child(pt); set_physics_process(false); pt.run.call_deferred()
+	if arg("hudpics") != "":      # the dashboard and the sound page
+		main.menu._go(); active = true; main.save.up = {"ridgeback": {"lockers": 1}}; main.respawn_truck(true); set_physics_process(false); _hudpics.call_deferred(arg("hudpics"))
+	if arg("settle") != "": _settle.call_deferred()
+	if arg("crawl") != "":
+		var ct := CrawlTest.new(); ct.main = main; ct.bot = self; add_child(ct); set_physics_process(false); ct.run.call_deferred()
 	if arg("sound") != "":      # sounds have their own test file
 		var snt := SoundTest.new(); snt.main = main; snt.bot = self; add_child(snt); set_physics_process(false); snt.run.call_deferred()
 	if arg("tunnel") != "": var tt := TunnelTest.new(); tt.main = main; tt.bot = self; add_child(tt); set_physics_process(false); tt.duo.call_deferred()      # joining through a poor tunnel
@@ -461,3 +476,26 @@ func updatetest() -> void:
 	if kind == "bad": ok.call("a damaged download is refused", await until(func(): return u.state == "failed", 20.0) and FileAccess.get_file_as_string(exe) == "old game", u.note); get_tree().quit(); return
 	await until(func(): return u.state in ["ready", "failed"], 20.0); ok.call("new file is in place, old one kept", FileAccess.get_file_as_string(exe).begins_with("new game") and FileAccess.get_file_as_string(exe + ".old") == "old game", u.note)
 	get_tree().quit()
+func _hudpics(dir: String) -> void:
+	for q in [[0, false, 0.0, ""], [1, true, 0.0, "tip"], [2, true, 1.7, "tip"], [9, false, 0.0, ""]]:
+		var t: Truck = main.truck
+		if q[0] == 9: main.menu.show_sound()
+		else: t.mode = q[0]; t.locked = q[1]; t.crawl = q[2]; t.steer_now = 0.3
+		if q[3] != "": main.hud.tip("4L: low range", "Your pedal sets a slow, steady speed, and the engine holds you back downhill. Shift is slower, Ctrl is full power.")
+		for k in 8: await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(dir + "/hud%d.png" % q[0])
+	get_tree().quit()
+## Lets the loose tires fall into the pits once and writes down how they came to lie. Run it after tools/obstacles.py: -- --settle
+func _settle() -> void:
+	main.menu._go(); active = true; main.jobs.quiet = true; set_physics_process(false); var o: Obstacles = main.obstacles; o.set_physics_process(false); var pile: Array = o.data.loose; var out := []
+	for i in pile.size(): var l: DownedLog = o.logs[Obstacles.LOOSE + i]; l.position.y += 0.25 + 0.02 * (i % 12); l.freeze = false; l.linear_damp = 0.4; l.angular_damp = 1.5
+	for k in 120 * 14:
+		await get_tree().physics_frame
+		if k > 120 * 11: for i in pile.size(): var l: DownedLog = o.logs[Obstacles.LOOSE + i]; l.linear_damp = 8.0; l.angular_damp = 8.0
+	var moving := 0; var lost := 0
+	for i in pile.size():
+		var l: DownedLog = o.logs[Obstacles.LOOSE + i]; var p := l.global_position; var q := (l.global_basis * Basis(Vector3.UP, PI * 0.5)).get_rotation_quaternion(); moving += int(l.linear_velocity.length() > 0.05)
+		if p.distance_to(Vector3(pile[i][1], pile[i][2], pile[i][3])) > 4.0 or p.y < main.world.height(p.x, p.z) - 0.1: lost += 1; continue
+		out.append([pile[i][0], snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001), snappedf(q.x, 0.0001), snappedf(q.y, 0.0001), snappedf(q.z, 0.0001), snappedf(q.w, 0.0001)])
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/obstacles.json")); d.loose = out; var f := FileAccess.open("res://data/obstacles.json", FileAccess.WRITE); f.store_string(JSON.stringify(d)); f.close()
+	print("SETTLED %d tires, %d still moving, %d left out" % [out.size(), moving, lost]); get_tree().quit()

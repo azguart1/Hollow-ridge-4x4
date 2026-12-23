@@ -57,7 +57,7 @@
     "rest": 0.11, "bog": 1.2, "rest_speed": 8.0, "settle_dist": 0.6, "settle_time": 0.5,
     "dig": 0.13, "dig_slip": 1.0, "dig_full": 6.0,
     "grip": 0.62, "grip_loss": 0.45, "spin_loss": 0.25,
-    "roll": 0.04, "climb": 0.8, "wall": 2.0, "belly": 0.8,
+    "roll": 0.04, "climb": 0.8, "wall": 2.25, "belly": 0.8,
     "tire_dig": 0.2, "tire_roll": 0.1, "tire_float": 0.06,
     "clog_fill": 0.5, "clog_clear": 0.8, "clog_grip": 0.2, "clog_after": 0.1,
     "rut_pull": 1.2, "rut_minutes": 15.0,

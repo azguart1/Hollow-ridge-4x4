@@ -20,14 +20,24 @@ var _tick := 0.0
 func start() -> void:
 	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json"))
 	if d is Dictionary: near = float(d.get("near", near)); pay.merge(d.get("pay", {}), true)
-	list = main.world.data.get("paths", [])
-	for i in list.size():
-		for k in list[i].pts.size():
-			var c := _cell(list[i].pts[k][0], list[i].pts[k][2])
-			if not _cells.has(c): _cells[c] = {}
-			if not _cells[c].has(i): _cells[c][i] = []
-			_cells[c][i].append(k)
-		_sign(i, false); _sign(i, true)
+	list = main.world.data.get("paths", []).duplicate(); _own = list.size()      # a list of its own: map packs add to it
+	for i in list.size(): _enter(i)
+func _enter(i: int) -> void:
+	for k in list[i].pts.size():
+		var c := _cell(list[i].pts[k][0], list[i].pts[k][2])
+		if not _cells.has(c): _cells[c] = {}
+		if not _cells[c].has(i): _cells[c][i] = []
+		_cells[c][i].append(k)
+	if i >= _own: _sign(i, false); _sign(i, true)      # the map's own trails have trail_signs.gd
+## Trails from map packs (editor/map_layer.gd) come after the first n, the map's own. This puts `more` in the place of those that were there.
+var _extra := []
+var _own := 0
+func swap_extra(n: int, more: Array) -> void:
+	for s in _extra: s.free()
+	list.resize(n); runs.clear(); at = -1; var was := get_child_count()
+	for c in _cells: for i in _cells[c].keys(): if i >= n: _cells[c].erase(i)
+	for a in more: list.append(a); _enter(list.size() - 1)
+	_extra = get_children().slice(was)
 static func _cell(x: float, z: float) -> Vector2i: return Vector2i(floori(x / 16.0), floori(z / 16.0))
 func point(i: int, k: int) -> Vector3: var a: Array = list[i].pts[clampi(k, 0, list[i].pts.size() - 1)]; return Vector3(a[0], a[1], a[2])
 func length(i: int) -> float: return (list[i].pts.size() - 1) * 2.0
@@ -92,16 +102,7 @@ func finish(i: int) -> void:
 	if got > 0: Pay.book(main.save, randi() & 0x3fffffff | 1, "side", a.name, got)
 	main.snd.fanfare.play(); main.hud.toast("%s: made it" % a.name, "+$%d%s   %d of %d side trails" % [got, "   First time" if fresh else "", count(), list.size()], 5.0); main.jobs.paid_up(); driven.emit(i)
 
-# ---------- signs
-## A small post at each end: a colour, a shape and a name, the way ski runs and real off-road parks do it.
-func _sign(i: int, far_end: bool) -> void:
-	var n: int = list[i].pts.size(); var e := n - 1 if far_end else 0; var s := -1 if far_end else 1; var stars := int(list[i].stars); var k := e + 5 * s
-	var p := point(i, k); var way := (point(i, k + 2 * s) - point(i, k - 2 * s)); way.y = 0.0; way = way.normalized(); var side := way.cross(Vector3.UP)
-	var q := p + side * 2.9; q.y = main.world.height(q.x, q.z); var o := Node3D.new(); o.position = q; o.rotation.y = atan2(-way.x, -way.z); o.scale = Vector3.ONE * 1.3; add_child(o)
-	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95); TruckModel.rod(o, Vector3(0, -0.6, 0), Vector3(0, 1.75, 0), 0.06, wood); TruckModel.box(o, Vector3(1.5, 0.36, 0.05), Vector3(0.12, 1.5, 0.05), wood)
-	var m := MeshInstance3D.new(); m.mesh = badge(stars); m.position = Vector3(-0.42, 1.5, 0.09); m.material_override = TruckModel.mat(COLOR[stars], 0.6); o.add_child(m)
-	var l := Label3D.new(); l.text = list[i].name; l.font_size = 64; l.pixel_size = minf(0.0034, 0.98 / maxf(l.text.length() * 34.0, 1.0)); l.outline_size = 8; l.modulate = Color(1, 0.93, 0.75); l.position = Vector3(0.24, 1.5, 0.09); o.add_child(l)
-	for x in o.get_children(): if x is GeometryInstance3D: x.visibility_range_end = 150.0
+# ---------- how hard: a colour and a shape, the way ski runs do it. The signs themselves are in trail_signs.gd
 static func shape(stars: int) -> PackedVector2Array:
 	match stars:
 		1:
@@ -111,6 +112,14 @@ static func shape(stars: int) -> PackedVector2Array:
 		2: return PackedVector2Array([Vector2(-0.85, -0.85), Vector2(0.85, -0.85), Vector2(0.85, 0.85), Vector2(-0.85, 0.85)])
 		3: return PackedVector2Array([Vector2(0, -1.15), Vector2(0.95, 0), Vector2(0, 1.15), Vector2(-0.95, 0)])
 		_: return PackedVector2Array([Vector2(-0.45, -1.15), Vector2(0, -0.45), Vector2(0.45, -1.15), Vector2(1.15, 0), Vector2(0.45, 1.15), Vector2(0, 0.45), Vector2(-0.45, 1.15), Vector2(-1.15, 0)])
+func _sign(i: int, far_end: bool) -> void:
+	var n: int = list[i].pts.size(); var e := n - 1 if far_end else 0; var s := -1 if far_end else 1; var stars := int(list[i].stars); var k := e + 5 * s
+	var p := point(i, k); var way := (point(i, k + 2 * s) - point(i, k - 2 * s)); way.y = 0.0; way = way.normalized(); var side := way.cross(Vector3.UP)
+	var q := p + side * 2.9; q.y = main.world.height(q.x, q.z); var o := Node3D.new(); o.position = q; o.rotation.y = atan2(-way.x, -way.z); o.scale = Vector3.ONE * 1.3; add_child(o)
+	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95); TruckModel.rod(o, Vector3(0, -0.6, 0), Vector3(0, 1.75, 0), 0.06, wood); TruckModel.box(o, Vector3(1.5, 0.36, 0.05), Vector3(0.12, 1.5, 0.05), wood)
+	var m := MeshInstance3D.new(); m.mesh = badge(stars); m.position = Vector3(-0.42, 1.5, 0.09); m.material_override = TruckModel.mat(COLOR[stars], 0.6); o.add_child(m)
+	var l := Label3D.new(); l.text = list[i].name; l.font_size = 64; l.pixel_size = minf(0.0034, 0.98 / maxf(l.text.length() * 34.0, 1.0)); l.outline_size = 8; l.modulate = Color(1, 0.93, 0.75); l.position = Vector3(0.24, 1.5, 0.09); o.add_child(l)
+	for x in o.get_children(): if x is GeometryInstance3D: x.visibility_range_end = 150.0
 static func badge(stars: int) -> ArrayMesh:
 	var s := shape(stars); var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); st.set_normal(Vector3.BACK); var ix := Geometry2D.triangulate_polygon(s)
 	for t in range(0, ix.size(), 3):

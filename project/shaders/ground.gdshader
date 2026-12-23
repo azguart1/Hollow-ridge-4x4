@@ -55,4 +55,6 @@ void fragment() {
 	float damp = smoothstep(12.5, 12.05, wp.y) * (1.0 - mud); float soak = wet * (1.0 - m.b);
 	ALBEDO = c * mix(1.0, 0.68, soak * (1.0 - mud * 0.7)); ROUGHNESS = mix(mix(mix(0.95, 0.5, damp * 0.8), 0.55, soak * mix(0.5, 1.0, path)), mr, mud); SPECULAR = max(max(mix(0.2, 0.3, pool) * mud, 0.38 * damp), soak * 0.35 * mix(0.4, 1.0, path) * (1.0 - mud));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	float edge = fwidth(m.g) * mud_full;      // map editor: grey ground, coloured mud
+	if (depth_view > 0.5) { ALBEDO = mix(vec3(dot(ALBEDO, vec3(0.3, 0.6, 0.1))), ALBEDO, 0.15) * 0.55; SPECULAR *= 0.3; if (m.g > 0.008) { ALBEDO = vec3(0.0); SPECULAR = 0.0; EMISSION = depth_look(m.g * mud_full, edge); } }
 }

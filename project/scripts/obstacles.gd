@@ -72,31 +72,39 @@ var _stones := []
 func stones(a: PackedFloat32Array) -> void:
 	a = thin(a, 4); var r := RandomNumberGenerator.new(); r.seed = 9
 	for i in range(0, a.size(), 4):
-		var q := Basis(Vector3.UP, a[i] * 3.0).get_rotation_quaternion(); var s := snappedf(a[i + 3], 0.05); _stones.append([r.randi() % 6, a[i], a[i + 1], a[i + 2], q.x, q.y, q.z, q.w, s, s, s])
+		var q := Basis(Vector3.UP, a[i] * 3.0).get_rotation_quaternion(); var s := snappedf(a[i + 3], 0.05); _stones.append([r.randi() % 6, a[i], a[i + 1], a[i + 2], q.x, q.y, q.z, q.w, s, s, s, true])      # the last one says: a loose stone
 func _rocks() -> void:
-	var shapes := RockModel.all(); var cells := {}
+	var shapes := RockModel.all(); var cells := rock_cells
 	for r in data.rocks + _stones:
 		if int(r[0]) >= shapes.size(): continue
 		var c := Vector2i(floori(r[1] / 64.0), floori(r[3] / 64.0))
 		if not cells.has(c): cells[c] = []
 		cells[c].append(r)
 	_stones = []
-	for c in cells:
-		var org := Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0); var b := _solid_body("rock", org); var tf := {}
-		for r in cells[c]:
-			var k := int(r[0]); var size := Vector3(r[8], r[9], r[10]); var at := Transform3D(Basis(Quaternion(r[4], r[5], r[6], r[7]).normalized()), Vector3(r[1], r[2], r[3]) - org)
-			var cs := CollisionShape3D.new(); cs.shape = shapes[k].solid; cs.transform = at * Transform3D(Basis.from_scale(size), Vector3.ZERO); b.add_child(cs); mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
-			if not tf.has(k): tf[k] = []
-			tf[k].append(at * Transform3D(Basis.from_scale(size), Vector3.ZERO))
-		add_child(b)
-		for k in tf: _draw_many(shapes[k].mesh, tf[k], org, RockModel.mat(), 0.0, 95.0); _draw_many(shapes[k].far, tf[k], org, RockModel.mat(), 95.0, 480.0)
+	for c in cells: rock_cell(c)
+var rock_cells := {}; var rock_nodes := {}      # 64 m square -> its rocks, and what is drawn there
+## The rocks of one square. Map packs (editor/map_layer.gd) call it again when the ground under them moved. A rock that is gone lies far outside the map.
+func rock_cell(c: Vector2i) -> void:
+	var shapes := RockModel.all(); var cells := rock_cells; var was := get_child_count()
+	for n in rock_nodes.get(c, []): n.free(); was -= 1
+	var org := Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0); var b := _solid_body("rock", org); var tf := {}
+	for r in cells[c]:
+		if r[1] > 5000.0: continue
+		var k := int(r[0]); var size := Vector3(r[8], r[9], r[10]); var at := Transform3D(Basis(Quaternion(r[4], r[5], r[6], r[7]).normalized()), Vector3(r[1], r[2], r[3]) - org)
+		var cs := CollisionShape3D.new(); cs.shape = shapes[k].solid; cs.transform = at * Transform3D(Basis.from_scale(size), Vector3.ZERO); b.add_child(cs); mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
+		if not tf.has(k): tf[k] = []
+		tf[k].append(at * Transform3D(Basis.from_scale(size), Vector3.ZERO))
+	add_child(b)
+	for k in tf: _draw_many(shapes[k].mesh, tf[k], org, RockModel.mat(), 0.0, 95.0); _draw_many(shapes[k].far, tf[k], org, RockModel.mat(), 95.0, 480.0)
+	rock_nodes[c] = get_children().slice(was)
 func _draw_many(mesh: Mesh, tf: Array, org: Vector3, m: Material, from: float, to: float) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = tf.size()
 	for i in tf.size(): mm.set_instance_transform(i, tf[i])
 	var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = m; n.position = org; n.visibility_range_begin = from; n.visibility_range_end = to; add_child(n)
 ## Logs that never move: across trails to climb over, and piles.
 func _fixed() -> void:
-	for d in data.fixed: add_fixed(d)
+	for d in data.fixed: fixed_nodes.append(add_fixed(d))
+var fixed_nodes := []           # for map packs: they move with the ground
 ## Their looks are made a little later, when the camera comes close enough to see them: all at once would slow the start.
 var _bare := []
 func _dress(far: float, most: int) -> void:
@@ -175,6 +183,15 @@ func scatter_logs(seed_: int, keep_near := false) -> void:
 		if there and trucks.any(func(t): return Vector2(t.global_position.x - p.x, t.global_position.z - p.z).length() < 14.0): there = false
 		if l: drop(id)
 		if there and types.logs.has(type): l = _add(id, type, lying(type, p, s.yaw + spin)); l.trail = int(s.get("trail", -1)); l.clear = l.trail < 0 or _is_clear(l)
+	# the loose tires of the pits go back to where they were
+	var pile: Array = data.get("loose", [])
+	for i in pile.size():
+		var d: Array = pile[i]; var id := LOOSE + i; var l: DownedLog = logs.get(id)
+		if l and trucks.any(func(t): return t.global_position.distance_to(l.global_position) < 14.0): continue
+		if l: drop(id)
+		if types.logs.has(str(d[0])): _add(id, str(d[0]), Transform3D(Basis(Quaternion(d[4], d[5], d[6], d[7]).normalized()), Vector3(d[1], d[2], d[3])))      # map packs have loose logs too
+		elif DownedLog.known(self, DownedLog.TIRE + str(d[0])): _add(id, DownedLog.TIRE + str(d[0]), Transform3D(Basis(Quaternion(d[4], d[5], d[6], d[7]).normalized()) * Basis(Vector3.UP, -PI * 0.5), Vector3(d[1], d[2], d[3])))
+const LOOSE := 1001             # the first number of the loose tires
 func drop(id: int) -> void:
 	var l: DownedLog = logs.get(id)
 	if l == null: return
@@ -307,7 +324,7 @@ func let_go() -> void:
 func rope_line() -> String:
 	if rope.is_empty(): return ""
 	var off: String = main.say("X", "B")
-	return "Winch on a log. Hold %s to reel it in, or drive to drag it. %s to let go" % [main.say("F", "X"), off] if rope.reel else "Strap on a log. Drive to drag it, %s to let go" % off
+	var it: String = "tire" if rope.log.spec.has("tire") else "log"; return ("Winch on a %s. " % it + "Hold %s to reel it in, or drive to drag it. %s to let go" % [main.say("F", "X"), off]) if rope.reel else ("Strap on a %s. " % it + "Drive to drag it, %s to let go" % off)
 ## Called by our truck each step instead of its own winch, while the rope is on a log.
 func pull(t: Truck, dt: float) -> void:
 	if rope.is_empty() or t != main.truck or not is_instance_valid(rope.log): t.roped = false; t.winch_on = false; return      # we changed trucks, or the log is gone
@@ -386,17 +403,20 @@ func _slide(l: DownedLog, dt: float) -> void:
 ## Every log at once: for friends who just joined, and for a fresh set.
 func _layout() -> Array:
 	var out := []
-	for l: DownedLog in logs.values(): out.append([l.id, l.type, l.trail, l.serial, l.owner_id, l.by if l.extra else 0, PackedFloat32Array(l.pose())])
+	for l: DownedLog in logs.values():
+		if l.id >= LOOSE and l.id < LOOSE + data.get("loose", []).size() and l.owner_id == 0 and l.global_position.distance_to(l.home.origin) < 0.02: continue      # a loose tire that never moved: they have it already
+		out.append([l.id, l.type, l.trail, l.serial, l.owner_id, l.by if l.extra else 0, PackedFloat32Array(l.pose())])
 	return out
 @rpc("authority", "call_remote", "reliable")
 func _all(seed_: int, list: Array) -> void:
-	if not main.net.on or list.size() > 200: return
+	if not main.net.on or list.size() > 400: return
 	round_ = seed_; var good := {}
 	for x in list:
 		if not (x is Array) or x.size() != 7 or not (x[0] is int and x[1] is String and x[2] is int and x[3] is int and x[4] is int and x[5] is int and x[6] is PackedFloat32Array): return
-		if not types.logs.has(x[1]) or x[6].size() != 7 or not good_pose(x[6]) or x[2] < -1 or x[2] >= main.world.data.trails.size(): return
+		if not DownedLog.known(self, x[1]) or x[6].size() != 7 or not good_pose(x[6]) or x[2] < -1 or x[2] >= main.world.data.trails.size(): return
 		good[x[0]] = x
-	for id in logs.keys(): drop(id)
+	scatter_logs(seed_)
+	for id in logs.keys(): if id < LOOSE or good.has(id): drop(id)
 	for id in good:
 		var x: Array = good[id]; var l := _add(id, x[1], to_pose(x[6])); l.trail = x[2]; l.serial = x[3]; l.extra = x[5] != 0; l.by = x[5]; l.clear = _is_clear(l)
 		if x[4] != 0 and x[4] != me(): l.follow(x[4])
@@ -404,7 +424,7 @@ func _all(seed_: int, list: Array) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _new(id: int, type: String, trail: int, f: PackedFloat32Array) -> void:
 	var who := multiplayer.get_remote_sender_id()
-	if not main.net.on or not main.net.players.has(who) or logs.has(id) or not types.logs.has(type) or f.size() != 7 or not good_pose(f) or trail < 0 or trail >= main.world.data.trails.size() or id >> 12 != who & 0xffff: return
+	if not main.net.on or not main.net.players.has(who) or logs.has(id) or not DownedLog.known(self, type) or f.size() != 7 or not good_pose(f) or trail < 0 or trail >= main.world.data.trails.size() or id >> 12 != who & 0xffff: return
 	if logs.values().filter(func(l): return l.extra and l.by == who).size() >= MOST_EXTRA: return
 	var l := _add(id, type, to_pose(f)); l.extra = true; l.by = who; l.trail = trail; l.clear = _is_clear(l)
 @rpc("any_peer", "call_remote", "reliable")

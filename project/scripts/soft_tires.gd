@@ -14,6 +14,7 @@ class Tire extends RefCounted:
 	var show := 0.0; var speed := 0.0      # how squashed it looks, and how fast that changes: it wobbles after
 	var where := Vector3.UP; var way := Vector3.UP
 	var want := 0.0
+	var solid: Array[StaticBody3D] = []
 	## How far a wheel sinks in under this load after dt, metres. Solved ahead of time, so it stays calm at any stiffness.
 	func sink(was: float, load: float, normal: Vector3, dt: float) -> float:
 		var flat := absf(at.basis.x.normalized().dot(normal)); var most := lerpf(kind.radius * 0.95, kind.width * 0.62, flat * flat)
@@ -34,13 +35,23 @@ func build() -> void:
 	for d in o.data.get("tires", []):
 		if not kinds.has(d[0]): continue
 		add(d[0], Transform3D(Basis(Quaternion(d[4], d[5], d[6], d[7]).normalized()), Vector3(d[1], d[2], d[3])))
+var _count := 0
+## For map packs: take one away, or put it somewhere else.
+func remove(t: Tire) -> void:
+	_active.erase(t.key); tires.erase(t); _cells[_cell(t.at.origin)].erase(t); t.node.free()
+	for b in t.solid: b.free()
+func shift(t: Tire, at: Transform3D) -> void:
+	_cells[_cell(t.at.origin)].erase(t); t.at = at; t.node.transform = at; var c := _cell(at.origin); o.mark(at.origin, t.kind.radius + 2.2)
+	for b in t.solid: b.transform = at
+	if not _cells.has(c): _cells[c] = []
+	_cells[c].append(t)
 func add(id: String, at: Transform3D) -> Tire:
-	var t := Tire.new(); t.kind = kinds[id]; t.at = at; t.key = tires.size(); tires.append(t); var s: Array = _shapes[id]
+	var t := Tire.new(); t.kind = kinds[id]; t.at = at; t.key = _count; _count += 1; tires.append(t); var s: Array = _shapes[id]
 	for k in 2:
 		var b := StaticBody3D.new(); b.collision_layer = OUTER if k == 0 else 1; b.collision_mask = 0; b.set_meta("kind", "tire"); b.set_meta("soft", t); b.transform = at
 		var pm := PhysicsMaterial.new(); pm.friction = 0.4; b.physics_material_override = pm
 		for p in s[k]: var c := CollisionShape3D.new(); c.shape = p; b.add_child(c)
-		add_child(b)
+		add_child(b); t.solid.append(b)
 	t.node = MeshInstance3D.new(); t.node.mesh = s[2]; t.node.material_override = s[3]; t.node.transform = at; t.node.visibility_range_end = 260.0; add_child(t.node)
 	o.mark(at.origin, t.kind.radius + 2.2); var c := _cell(at.origin)
 	if not _cells.has(c): _cells[c] = []

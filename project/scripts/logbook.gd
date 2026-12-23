@@ -33,10 +33,10 @@ static func _grid(p: Node, cols: int, gap := 34) -> GridContainer: var g := Grid
 static func _medal(m: Menu, g: Node, n: int) -> void:
 	var c := CenterContainer.new(); c.custom_minimum_size = Vector2(118, 30); g.add_child(c); m._label(c, "●" if n > 0 else "○", 28, MEDALS[n])
 static func _trails(m: Menu, r: Node, save: Dictionary) -> void:
-	m._label(r, "Medals for every trail, in every truck", 26, Color(1, 0.7, 0.35)); var trucks := Truck.TRUCKS.keys().slice(0, 6); var g := _grid(r, 3 + trucks.size(), 8); m._label(g, ""); m._label(g, ""); m._label(g, "Best time", 17, DIM)
+	m._label(r, "Medals for every trail, in every truck", 26, Color(1, 0.7, 0.35)); var trucks := Truck.TRUCKS.keys().slice(0, 6); var g := _grid(r, 4 + trucks.size(), 8); m._label(g, ""); m._label(g, ""); m._label(g, ""); m._label(g, "Best time", 17, DIM)
 	for t in trucks: var l := m._label(g, Truck.TRUCKS[t].name, 16, Color(0.96, 0.93, 0.85) if save.owned.has(t) else DIM); l.custom_minimum_size.x = 118; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for t in m.main.world.data.trails:
-		var d: Dictionary = save.trails.get(t.name, {}); m._label(g, t.name, 21).custom_minimum_size.x = 170; m._label(g, "★".repeat(int(t.stars)), 18, Color(1, 0.7, 0.35)).custom_minimum_size.x = 90
+		var d: Dictionary = save.trails.get(t.name, {}); g.add_child(m.main.signs.icon(m.main.signs.find(t.name), 34.0)); m._label(g, t.name, 21).custom_minimum_size.x = 170; m._label(g, "★".repeat(int(t.stars)), 18, Color(1, 0.7, 0.35)).custom_minimum_size.x = 90
 		m._label(g, "%d:%02d" % [int(d.time) / 60, int(d.time) % 60] if not d.is_empty() and float(d.time) < 1e8 else "", 18, DIM).custom_minimum_size.x = 90; var by: Dictionary = d.get("by", {})
 		for k in trucks: _medal(m, g, clampi(int(by.get(k, 0)), 0, 3))
 	var older: Array = m.main.world.data.trails.filter(func(t): return save.trails.has(t.name) and not save.trails[t.name].has("by"))
@@ -67,10 +67,10 @@ static func _trucks(m: Menu, r: Node, save: Dictionary) -> void:
 		if not l.paint.is_empty(): var s := Panel.new(); var f := StyleBoxFlat.new(); f.bg_color = l.paint.color; f.set_corner_radius_all(4); f.set_border_width_all(1); f.border_color = Color(1, 1, 1, 0.4); s.add_theme_stylebox_override("panel", f); s.custom_minimum_size = Vector2(44, 24); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(s); m._label(row, "%s paint for that truck" % l.paint.name, 18, DIM)
 static func _sides(m: Menu, r: Node) -> void:
 	var S: SideTrails = m.main.side; m._label(r, "Side trails: %d of %d driven" % [S.count(), S.list.size()], 26, Color(1, 0.7, 0.35)); m._label(r, "Narrow ways through the hills. Drive one from end to end, either way, any time. The first time pays best.", 17, DIM)
-	var g := _grid(r, 6, 14); g.add_theme_constant_override("v_separation", 5)
+	var g := _grid(r, 9, 8); g.add_theme_constant_override("v_separation", 5)
 	for i in S.list.size():
-		var a: Dictionary = S.list[i]; var n := S.done(i); var b := Control.new(); b.custom_minimum_size = Vector2(22, 24); g.add_child(b); var p := Polygon2D.new(); p.polygon = Transform2D(0.0, Vector2.ONE * 8.0, 0.0, Vector2(11, 14)) * SideTrails.shape(int(a.stars)); p.color = SideTrails.COLOR[int(a.stars)].lightened(0.15 if int(a.stars) == 3 else 0.0); b.add_child(p)
-		m._label(g, "%s   %s" % [a.name, "%d m, up to %d°" % [roundi(S.length(i) / 10.0) * 10, int(a.steep)] if n == 0 else "driven" if n == 1 else "driven %d times" % n], 18, Color(0.6, 0.95, 1) if n > 0 else DIM).custom_minimum_size.x = 318
+		var a: Dictionary = S.list[i]; var n := S.done(i); g.add_child(m.main.signs.icon(m.main.signs.num(false, i), 27.0)); var b := Control.new(); b.custom_minimum_size = Vector2(22, 24); g.add_child(b); var p := Polygon2D.new(); p.polygon = Transform2D(0.0, Vector2.ONE * 8.0, 0.0, Vector2(11, 14)) * SideTrails.shape(int(a.stars)); p.color = SideTrails.COLOR[int(a.stars)].lightened(0.15 if int(a.stars) == 3 else 0.0); b.add_child(p)
+		m._label(g, "%s   %s" % [a.name, "%d m, up to %d°" % [roundi(S.length(i) / 10.0) * 10, int(a.steep)] if n == 0 else "driven" if n == 1 else "driven %d times" % n], 18, Color(0.6, 0.95, 1) if n > 0 else DIM).custom_minimum_size.x = 300
 	var key := HBoxContainer.new(); key.add_theme_constant_override("separation", 12); r.add_child(key)
 	for k in [1, 2, 3, 4]: var c := Control.new(); c.custom_minimum_size = Vector2(22, 26); key.add_child(c); var p := Polygon2D.new(); p.polygon = Transform2D(0.0, Vector2.ONE * 8.0, 0.0, Vector2(11, 15)) * SideTrails.shape(k); p.color = SideTrails.COLOR[k].lightened(0.15 if k == 3 else 0.0); c.add_child(p); m._label(key, SideTrails.GRADE[k] + ("  (needs a built truck)" if k == 4 else "") + "     ", 17, DIM)
 static func _places(m: Menu, r: Node, save: Dictionary) -> void:
