@@ -8,6 +8,7 @@
   "sound": "v8",
   "model": "k10.glb",
   "drop": -0.36,
+  "sits": -0.08,
   "mass": 2450,
   "torque": 460,
   "base": 2.985,

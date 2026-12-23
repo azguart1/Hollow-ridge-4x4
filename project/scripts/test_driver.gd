@@ -167,7 +167,7 @@ func selftest() -> void:
 ## Checks the truck folders, and that broken ones are skipped without harm: -- --trucks
 func trucktest() -> void:
 	var ok := func(nm: String, good: bool, note := "") -> void: print("CHECK ", "ok   " if good else "FAIL ", nm, "  ", note)
-	ok.call("all the trucks are there, in order", Truck.TRUCKS.keys() == ["ridgeback", "homesteader", "xj", "yj", "oldmule"], str(Truck.TRUCKS.keys()))
+	ok.call("all the trucks are there, in order", Truck.TRUCKS.keys() == ["ridgeback", "homesteader", "xj", "yj", "oldmule", "k10_no_roll", "yj_no_roll"], str(Truck.TRUCKS.keys()))
 	for id in Truck.TRUCKS:
 		if not Truck.TRUCKS[id].has("model"): continue
 		var m := TruckLibrary.open_model(Truck.TRUCKS[id].model); var want := TruckLibrary.PARTS.duplicate()
@@ -179,16 +179,16 @@ func trucktest() -> void:
 			["nohull", "hull", []], ["hull", "hull", [3]], ["hitch", "hitch", 4], ["paint", "paint", 99], ["ups", "upgrades", {"wings": []}], ["level", "upgrades", {"winch": [5]}], ["parts", "upgrades", {"winch": [{"parts": [1]}]}], ["rod", "upgrades", {"winch": [{"rods": [{"from": [0, 0, 0], "to": [0, 0, 0], "thick": 0.1}]}]}], ["mat", "materials", {"x": 1}]]:
 		var d := good.duplicate(true); d[q[1]] = q[2]; bad[q[0]] = JSON.stringify(d).replace('"1e999"', "1e999")
 	for k in good:
-		if not k in ["order", "paint", "spin", "lift", "weight_height", "materials", "upgrades"]: var d := good.duplicate(true); d.erase(k); bad["no_" + k] = JSON.stringify(d)
+		if not k in ["order", "paint", "spin", "lift", "weight_height", "sits", "materials", "upgrades"]: var d := good.duplicate(true); d.erase(k); bad["no_" + k] = JSON.stringify(d)
 	bad.zfine = JSON.stringify(good)
 	for k in bad:
 		DirAccess.make_dir_recursive_absolute(root + "/" + k)
 		if bad[k] != null: FileAccess.open(root + "/" + k + "/truck.json", FileAccess.WRITE).store_string(bad[k])
 		if bin.size() > 0: FileAccess.open(root + "/" + k + "/a.glb", FileAccess.WRITE).store_buffer(bin)
 	var t := Truck.TRUCKS.duplicate(); TruckLibrary.read_root(root, t); TruckLibrary.read_root("user://no_such_place", t)
-	if bin.is_empty(): ok.call("broken truck folders are skipped", t.size() == 5)      # an exported game has no loose .glb to copy
+	if bin.is_empty(): ok.call("broken truck folders are skipped", t.size() == 7)      # an exported game has no loose .glb to copy
 	else:
-		ok.call("%d broken truck folders are skipped, the good one is read" % (bad.size() - 1), t.size() == 6 and t.has("fine")); Truck.TRUCKS.fine = t.fine
+		ok.call("%d broken truck folders are skipped, the good one is read" % (bad.size() - 1), t.size() == 8 and t.has("fine")); Truck.TRUCKS.fine = t.fine
 		var t2: Truck = main.truck; t2.setup(main, "fine", {"winch": 1, "armor": 2}, Color.RED, 0.0); ok.call("a truck from another folder can be built", t2.body_node.find_child("winch", true, false).mesh != null and t2.wheels.size() == 4); Truck.TRUCKS.erase("fine")
 	main.save.truck = "not_here"; main.respawn_truck(true); ok.call("a save with a missing truck gets the first one", main.truck.id == "ridgeback" and main.save.truck == "ridgeback")
 	for k in bad:
@@ -260,6 +260,10 @@ func padtest(dir: String) -> void:
 	for k in 6: await tap.call(JOY_BUTTON_DPAD_DOWN); trip.append(focus.call())
 	ok.call("Play together page works with the D-pad", "Join" in trip and "Back" in trip, str(trip)); m.back(); m.back(); await wait.call(3)
 	await tap.call(JOY_BUTTON_START); ok.call("Start pauses", m.page == "pause"); await snap.call("pad_pause")
+	var hid: bool = Secrets.hidden(main.save, "yj_no_roll")
+	for q in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_BACK]: await tap.call(q)
+	var early: bool = Secrets.hidden(main.save, "yj_no_roll"); await tap.call(JOY_BUTTON_START); ok.call("the secret code opens the No-Roll trucks", hid and early and not Secrets.hidden(main.save, "yj_no_roll") and not Secrets.hidden(main.save, "k10_no_roll") and not m.is_open(), "page %s" % m.page)
+	ok.call("a problem report carries the facts and nothing private", "Version" in m.report_link().uri_decode() and not "home" in m.report_link() and not "Users" in m.report_link() and m.report_link().length() < 1500, m.report_link().uri_decode().replace("\n", " | ")); await tap.call(JOY_BUTTON_START)
 	for k in 9:
 		if focus.call() == "Logbook": break
 		await tap.call(JOY_BUTTON_DPAD_DOWN)

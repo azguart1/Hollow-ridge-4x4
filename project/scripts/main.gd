@@ -484,6 +484,7 @@ func _audio(dt: float) -> void: noise.step(dt, state in ["play", "test"] and not
 
 func _input(e: InputEvent) -> void:
 	_notice_device(e)
+	if Secrets.heard(self, e): get_viewport().set_input_as_handled(); menu.back(); return
 	if not state in ["play", "test"] or menu.is_open(): return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		cam_yaw -= e.relative.x * 0.0035; cam_pitch = clampf(cam_pitch + e.relative.y * 0.003, -0.35, 1.0); cam_idle = 0.0

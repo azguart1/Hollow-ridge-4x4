@@ -37,6 +37,8 @@ Places are three numbers, `[right, up, back]`, in metres, measured in the model.
 | `base`, `track` | Between the axles, and between the left and right wheels | 1.5 to 6, 1 to 3 |
 | `radius` | Wheel size on the ground. The wheel parts are scaled by radius / 0.47 | 0.25 to 1 |
 | `drop` | How far the model is lowered to meet the springs. Around -0.36 to -0.27. Closer to 0 makes the body sit higher | -2 to 2 |
+| `planted` | How firmly it stands when built up: 1 cannot be rolled, 0.5 is normal | 0 to 1 |
+| `sits` | Moves only the looks of the body up or down, in metres | -0.2 to 0.2 |
 | `weight_height` | Height of the weight above the frame. Lower is harder to tip (0 if left out) | -0.5 to 1 |
 | `travel` | How far the wheels move up and down, metres (0.5 if left out) | 0.3 to 0.9 |
 | `ride` | Metres the body stands higher above its wheels (0 if left out) | -0.15 to 0.45 |

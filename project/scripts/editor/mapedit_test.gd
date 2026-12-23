@@ -25,6 +25,7 @@ func print_of(parts := false) -> Variant:
 	var w: World = main.world; var o: Obstacles = main.obstacles; var out := {"ground": hash(w.h), "mud": hash(w.mud.bytes), "mudblocks": hash(w.mud.blocks.keys().map(func(k): return str(k)).reduce(func(a, b): return a + hash(b), 0)), "paths": hash(w.paths.get_data()), "trees": hash(w.trees), "grass": hash(w.grass), "side": hash(str(main.side.list.map(func(a): return [a.name, a.pts]))), "fixed": hash(str(o.fixed_nodes.map(func(b): return b.position))), "tires": hash(_sorted(o.tires.tires.map(func(t): return str(t.at)))), "loose": hash(str(o.data.loose)), "pools": hash(str(w.river.pools)), "logs": hash(str(o.logs.values().filter(func(l): return not l.ours).map(func(l): return [l.id, l.type, l.home])))}
 	var rocks := 0
 	for c in o.rock_cells: for r in o.rock_cells[c]: rocks = hash([rocks, r[1], r[2], r[3]])
+	out.seen = hash([o.fixed_nodes.map(func(b): return [b.visible, b.collision_layer]), _sorted(o.tires.tires.map(func(t): return str([t.at.origin, t.node.visible, t.solid.map(func(q): return q.collision_layer)]))), o.data.spots, o.get_children().filter(func(n): return n is Node3D and not n is DownedLog).map(func(n): return n.visible)])
 	out.rocks = rocks; var solid := (w.ground_solid.shape as HeightMapShape3D).map_data; out.solid = hash(solid); return out if parts else hash(out)
 static func _sorted(a: Array) -> Array: a.sort(); return a
 static func differ(a: Dictionary, b: Dictionary) -> String:
@@ -40,6 +41,7 @@ func run() -> void:
 	if bot.arg("only") == "example": await example(); get_tree().quit(); return
 	if bot.arg("only") == "sink": await sink(); get_tree().quit(); return
 	if bot.arg("only") == "poses": await poses(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
+	if bot.arg("only") == "gone": await gone(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "together": await together(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "big": await big(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	var start: Dictionary = print_of(true); var W: World = main.world; var money: int = main.save.money
@@ -124,7 +126,7 @@ func run() -> void:
 	await wait(20); ok("its trail pays like a side trail", main.side.done(si) == 1 and int(main.save.money) > 50, "$%d" % int(main.save.money)); main.save.board = [{"type": "side", "dest": nm}]; bot.active = false; main.store()
 	# ---- the pack goes away: the save must live on
 	main.menu.show_title(); MapPacks.set_on(id, false); main.packs.play(); main._load(); main.jobs.load_board(); main.menu.log_page = 4; main.menu.show_log(); await wait(10); main.menu.show_title(); ok("a save with a trail from a pack that is gone still loads", main.side.find(nm) < 0 and main.save.sides.has(nm) and main.save.sides[nm] == 1 and main.side.count() == 0); d = differ(start, print_of(true)); ok("and the map is the old one", d in ["", "logs"], d)
-	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await big()
+	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await gone(); await big()
 	print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0))
 
 func sharing(id: String, h: String) -> void:
@@ -208,6 +210,7 @@ func pictures(dir: String) -> void:
 	var mouse := func(p: Vector3) -> void: main.using_pad = false; var q: Vector2 = main.cam.unproject_position(p); Input.warp_mouse(q); var m := InputEventMouseMotion.new(); m.position = q; m.global_position = q; m.relative = Vector2(5, 0); Input.parse_input_event(m); await frames(3)
 	if bot.arg("only") == "playing,map": await playing(snap); get_tree().quit(); return
 	if bot.arg("only") in ["together", "combine"]: only.clear(); await together_pictures(snap, mouse); get_tree().quit(); return
+	if bot.arg("only") == "gone": only.clear(); await gone_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "poses": only.clear(); await pose_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "depth": only.clear(); await edit(MapPacks.read(MapPacks.dir_of("penny_loop")).pack); main.using_pad = false; await depth_pictures(snap, mouse); get_tree().quit(); return
 	main.using_pad = false; await snap.call("title"); main.menu.show_maps(); await snap.call("packs"); var got := MapPacks.read(MapPacks.dir_of("penny_loop")); var p: Dictionary = got.pack; p.id = "penny_copy"; await edit(p); main.using_pad = false; main.save.up = {"ridgeback": {"lift": 1, "tires": 2}}
@@ -418,3 +421,110 @@ func poses() -> void:
 	# ---- stamp any way up
 	ed.use("stamp"); ed.opt.stamp = "rocks"; ed.opt.stamp_wild = true; await aim_at(ground(c.x + 5, c.z)); await tap(JOY_BUTTON_A); var rocks := L.things.values().filter(func(o): return o.k == "rock"); ok("a stamp of rocks any way up, all partly in the ground", rocks.size() > 10 and rocks.all(func(o): var s := P.share(o); return s > 0.07 and s < 0.96) and rocks.any(func(o): return MapPose.basis_of(o).y.y < 0.0), "%d" % rocks.size()); ed.opt.stamp_wild = false
 	ed.undo.clear(); ed.saved_at = 0; ed.leave(); await wait(3)
+
+# ---------- deleting and moving what belongs to the map
+## Entries of one kind near a place, the nearest first.
+func own_near(kind: String, c: Vector3, r: float) -> Array:
+	var out := []; var L := ed.layer
+	for x in range(floori((c.x - r) / 64.0), floori((c.x + r) / 64.0) + 1): for z in range(floori((c.z - r) / 64.0), floori((c.z + r) / 64.0) + 1): for e in L.own.here(Vector2i(x, z)): if e.id[0] == kind and L.own.there(e) and Vector2(e.id[2] - c.x, e.id[3] - c.z).length() < r: out.append(e)
+	out.sort_custom(func(a, b): return Vector2(a.id[2] - c.x, a.id[3] - c.z).length() < Vector2(b.id[2] - c.x, b.id[3] - c.z).length()); return out
+## Look at a thing of the map from a side where it is the first one in the way.
+func see(e: Dictionary) -> bool:
+	main.using_pad = true
+	var o := ed.layer.own.thing(e); var p: Vector3 = ed.layer.place_of(o).origin + Vector3.UP * ({"tree": 1.2, "sign": 1.8, "board": 1.5}.get(o.k, 0.0))
+	for back in [Vector3(0, 3, 4), Vector3(4, 3, 0), Vector3(0, 3, -4), Vector3(-4, 3, 0), Vector3(0.1, 8, 0.2), Vector3(2, 1.2, 2), Vector3(-2, 1.2, -2)]:
+		await aim_at(p, back); ed._aim(true)
+		if ed.aim.has("own") and ed.aim.own.key == e.key: return true
+	return false
+func hit_what(e: Dictionary):
+	var o := ed.layer.own.thing(e); var p := ed.layer.place_of(o).origin; var r: Dictionary = main.world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(3, 0.9, 0) if o.k == "tree" else p + Vector3.UP * 6, p + Vector3.UP * 0.9 if o.k == "tree" else p, 0xffffffff)); return [r.collider.get_instance_id(), snappedf(r.position.y, 0.02), snappedf(r.position.x, 0.02)] if r else null
+func gone() -> void:
+	var W: World = main.world; var o: Obstacles = main.obstacles; var start: Dictionary = print_of(true); ok("a pack from before is read as it was", words(MapPacks.read("res://maps/penny_loop").pack) == "6e98f15d61d9e497"); await edit(MapPacks.fresh("Tidy")); var L := ed.layer; L.finish(); ed.use("pick"); main.using_pad = true
+	var same: Dictionary = print_of(true); var total := {}; var twins := {}; var seen := {}
+	for x in range(-18, 18): for z in range(-18, 18):
+		for e in L.own.here(Vector2i(x, z)):
+			total[e.id[0]] = total.get(e.id[0], 0) + 1
+			if seen.has(e.key): twins[e.key] = true
+			seen[e.key] = true
+	ok("every thing of the map has its own name", total.size() == 8 and twins.is_empty() and total.log == o.data.fixed.size() and total.tire == o.data.tires.size() and total.loose == o.data.loose.size(), "%s, twice: %s" % [total, twins.keys().slice(0, 5)]); ok("each playground sign and ford marker is known", L.own._boards.size() == o.places.filter(func(p): return p.has("sign")).size() + W.data.fords.size(), str(L.own._boards.map(func(b): return b[1])))
+	# ---- each kind: choose, delete, undo, redo
+	var pit := Vector3(o.data.loose[0][1], 0, o.data.loose[0][3]); var took := {}
+	for kind in ["rock", "stone", "log", "tire", "loose", "spot", "tree", "board"]:
+		var e := {}; var c := pit if kind in ["tire", "loose"] else Vector3(30, 0, -58)
+		for q in own_near(kind, c, 900.0 if kind in ["spot", "board"] else 160.0).slice(0, 25): if await see(q): e = q; break
+		ok("%s: can be pointed at" % kind, not e.is_empty())
+		if e.is_empty(): continue
+		same = print_of(true); var g0n := L.gone.size(); ed.ui.queue_redraw(); await frames(2); var was = hit_what(e); await tap(JOY_BUTTON_A); ok("%s: chosen, and nothing changed yet" % kind, ed.sel.size() == 1 and ed.loan.has(ed.sel[0]) and L.gone.size() == g0n and L.things.is_empty(), MapOwn.words(e.id)); var n := ed.undo.size()
+		await key(KEY_DELETE); L.finish(); await wait(3); var now = hit_what(e); ok("%s: deleted" % kind, L.gone.has(e.key) and not L.own.there(e) and L.things.is_empty() and ed.undo.size() == n + 1)
+		if kind == "loose": ok("loose: the tire is out of the world", not o.logs.has(Obstacles.LOOSE + int(e.n)))
+		elif not kind in ["board", "stone"]: ok("%s: nothing to bump into any more" % kind, was != null and now != was, "%s, then %s" % [was, now])
+		ed.step(true); L.finish(); await wait(3); var d := differ(same, print_of(true)); ok("%s: undo brings it back, exactly" % kind, (d in ["", "logs"] or kind in ["spot", "loose"] and not "rocks" in d and not "seen" in d) and L.own.there(e), d); ed.step(false); L.finish(); ok("%s: redo" % kind, not L.own.there(e)); took[kind] = e
+	ok("eight kinds, eight deleted", L.gone.size() == 8, "%d" % L.gone.size())
+	# ---- the rock is not solid any more, and a wheel goes to the ground
+	var big_: Array = own_near("rock", Vector3(30, 0, -58), 400.0).filter(func(e): return o.rock_cells[e.c][e.n][9] > 0.35 and e.r < 2.0 and o.rock_cells[e.c][e.n][9] < 0.9); var bump := {}
+	for e in big_: if L._splat_tex != null and own_near("tree", Vector3(e.id[2], 0, e.id[3]), 5.0).is_empty() and own_near("log", Vector3(e.id[2], 0, e.id[3]), 6.0).is_empty() and own_near("rock", Vector3(e.id[2], 0, e.id[3]), 3.0).size() == 1: bump = e; break
+	ok("a lone rock to drive on", not bump.is_empty())
+	if not bump.is_empty():
+		var at := Vector3(bump.id[2], 0, bump.id[3]); var s0 := solid_at(at.x, at.z, L.top(at.x, at.z)); var g0 := L.top(at.x, at.z); ed.change("x", {ed.lend(bump): null}); L.finish(); await wait(3); var s1 := solid_at(at.x, at.z, g0); ok("only the ground is solid where the rock was", s0 > g0 + 0.15 and absf(s1 - g0) < 0.06, "%.2f m, then %.2f m" % [s0 - g0, s1 - g0])
+		ed.look_from(at + Vector3(0, g0 + 9, 1), Vector3(at.x, g0, at.z)); ed.opt.built = false; ed.drive(); var tr: Truck = main.truck; tr.place(Vector3(at.x, g0 + 1.6, at.z), 0.4); tr.handbrake = true; await wait(300); ok("no wheel finds it in a test drive", tr.wheels.all(func(w): return w.grounded) and tr.wheels.all(func(w): return not w.grounded or Vector2(w.hit.x - at.x, w.hit.z - at.z).length() > bump.r or w.kind != "rock"), str(tr.wheels.map(func(w): return w.kind))); tr.handbrake = false; ed.stop_drive()
+	# ---- save, read, play
+	var P := L.pack(ed.info); var back := MapPacks.parse(MapPacks.to_files(P)); ok("kept in the pack", back.wrong == "" and back.pack.gone == P.gone and words(back.pack) == words(P), back.wrong); var fj = JSON.parse_string(MapPacks.to_files(P)["pack.json"].get_string_from_utf8()); ok("only such a pack asks for the newer game", int(fj.format) == 2 and MapPacks.format_of(MapPacks.read("res://maps/penny_loop").pack) == 1 and not "gone" in MapPacks.things_text(MapPacks.fresh("x")))
+	var full: Dictionary = print_of(true); ed.save(); var id: String = ed.info.id; ed.leave(); await wait(3); var d2 := differ(start, print_of(true)); ok("leaving puts the map back", d2 in ["", "logs"], d2); MapPacks.set_on(id, true); main.packs.play(); var d3 := differ(full, print_of(true)); ok("switched on, the game has the same map", d3 in ["", "logs"], d3); ok("no loose log comes back in a new round", not o.logs.has(took.spot.n + 1)); o.scatter_logs(o.round_ + 1); ok("not in the next one either", not o.logs.has(took.spot.n + 1) and not o.logs.has(Obstacles.LOOSE + int(took.loose.n)) if took.has("spot") and took.has("loose") else false); MapPacks.set_on(id, false); main.packs.play(); o.scatter_logs(1); d2 = differ(start, print_of(true)); ok("switched off, it is the map again", d2 in ["", "logs"], d2)
+	# ---- the map was built again: moved a little, or not there
+	P = MapPacks.read(MapPacks.dir_of(id)).pack; var Q := P.duplicate(true); Q.id = "zz_moved"; var g: Array = took.log.id.duplicate(); Q.gone = [[g[0], g[1], g[2] + 0.2, g[3] - 0.1], ["rock", took.rock.id[1], 1000.0, 1000.0]]; MapPacks.write(Q); MapPacks.set_on("zz_moved", true); main.packs.play(); ok("moved 20 cm by a new map: still the right one", main.packs.own.hid.log.has(took.log.n) and main.packs.own.lost.size() == 1); MapPacks.set_on("zz_moved", false); main.packs.play(); main.menu.show_maps(); await frames(2)
+	await edit(MapPacks.read("user://maps/zz_moved").pack); L = ed.layer; L.finish(); ok("the checker says what was not found", MapCheck.look(ed).any(func(a): return "not on the map any more" in a.text)); ed.leave(); MapPacks.erase("zz_moved")
+	# ---- two packs, combine, others
+	var A := MapPacks.fresh("One"); A.id = "aa_one"; A.gone = [took.rock.id, took.log.id]; var B := MapPacks.fresh("Two"); B.id = "bb_two"; B.gone = [took.log.id, took.tree.id]; ok("test packs", MapPacks.write(A) == "" and MapPacks.write(B) == ""); MapPacks.set_on("aa_one", true); MapPacks.set_on("bb_two", true); main.packs.play(); var both: Dictionary = print_of(true); ok("two packs: gone in either is gone", main.packs.own.hid.log.size() == 1 and main.packs.own.hid.tree.size() == 1 and main.packs.own.hid.rocks.size() == 1); MapPacks.set_on("bb_two", false); main.packs.play(); ok("one of them off: only its own comes back", main.packs.own.hid.log.size() == 1 and main.packs.own.hid.tree.is_empty())
+	var T := PackCombine.in_order([MapPacks.read("user://maps/aa_one").pack, MapPacks.read("user://maps/bb_two").pack]); var sp := PackCombine.look(T); var kp := []; kp.resize(sp.size()); kp.fill(PackCombine.BOTH); var C: Dictionary = PackCombine.make(T, sp, kp); C.pack.id = "cc_all"; ok("combined: all three, none twice", C.wrong.is_empty() and C.pack.gone.size() == 3, str(C.pack.gone)); MapPacks.write(C.pack); MapPacks.set_on("aa_one", false); MapPacks.set_on("cc_all", true); main.packs.play(); d2 = differ(both, print_of(true)); ok("and it is the same world as both", d2 in ["", "logs"], d2); MapPacks.set_on("cc_all", false); main.packs.play()
+	await edit(MapPacks.read("user://maps/aa_one").pack); L = ed.layer; ed.show_others(["bb_two"]); L.finish(); ok("shown packs of others: theirs is gone too, but not ours to save", not L.own.there(took.tree) and L.pack(ed.info).gone.size() == 2); ed.show_others([]); L.finish(); ok("hidden again it is back", L.own.there(took.tree) and not L.own.there(took.log)); ed.leave(); for i in ["aa_one", "bb_two", "cc_all"]: MapPacks.erase(i)
+	# ---- moving, turning, sinking, copying: a changed copy
+	await edit(MapPacks.fresh("Moved")); L = ed.layer; L.finish(); ed.use("pick"); main.using_pad = true; same = print_of(true)
+	for kind in ["rock", "log", "tire", "loose", "tree"]:
+		var e: Dictionary = took[kind]; await see(e); await tap(JOY_BUTTON_A); var n := ed.undo.size(); var o0: Dictionary = ed.loan[ed.sel[0]].o.duplicate(true) if ed.sel.size() == 1 and ed.loan.has(ed.sel[0]) else {}; ok("%s: chosen" % kind, not o0.is_empty())
+		if o0.is_empty(): ed.cancel(); continue
+		ed.pose.put_angle(1, ed.pose.angles(ed.sel[0]).y + 40.0); L.finish(); await wait(2); var k: int = ed.sel[0]; ok("%s: turned. The old one is gone, the new one is ours" % kind, L.things.has(k) and L.gone.has(e.key) and not L.own.there(e) and ed.undo.size() == n + 1 and L.things[k].q != o0.q and L.things[k].at[0] == o0.at[0])
+		ed.step(true); L.finish(); var d := differ(same, print_of(true)); ok("%s: one undo puts both back" % kind, L.things.is_empty() and L.gone.is_empty() and d in ["", "logs"], d); ed.step(false); L.finish(); var pk := MapPacks.parse(MapPacks.to_files(L.pack(ed.info))); ok("%s: the copy can be saved and read" % kind, pk.wrong == "" and pk.pack.things.size() == 1 and words(pk.pack) == words(L.pack(ed.info)), pk.wrong)
+		if kind == "loose": var was0: Transform3D = Transform3D.IDENTITY; ed.step(true); L.finish(); was0 = o.logs[Obstacles.LOOSE + int(e.n)].home; var o1 := L.own.thing(e); o1.at[1] += 0.002; ed.change("x", {ed.lend(e): o1}); L.finish(); await wait(2); var near := o.logs.values().filter(func(l): return l.home.origin.distance_to(was0.origin) < 0.02); ok("loose: the copy lies just as the old one", near.size() == 1 and near[0].home.basis.is_equal_approx(was0.basis) or near.size() == 1 and near[0].home.basis.get_rotation_quaternion().angle_to(was0.basis.get_rotation_quaternion()) < 0.01, str(near.size()))
+		elif kind != "tree": var m := mismatch(k); ok("%s: the copy is solid where you see it" % kind, m < 0.12, "%.3f" % m)
+		else: var tr0: Vector3 = L.place_of(L.things[k]).origin; var r: Dictionary = W.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(tr0 + Vector3(3, 1, 0), tr0 + Vector3(0, 1, 0), 1)); ok("tree: the trunk is solid, and a winch finds it", r and W.trees.size() == L._trees0.size() + 5)
+		ed.step(true); L.finish(); ed.redo.clear(); ed.cancel()
+	ok("the list of trees is as long as before", W.trees.size() == L._trees0.size()); var re: Dictionary = took.rock; await see(re); await tap(JOY_BUTTON_A); await key(KEY_D, true); L.finish(); ok("a copy leaves the map's own one alone", L.things.size() == 1 and L.gone.is_empty()); ed.step(true); ed.cancel()
+	# a drag with the mouse
+	var g2 := {"from": ground(re.id[2], re.id[3]), "was": {}}; var lk := ed.lend(re); ed.sel = [lk]; g2.was[lk] = ed.thing(lk); ed._drag = g2; L.dragging = true; ed.aim = {"ok": true, "pos": ground(re.id[2] + 2.0, re.id[3]), "ground": ground(re.id[2] + 2.0, re.id[3]), "thing": 0}; ed._do_drag(); ed._end_drag(); L.finish(); ok("dragged: one step, and undone in one", L.things.size() == 1 and L.gone.size() == 1 and absf(L.things[lk].at[0] - re.id[2] - 2.0) < 0.05); ed.step(true); L.finish(); ok("the drag is undone", L.things.is_empty() and L.gone.is_empty()); ed.cancel()
+	# several with Shift+click, a mouse press this time
+	var two_ := []
+	for e in own_near("rock", Vector3(30, 0, -58), 250.0): if two_.size() < 2 and await see(e): two_.append(e); main.using_pad = false; await click(two_.size() > 1); main.using_pad = true
+	ok("Shift+click chooses more", ed.sel.size() == 2 and ed.loan.size() == 2, "%d" % ed.sel.size()); var st := ed.undo.size(); await key(KEY_DELETE); L.finish(); ok("and Delete takes them all, in one step", L.gone.size() == 2 and ed.undo.size() == st + 1); ed.step(true); L.finish()
+	main.using_pad = true; await see(took.board); await tap(JOY_BUTTON_A); st = ed.sel.size()
+	if ed.loan[ed.sel[0]].o.k == "sign": ed._each("x", func(q): q.at[0] += 1.0); ok("a playground sign can be moved, it becomes one of ours", L.things.size() == 1 and L.gone.size() == 1); ed.step(true)
+	ed.cancel(); var fm: Array = own_near("board", Vector3(30, 0, -58), 900.0).filter(func(e): return L.own.thing(e).k == "board"); ed.sel = [ed.lend(fm[0])]; ed.ui.build(); ed._each("x", func(q): q.at[0] += 1.0); ed.copy(); ok("ford markers can only be deleted, and it says so", L.things.is_empty() and L.gone.is_empty() and "Ford markers" in ed.ui._toast.text, ed.ui._toast.text); ed.remove(); L.finish(); ok("deleted", L.gone.size() == 1 and not L.own.there(fm[0])); ed.step(true); L.finish(); ed.redo.clear(); ed.undo.clear(); ed.cancel()
+	# ---- the delete brush
+	main.using_pad = true
+	var tp := Vector3(took.tire.id[2], 0, took.tire.id[3]); ed.use("stamp"); ed.opt.stamp = "erase"; ed.opt.rub_size = 6.0; for q in ed.opt.rub: ed.opt.rub[q] = q == "tires"
+	ed.ui.build(); ok("ticks for the kinds", ed.ui.rows.filter(func(r): return r.kind == "tick").size() == 7); var n0 := own_near("tire", tp, 6.0).size() + own_near("loose", tp, 6.0).size(); var r0 := own_near("rock", tp, 6.0).size() + own_near("stone", tp, 6.0).size() + own_near("tree", tp, 6.0).size(); await aim_at(ground(tp.x, tp.z), Vector3(0, 14, 9)); var hitp: Vector3 = ed.aim.get("ground", ed.aim.pos); await pad_key(JOY_BUTTON_A); await frames(5); await pad_key(JOY_BUTTON_A, false); L.finish()
+	ok("the brush takes the tires and nothing else", n0 > 2 and own_near("tire", hitp, 5.5).is_empty() and own_near("loose", hitp, 5.5).is_empty() and L.gone.values().all(func(q): return q[0] in ["tire", "loose"]) and own_near("rock", tp, 6.0).size() + own_near("stone", tp, 6.0).size() + own_near("tree", tp, 6.0).size() == r0, "%d of %d" % [L.gone.size(), n0]); ok("one wipe is one step", ed.undo.size() == 1); var many := L.gone.size()
+	# ---- bring back
+	ed.look_from(ground(tp.x, tp.z) + Vector3(0, 9, 6), ground(tp.x, tp.z)); await key(KEY_U); main.using_pad = true; await frames(3); ok("red ghosts of all of them", ed.ghosts and ed._red.size() == many and ed.tool == "pick", "%d" % ed._red.size()); await tap(JOY_BUTTON_A); L.finish(); ok("a click brings one back", L.gone.size() == many - 1, "%d" % L.gone.size()); ed.step(true); L.finish(); ok("that can be undone", L.gone.size() == many); ed.bring_back(L.gone.keys()); L.finish(); await frames(3); d2 = differ(same, print_of(true)); ok("bring all back", L.gone.is_empty() and ed._red.is_empty() and d2 in ["", "logs"], d2); await key(KEY_U); main.using_pad = true; ok("U again hides them", not ed.ghosts)
+	# ---- what has to stay
+	var no_stops: bool = main.jobs.stops.is_empty(); if no_stops: main.jobs.stops["test"] = {"at": ground(60, 60)}      # objectives look for their places only outside the editor
+	for what in [["the camp", ground(W.data.camp[0], W.data.camp[2] - 8.0)], ["a supply crate", W.crate_nodes[0].position], ["a trail start", main.starts[0]], ["a place jobs go to", main.jobs.stops.values()[0].at]]:
+		var from: Vector3 = what[1] + Vector3(0, 7, 6); var dir: Vector3 = (what[1] + Vector3.UP * 0.6 - from).normalized(); var why := ed.why_not(from, dir, 9.5); ok("%s has to stay, and it says why" % what[0], why != "", why)
+	if no_stops: main.jobs.stops.erase("test")
+	var tag: Vector3 = (main.signs.posts + main.signs.boards)[0].pos; var eye_: Vector3 = tag + Vector3(0, 4, 5); var said := ed.why_not(eye_, (tag + Vector3.UP * 1.3 - eye_).normalized(), 9.0); ok("a trail sign has to stay, and it says why", "Trail signs" in said, said)
+	# ---- how long it takes
+	ed.use("pick"); var worst := 0; var t := 0; for e in [took.rock, took.tree, took.tire]: ed.look_from(ground(e.id[2], e.id[3]) + Vector3(0, 10, 30), ground(e.id[2], e.id[3])); await frames(2); t = Time.get_ticks_usec(); for q in 10: ed._aim(true); worst = maxi(worst, (Time.get_ticks_usec() - t) / 10)
+	ok("pointing at things is quick", worst < 25000, "%.1f ms" % (worst / 1000.0)); ed.leave(); await wait(3); d2 = differ(start, print_of(true)); ok("at the end it is the plain map", d2 in ["", "logs"], d2); MapPacks.erase(id)
+	# ---- files from strangers
+	var good := MapPacks.to_files(P); for bad in [["not a list", "x"], ["a kind that is not there", [["truck", "a", 0, 0]]], ["too short", [["rock", "a", 0]]], ["a place outside", [["rock", "a", 0, 99999]]], ["text for a place", [["rock", "a", "0", 0]]], ["a long name", [["rock", "a".repeat(400), 0, 0]]], ["far too many", range(5000).map(func(q): return ["rock", "a", q * 0.1, 0])]]:
+		var f := good.duplicate(); var j = JSON.parse_string(f["things.json"].get_string_from_utf8()); j.gone = bad[1]; f["things.json"] = JSON.stringify(j).to_utf8_buffer(); var got := MapPacks.parse(f); ok("refused, deleted things: " + bad[0], got.wrong != "", got.wrong)
+	var tg := MapPacks.fresh("t"); tg.things = [{"k": "log", "t": "old", "at": [0.0, 0.0, 0.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [0.2, 4.0], "seed": 5.0, "root": false, "x": {"bend": 0.05, "taper": 0.9, "moss": 0.3, "stubs": 2.0, "ends": ["cut", "broken"]}}]; ok("a log with its finer looks is fine", MapPacks.parse(MapPacks.to_files(tg)).wrong == "", MapPacks.parse(MapPacks.to_files(tg)).wrong)
+	for bad in [["bend", 900.0], ["stubs", 5000.0], ["ends", ["cut", "res://x"]], ["notch", [5.0, -5.0, 0.2]], ["taper", "x"]]: var b := tg.duplicate(true); b.things[0].x[bad[0]] = bad[1]; var got := MapPacks.parse(MapPacks.to_files(b)); ok("refused, a log with a wrong " + bad[0], got.wrong != "", got.wrong)
+func gone_pictures(snap: Callable, mouse: Callable) -> void:
+	await edit(MapPacks.fresh("Tidy up")); main.using_pad = false; var L := ed.layer; L.finish(); var o: Obstacles = main.obstacles; ed.use("pick"); var p := Vector3(o.data.loose[0][1], 0, o.data.loose[0][3]); p = ground(p.x, p.z)
+	var e := {}
+	for q in own_near("rock", Vector3(30, 0, -58), 250.0): if o.rock_cells[q.c][q.n][9] > 0.5: e = q; break
+	var at := ground(e.id[2], e.id[3]); ed.look_from(at + Vector3(2.6, 3.2, 5.6), at); await frames(3); await mouse.call(at + Vector3.UP * 0.2); await frames(6); await snap.call("gone_point"); ed.sel = [ed.lend(e)]; ed.pose.chosen(); ed.ui.build(); await frames(3); await snap.call("gone_chosen"); ed.cancel()
+	ed.use("stamp"); ed.opt.stamp = "erase"; ed.opt.rub_size = 5.0; ed.ui.build(); ed.look_from(p + Vector3(3, 8, 13), p); await frames(3); await mouse.call(p); await frames(6); await snap.call("gone_brush"); ed._aim(true); ed.rub(); ed._end_rub(); L.finish(); await frames(3); ed.show_ghosts(true); await mouse.call(p + Vector3(8, 0, 3)); await frames(8); await snap.call("gone_ghosts"); ed.show_ghosts(false); await frames(4); await snap.call("gone_after")
+	var tr := {}
+	for q in own_near("tree", Vector3(30, 0, -58), 120.0): tr = q; break
+	at = ground(tr.id[2], tr.id[3]); ed.use("pick"); ed.look_from(at + Vector3(5, 7, 17), at + Vector3.UP * 3); ed.sel = [ed.lend(tr)]; ed.pose.chosen(); ed._each("move", func(q): q.at[0] += 3.0); ed.pose.put_angle(0, 14.0); L.finish(); ed.show_ghosts(true); await frames(8); await snap.call("gone_tree")

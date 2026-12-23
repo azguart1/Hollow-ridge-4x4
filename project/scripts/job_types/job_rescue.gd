@@ -38,7 +38,7 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 	if p == null: p = g.pick(rng, from, lo, hi, want)
 	if p == null: return {}
 	var out_ := way_out(from, p, hi); if out_ < 0.0: return {}
-	var cars := VehicleFiles.game.keys().filter(func(t): return Truck.TRUCKS[t].mass <= def.heavy)      # friends may not have a player's own truck
+	var cars := VehicleFiles.game.keys().filter(func(t): return Truck.TRUCKS[t].mass <= def.heavy and not Truck.TRUCKS[t].has("secret"))      # friends may not have a player's own truck
 	if cars.size() > 2: cars = cars.filter(func(t): return not jobs.crew().values().any(func(x): return x.id == t)) if cars.any(func(t): return not jobs.crew().values().any(func(x): return x.id == t)) else cars      # not a twin of ours
 	if cars.is_empty(): return {}
 	var out := {"kind": k.id, "at": Jobs.arr(p), "stars": k.stars, "par": minf(out_, 9.0) + k.work, "dest": k.id}

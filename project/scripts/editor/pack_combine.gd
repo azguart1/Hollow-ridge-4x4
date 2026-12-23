@@ -79,6 +79,7 @@ static func make(packs: Array, spots: Array, keep: Array, name_ := "") -> Dictio
 			var c: Dictionary = t.duplicate(true); var n := 2
 			while names.has(c.name): c.name = "%s %d" % [str(t.name).left(21), n]; n += 1
 			names[c.name] = true; out.trails.append(c)
+		for g in p.gone: if not gone.has(Vector2i(int((g[2] + World.HALF) / World.S) / SQ, int((g[3] + World.HALF) / World.S) / SQ)) and not out.gone.any(func(q): return q == g): out.gone.append(g.duplicate())      # gone in one is gone, unless the other one's work stays there
 		for c in p.clear: if not out.clear.has(c): out.clear.append(c.duplicate())
 		var dry := _ponds(p.water, gone)
 		for k in p.water: if not dry.has(k): out.water[k] = p.water[k]
@@ -88,13 +89,13 @@ static func make(packs: Array, spots: Array, keep: Array, name_ := "") -> Dictio
 			for q in 256: v[q] = clampi(v[q], -part[1], part[1]); any = any or v[q] != 0
 			if any: out[part[0]][k] = v
 			else: out[part[0]].erase(k)
-	var n := {"trail": out.trails.size(), "clear": out.clear.size(), "water": out.water.size(), "ground": out.ground.size(), "mud": MapPacks.mud_squares(out)}
+	var n := {"trail": out.trails.size(), "clear": out.clear.size(), "gone": out.gone.size(), "water": out.water.size(), "ground": out.ground.size(), "mud": MapPacks.mud_squares(out)}
 	for o in out.things: n[o.k] = n.get(o.k, 0) + 1
 	for k in n:
 		if n[k] <= MapPacks.LIMITS[k]: continue
 		if k in ["water", "mud", "ground"]: wrong.append("Together they have %d%% of the %s one pack can hold. Take some out of one of them first." % [ceili(100.0 * n[k] / MapPacks.LIMITS[k]), MapPacks.WORDS[k]])
 		else: wrong.append("Together they have %d %s, and one pack can hold %d. Take %d out first." % [n[k], MapPacks.WORDS[k], MapPacks.LIMITS[k], n[k] - MapPacks.LIMITS[k]])
-	return {"pack": out, "wrong": wrong}
+	out.gone.sort_custom(func(a, b): return MapOwn.key(a) < MapOwn.key(b)); return {"pack": out, "wrong": wrong}
 static func _key(o: Dictionary) -> String: return JSON.stringify(o, "", true)
 ## ground square -> 256 weights: 0 in the squares that go, back to 1 a few points further out.
 static func _fade(gone: Dictionary) -> Dictionary:

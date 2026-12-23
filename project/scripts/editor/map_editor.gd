@@ -6,7 +6,7 @@ extends Node
 
 const TOOLS := ["pick", "rock", "log", "tire", "sign", "stamp", "ground", "mud", "water", "trail"]
 const NAMES := {"pick": "Move", "rock": "Rock", "log": "Log", "tire": "Tire", "sign": "Sign", "stamp": "Stamp", "ground": "Ground", "mud": "Mud", "water": "Water", "trail": "Trail"}
-const ABOUT := {"pick": "Click a thing to choose it, then drag it.", "rock": "Click to put down a rock.", "log": "Click to put down a log.", "tire": "Click to put down a tire.", "sign": "Click to put up a sign.", "stamp": "Click to put down many things at once.", "ground": "Hold the button to shape the ground.", "mud": "Hold the button to paint mud.", "water": "Hold the button to dig a pond.", "trail": "Click points on the ground. The trail runs through them."}
+const ABOUT := {"pick": "Click a thing to choose it, then drag it. Things of the map too: they can be moved, turned and deleted.", "rock": "Click to put down a rock.", "log": "Click to put down a log.", "tire": "Click to put down a tire.", "sign": "Click to put up a sign.", "stamp": "Click to put down many things at once.", "ground": "Hold the button to shape the ground.", "mud": "Hold the button to paint mud.", "water": "Hold the button to dig a pond.", "trail": "Click points on the ground. The trail runs through them."}
 const BRUSHES := ["ground", "mud", "water"]
 const SNAPS := [0.0, 0.5, 1.0, 2.0]
 const MOST_UNDO := 300
@@ -22,7 +22,8 @@ var info := {}                  # id, name, author, about of the pack
 var tool := "pick"
 var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right",
 	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
-	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0}, "wild": 1, "stamp_wild": false}
+	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0}, "wild": 1, "stamp_wild": false,
+	"rub": {"rocks": true, "stones": true, "logs": true, "tires": true, "trees": true, "signs": false, "mine": false}, "rub_size": 5.0}
 var snap := 0
 var sel: Array = []             # numbers of the chosen things
 var trail := 0                  # the trail being worked on
@@ -82,7 +83,7 @@ func leave() -> void:
 	if closed: return
 	closed = true; _auto_wait()
 	if testing: stop_drive()
-	drop_ghost(); layer.hide_trees(false); layer.clear(); ui.queue_free(); main.editor = null; main.save = _was.save; main.hour = _was.hour; _park(false); main.truck.damage = _was.damage; main._tank(); main.respawn_truck(true); main.truck.damage = _was.damage
+	drop_ghost(); _drop_red(); layer.hide_trees(false); layer.clear(); ui.queue_free(); main.editor = null; main.save = _was.save; main.hour = _was.hour; _park(false); main.truck.damage = _was.damage; main._tank(); main.respawn_truck(true); main.truck.damage = _was.damage
 	for i in main.world.crate_nodes.size(): main.world.crate_nodes[i].visible = not (main.save.crates.has(float(i)) or main.save.crates.has(i))
 	main.net.haul.load_rig(); main.jobs.visible = true; main.jobs.quiet = _was.quiet; main.jobs.load_board(); main.world.weather.rain(_was.rain, true); layer.play(); if layer.loaded.is_empty(): layer._tell()
 	main.state = "title"; main.menu.show_maps(); queue_free()
@@ -113,6 +114,7 @@ func did(label: String, ch: Dictionary, key := "") -> void:
 			for k in ch.get(part, {}):
 				if undo[-1].ch[part].has(k): undo[-1].ch[part][k][1] = ch[part][k][1]
 				else: undo[-1].ch[part][k] = ch[part][k]
+		if ch.has("gone"): undo[-1].ch.gone = [undo[-1].ch.gone[0] if undo[-1].ch.has("gone") else ch.gone[0], ch.gone[1]]
 		undo[-1].t = now
 	else:
 		_steps += 1; undo.append({"label": label, "ch": ch, "key": key, "t": now, "n": _steps})
@@ -121,7 +123,7 @@ func did(label: String, ch: Dictionary, key := "") -> void:
 func step(back: bool) -> void:
 	brush.finish(); _end_drag(); var from := undo if back else redo; var to := redo if back else undo
 	if from.is_empty(): ui.note("Nothing to undo" if back else "Nothing to redo"); return
-	var s: Dictionary = from.pop_back(); s.t = 0; to.append(s); apply(s.ch, 0 if back else 1); sel = sel.filter(func(k): return layer.things.has(k)); draft = []; spot = -1
+	var s: Dictionary = from.pop_back(); s.t = 0; to.append(s); apply(s.ch, 0 if back else 1); sel = sel.filter(func(k): return layer.things.has(k)); loan.clear(); draft = []; spot = -1
 	if not layer.trails.has(trail): trail = 0
 	ui.note(("Undone: " if back else "Done again: ") + s.label); ui.build(); ui.fresh()
 ## Put one side of a step into the world: 0 before, 1 after.
@@ -133,18 +135,120 @@ func apply(ch: Dictionary, i: int) -> void:
 			if ch.water[c][i] == null: layer.water.erase(c)
 			else: layer.water[c] = ch.water[c][i]
 	if ch.has("bare"): layer.set_bare(ch.bare[i])
+	if ch.has("gone"): layer.set_gone(ch.gone[i]); _red_due = true
 	brush.put_back(ch, i)
 	if ch.get("trails", {}).size() > 0: layer.draw_trails()
 	layer.settle()
 ## Change things and remember it. ch: {number: new thing or null}
 func change(label: String, now: Dictionary, key := "") -> void:
-	var ch := {}
+	var ch := {}; var away := {}
+	if not fits(now): return
 	for k in now:
 		var was = layer.things.get(k)
-		if was == now[k]: continue
-		ch[k] = [was, now[k]]; layer.put(k, now[k])
-	if ch.is_empty(): return
-	layer.settle(); did(label, {"things": ch, "trails": {}}, key)
+		if loan.has(k):
+			if now[k] != null and now[k] == loan[k].o: continue
+			away[k] = true
+		elif was == now[k]: continue
+		if was != now[k]: ch[k] = [was, now[k]]; layer.put(k, now[k])
+	if ch.is_empty() and away.is_empty(): return
+	var all := {"things": ch, "trails": {}}
+	if away.size() > 0: all.gone = take_over(away.keys())
+	layer.settle(); did(label, all, key)
+
+# ---------- things of the map itself
+# Choosing one lends it a number, so all tools work on it. The moment something really changes, the map's own one is gone and the changed copy belongs to this pack.
+var loan := {}                  # number -> {e: entry of map_own.gd, o: it as a thing of a pack}
+var ghosts := false             # show what was deleted, in red, to bring it back
+var _red := {}                  # name -> its red ghost
+var _red_from := Vector3.INF
+func thing(k: int) -> Dictionary: return loan[k].o if loan.has(k) else layer.things[k]
+func lend(e: Dictionary) -> int:
+	for k in loan: if loan[k].e.key == e.key: return k
+	var k := number(); loan[k] = {"e": e, "o": layer.own.thing(e)}; return k
+## Is there room for the copies this change would make?
+func fits(now: Dictionary) -> bool:
+	var n := {}
+	for k in now: if loan.has(k): n.gone = n.get("gone", 0) + 1; if now[k] != null and now[k].k != "board": n[now[k].k] = n.get(now[k].k, 0) + 1
+	for q in n: if room(q) < n[q]: ui.note("There is no room for that: a pack can have %d %s" % [MapPacks.LIMITS[q], MapPacks.WORDS[q]]); return false
+	return true
+## The map's own ones go. Returns before and after, for undo.
+func take_over(ks: Array) -> Array:
+	var was := layer.gone; var now := was.duplicate()
+	for k in ks: if loan.has(k): now[loan[k].e.key] = loan[k].e.id; loan.erase(k)
+	layer.set_gone(now); return [was, now]
+## The thing of the map that a line from the camera meets first: {e, far}, or {}.
+func own_hit(from: Vector3, d: Vector3, most: float) -> Dictionary:
+	var cells := {}; var out := {}; var far := most
+	for i in int(minf(most, 160.0) / 14.0) + 2: var p := from + d * i * 14.0; for q in [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]: cells[MapLayer._c64(p.x + q[0], p.z + q[1])] = true
+	for c in cells:
+		for e in layer.own.here(c):
+			var p := Vector2(e.id[2] - from.x, e.id[3] - from.z); var t := p.dot(Vector2(d.x, d.z)) / maxf(Vector2(d.x, d.z).length_squared(), 0.02); var tall: bool = e.id[0] in ["tree", "board"]
+			if (p - Vector2(d.x, d.z) * t).length() > (2.0 if tall and e.r > 2.0 else e.r) + 0.3 or t < -e.r or t > far + e.r + 4.0 or not layer.own.there(e): continue
+			if e.id[0] == "tree" and layer.no_trees: continue
+			var h := thing_hit(from, d, {1: layer.own.thing(e)})
+			if h[0] != 0 and h[1] < far: far = h[1]; out = {"e": e, "far": far}
+	return out
+## Why the thing under this line has to stay, or "".
+func why_not(from: Vector3, d: Vector3, most: float) -> String:
+	var near := most + 6.0; var out := ""
+	for f in layer.own.fixed_places():
+		var t: float = (f[0] - from).dot(d); if t > 0.0 and t < near and (from + d * t).distance_to(f[0]) < f[1]: near = t; out = f[2]
+	if out == "" and main.signs: for s in main.signs.posts + main.signs.boards: var t: float = (s.pos + Vector3.UP * 1.3 - from).dot(d); if t > 0.0 and t < near and (from + d * t).distance_to(s.pos + Vector3.UP * 1.3) < 0.9: return "Trail signs are put up by the game itself. They cannot be deleted here"
+	return out
+func show_ghosts(yes: bool) -> void:
+	ghosts = yes; _red_from = Vector3.INF
+	if yes: use("pick"); ui.note("Red is what you deleted. Click one to bring it back" if layer.gone.size() > 0 else "Nothing of the map is deleted")
+	else: _drop_red()
+	ui.build(); ui.fresh()
+func _drop_red() -> void:
+	for k in _red: _red[k].queue_free()
+	_red.clear()
+## Red ghosts of the nearest deleted things.
+func _show_red() -> void:
+	if not ghosts or testing:
+		if _red.size() > 0: _drop_red()
+		return
+	if _red_from.distance_to(eye) < 25.0 and not _red_due: return
+	_red_from = eye; _red_due = false; var near := []
+	for k in layer.gone: var g: Array = layer.gone[k]; var far := Vector2(g[2] - eye.x, g[3] - eye.z).length(); if far < 160.0: near.append([far, k])
+	near.sort_custom(func(a, b): return a[0] < b[0]); var want := {}
+	for q in near.slice(0, 250): want[q[1]] = true
+	for k in _red.keys(): if not want.has(k): _red[k].queue_free(); _red.erase(k)
+	for k in want:
+		if _red.has(k): continue
+		var e = layer.own.find(layer.gone[k])
+		if e == null: continue
+		var o := layer.own.thing(e); var n := _look_of(o) if o.k != "board" else MapLayer.sign_board(str(e.id[1])); main.world.add_child(n); n.global_transform = layer.place_of(o); n.set_meta("o", o); _red[k] = n
+		for c in n.get_children(): if c is MeshInstance3D: c.material_override = MapLayer.red(); c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+var _red_due := false
+func bring_back(ks: Array) -> void:
+	if ks.is_empty(): return
+	var was := layer.gone; var now := was.duplicate()
+	for k in ks: now.erase(k)
+	layer.set_gone(now); layer.settle(); _red_due = true; did("bring back", {"things": {}, "trails": {}, "gone": [was, now]}); ui.note("Brought back %d" % ks.size() if ks.size() > 1 else "Brought back"); ui.build()
+## The delete brush: everything of the ticked kinds in the circle.
+var _rub := {}
+func rub() -> void:
+	if not aim.ok: return
+	var p: Vector3 = aim.ground if aim.has("ground") else aim.pos; var r: float = opt.rub_size; var kinds := []
+	if _rub.is_empty(): _rub = {"gone": layer.gone, "things": {}}
+	for g in MapOwn.GROUPS: if opt.rub[g]: kinds += MapOwn.GROUPS[g]
+	var now := layer.gone.duplicate(); var n := now.size(); var full_ := false
+	for x in range(floori((p.x - r) / 64.0), floori((p.x + r) / 64.0) + 1): for z in range(floori((p.z - r) / 64.0), floori((p.z + r) / 64.0) + 1):
+		for e in layer.own.here(Vector2i(x, z)):
+			if not e.id[0] in kinds or Vector2(e.id[2] - p.x, e.id[3] - p.z).length() > r or not layer.own.there(e): continue
+			if now.size() >= MapPacks.LIMITS.gone: full_ = true; break
+			now[e.key] = e.id
+	if now.size() != n: layer.set_gone(now)
+	if opt.rub.mine:
+		for k in layer.things.keys(): var o: Dictionary = layer.things[k]; if Vector2(o.at[0] - p.x, o.at[2] - p.z).length() < r: _rub.things[k] = [o, null]; layer.put(k, null)
+	layer.settle(); _rub.count = now.size() - _rub.gone.size() + _rub.things.size()
+	if full_: ui.note("A pack can delete %d things of the map. That is full" % MapPacks.LIMITS.gone)
+func _end_rub() -> void:
+	if _rub.is_empty(): return
+	var g := _rub; _rub = {}
+	if g.get("count", 0) <= 0: return
+	did("delete %d things" % g.count, {"things": g.things, "trails": {}, "gone": [g.gone, layer.gone]}); ui.note("Deleted %d. Undo brings them back" % g.count); ui.build()
 func change_trail(label: String, k: int, t, key := "") -> void:
 	var was = layer.trails.get(k); layer.put_trail(k, t); layer.draw_trails(); layer.settle(); did(label, {"things": {}, "trails": {k: [was, t]}}, key)
 func number() -> int: _next += 1; return _next - 1
@@ -152,6 +256,7 @@ func room(kind: String) -> int: return MapPacks.LIMITS[kind] - used(kind)
 func used(kind: String) -> int:
 	match kind:
 		"clear": return layer.bare.size()
+		"gone": return layer.gone.size()
 		"trail": return layer.trails.size()
 		"water": return layer.water.size()
 		"mud": return brush.mud_count.size()
@@ -162,7 +267,7 @@ func used(kind: String) -> int:
 ## How full the pack is, 0 to 1, and of what.
 func full() -> Array:
 	var n := {}; for k in layer.things: n[layer.things[k].k] = n.get(layer.things[k].k, 0) + 1
-	for k in ["trail", "clear", "water", "mud", "ground"]: n[k] = used(k)
+	for k in ["trail", "clear", "gone", "water", "mud", "ground"]: n[k] = used(k)
 	var most := 0.0; var what := ""
 	for k in n: if float(n[k]) / MapPacks.LIMITS[k] > most: most = float(n[k]) / MapPacks.LIMITS[k]; what = MapPacks.WORDS[k]
 	return [most, what]
@@ -205,6 +310,8 @@ static func size_of(o: Dictionary) -> Array:
 		"rock": var a: AABB = RockModel.all()[MapPacks.shapes()[o.t]].mesh.get_aabb(); var s := Vector3(o.s[0], o.s[1], o.s[2]); return [a.size * s * 0.5, a.get_center() * s]
 		"log": return [Vector3(o.s[0], o.s[0], o.s[1] * 0.5), Vector3.ZERO]
 		"sign": return [Vector3(1.4, 1.15, 0.12), Vector3(0, 1.15, 0)]
+		"tree": return [Vector3(1.1, 5.2, 1.1) * o.s[0], Vector3(0, 5.1, 0) * o.s[0]]
+		"board": return [Vector3(0.9, 1.2, 0.9), Vector3(0, 1.2, 0)]
 	var T := MapPacks.types()
 	if T.logs.has(o.t): return [Vector3(T.logs[o.t].radius, T.logs[o.t].radius, T.logs[o.t].length * 0.5), Vector3.ZERO]
 	return [Vector3(T.tires[o.t].width * 0.5, T.tires[o.t].radius, T.tires[o.t].radius), Vector3.ZERO]
@@ -224,15 +331,22 @@ func thing_hit(from: Vector3, d: Vector3, all := layer.things) -> Array:
 			var u := (-half[i] - l[i]) / e[i]; var w := (half[i] - l[i]) / e[i]; lo = maxf(lo, minf(u, w)); hi = minf(hi, maxf(u, w))
 		if lo <= hi and lo < far: far = lo; best = k
 	return [best, far]
+var _own_now := {}
 func _aim(now := false) -> void:
 	var was: int = aim.thing; aim = {"ok": false, "thing": 0}
 	if ui.over_panel() and not hold: return
 	var q := pointer(); var from: Vector3 = main.cam.project_ray_origin(q); var d: Vector3 = main.cam.project_ray_normal(q); var g = ground_hit(from, d)
 	if g != null: aim.ok = true; aim.pos = g; aim.ground = g
 	if tool == "pick" and _drag.is_empty():
-		if layer.things.size() > 300 and not now and Engine.get_process_frames() % 4 != 0: aim.thing = was; return      # many things: looking a few times a second is enough
+		if layer.things.size() > 300 and not now and Engine.get_process_frames() % 4 != 0:      # many things: looking a few times a second is enough
+			aim.thing = was
+			if not _own_now.is_empty(): aim.own = _own_now
+			return
 		var h := thing_hit(from, d)
-		if h[0] != 0 and (g == null or h[1] < from.distance_to(g) + 1.0): aim.thing = h[0]
+		var most: float = from.distance_to(g) + 1.0 if g != null else 400.0
+		if h[0] != 0 and h[1] < most: aim.thing = h[0]; most = h[1]
+		if now or Engine.get_process_frames() % 3 == 0: var m := own_hit(from, d, most); _own_now = m.get("e", {})
+		if not _own_now.is_empty(): aim.own = _own_now; aim.thing = 0
 	elif tool in ["rock", "log", "tire", "stamp"]:      # on top of what is there already
 		var r := PhysicsRayQueryParameters3D.create(from, from + d * 500.0, 1); var hit: Dictionary = main.world.get_world_3d().direct_space_state.intersect_ray(r)
 		if hit and hit.collider.has_meta("kind") and absf(hit.position.x) < MapPacks.EDGE and absf(hit.position.z) < MapPacks.EDGE and hit.normal.y > 0.15: aim.ok = true; aim.pos = hit.position
@@ -254,8 +368,9 @@ func _process(dt: float) -> void:
 	if hold:
 		if tool in BRUSHES: brush.paint(dt)
 		elif not _drag.is_empty(): _do_drag()
+		elif tool == "stamp" and opt.stamp == "erase": rub()
 	if tool == "pick" and _drag.is_empty(): pose.hover(Vector2(-999, -999) if ui.over_panel() or looking else pointer())
-	_show_ghost()
+	_show_ghost(); _show_red()
 	if _auto > AUTOSAVE and dirty() and not hold and _drag.is_empty() and not layer.busy(): autosave()
 	elif not dirty(): _auto = 0.0
 ## Packs of others, to look at while building: seen in blue, never changed, never saved with ours.
@@ -290,7 +405,9 @@ func depth_info(p: Vector3) -> Dictionary:
 func trees() -> void: layer.hide_trees(not layer.no_trees); ui.fresh(); ui.note("Trees are hidden while you edit. They are still there" if layer.no_trees else "Trees are shown")
 func use(t: String) -> void:
 	brush.finish(); _end_drag(); hold = false; tool = t; trail = 0; draft = []; spot = -1
-	if t != "pick": sel = []
+	if t != "pick": sel = []; loan.clear()
+	if t != "pick" and ghosts: ghosts = false
+	_end_rub()
 	opt.tip = 0.0; opt.roll = 0.0
 	layer.show_depth(depth_on()); drop_ghost(); ui.build(); ui.fresh()
 func _input(e: InputEvent) -> void:
@@ -308,7 +425,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if closed or testing or ui == null: return
 	if e is InputEventMouseButton and e.pressed and ui.page == "":
 		ui.let_go()
-		if e.button_index == MOUSE_BUTTON_LEFT: press(Input.is_key_pressed(KEY_SHIFT))
+		if e.button_index == MOUSE_BUTTON_LEFT: press(e.shift_pressed or Input.is_key_pressed(KEY_SHIFT))
 		elif e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: grow(1.1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.1)
 	if e is InputEventKey and e.pressed and not ui.typing(): _key(e)
 func _key(e: InputEventKey) -> void:
@@ -335,6 +452,7 @@ func _key(e: InputEventKey) -> void:
 		KEY_N: spin(fine, 2)
 		KEY_M: spin(-fine, 2)
 		KEY_J: random_turn()
+		KEY_U: if not e.echo: show_ghosts(not ghosts)
 		KEY_L: level()
 		KEY_K: drop()
 		KEY_R, KEY_PAGEUP: raise(0.02 if e.shift_pressed else 0.1)
@@ -385,29 +503,39 @@ func _repeat(dt: float) -> void:
 
 # ---------- the main button
 func press(more: bool) -> void:
-	if tool == "pick" and sel.size() > 0 and not ui.over_panel():      # a ring or the arrow comes first
+	if tool == "pick" and sel.size() > 0 and not more and not ui.over_panel():      # a ring or the arrow comes first
 		var g := pose.grab(pointer())
 		if not g.is_empty(): hold = true; _drag = g; layer.dragging = true; return
 	_aim(true)
-	if not aim.ok and aim.thing == 0: return
+	if not aim.ok and aim.thing == 0 and not aim.has("own"): return
 	hold = true
 	match tool:
 		"pick": _pick(more)
 		"rock", "log", "tire", "sign": _put_one()
-		"stamp": _stamp()
+		"stamp":
+			if opt.stamp == "erase": rub()
+			else: _stamp()
 		"trail": _trail_press()
 		_: brush.start()
-func release() -> void: hold = false; brush.finish(); _end_drag()
-func cancel() -> void: _end_drag(); sel = []; trail = 0; draft = []; spot = -1; ui.build(); ui.fresh()
+func release() -> void: hold = false; brush.finish(); _end_drag(); _end_rub()
+func cancel() -> void: _end_drag(); sel = []; loan.clear(); trail = 0; draft = []; spot = -1; ui.build(); ui.fresh()
 func _pick(more: bool) -> void:
-	var k: int = aim.thing
+	var k: int = aim.thing; var from: Vector3 = main.cam.project_ray_origin(pointer()); var d: Vector3 = main.cam.project_ray_normal(pointer())
+	if ghosts:      # a red one comes back
+		var all := {}; var names := _red.keys()
+		for i in names.size(): all[i + 1] = _red[names[i]].get_meta("o")
+		var h := thing_hit(from, d, all)
+		if h[0] != 0: hold = false; bring_back([names[h[0] - 1]]); return
+	if k == 0 and aim.has("own"): k = lend(aim.own)
 	if k == 0:
+		if not more: var why := why_not(from, d, from.distance_to(aim.ground) if aim.has("ground") else 200.0); if why != "": ui.note(why)
 		if not more: sel = []
 		if layer.their_things.size() > 0: var h := thing_hit(main.cam.project_ray_origin(pointer()), main.cam.project_ray_normal(pointer()), layer.their_things); if h[0] != 0 and (not aim.ok or h[1] < eye.distance_to(aim.pos) + 1.0): ui.note("That belongs to another pack. You can only see it")
 	elif more and sel.has(k): sel.erase(k)
 	elif more: sel.append(k)
 	elif not sel.has(k): sel = [k]
-	if k != 0 and sel.has(k) and aim.ok: _drag = {"from": aim.ground if aim.has("ground") else aim.pos, "was": {}}; layer.dragging = true; for q in sel: _drag.was[q] = layer.things[q]
+	for q in loan.keys(): if not sel.has(q): loan.erase(q)
+	if k != 0 and sel.has(k) and aim.ok: _drag = {"from": aim.ground if aim.has("ground") else aim.pos, "was": {}}; layer.dragging = true; for q in sel: _drag.was[q] = thing(q)
 	pose.chosen(); ui.build(); ui.fresh()
 func _do_drag() -> void:
 	if _drag.has("part"): pose.pull(_drag, pointer(), Input.is_key_pressed(KEY_CTRL)); return
@@ -416,9 +544,16 @@ func _do_drag() -> void:
 		var p: Vector3 = aim.pos; draft = [p.x, p.z]; return
 	var d: Vector3 = aim.pos - _drag.from
 	if not _drag.has("moved") and Vector2(d.x, d.z).length() < 0.12: return
+	if not borrow(_drag): return
 	_drag.moved = true
 	for k in _drag.was: var o: Dictionary = _drag.was[k].duplicate(true); o.at[0] = _on_map(o.at[0] + d.x); o.at[2] = _on_map(o.at[2] + d.z); layer.put(k, o)
 	layer.settle()
+## The first real move of a drag: things of the map become ours. False when there is no room, or it cannot be moved.
+func borrow(g: Dictionary) -> bool:
+	if g.has("moved") or g.has("gone") or not g.was.keys().any(func(k): return loan.has(k)): return true
+	if g.was.keys().any(func(k): return thing(k).k == "board"): ui.note("Ford markers can only be deleted, not moved"); _drag = {}; layer.dragging = false; hold = false; return false
+	if not fits(g.was): _drag = {}; layer.dragging = false; hold = false; return false
+	g.lent = g.was.keys().filter(func(k): return loan.has(k)); g.gone = take_over(g.lent); return true
 func _end_drag() -> void:
 	if _drag.is_empty(): return
 	var g := _drag; _drag = {}; layer.dragging = false; layer.settle()
@@ -428,13 +563,14 @@ func _end_drag() -> void:
 		return
 	if not g.has("moved"): return
 	var ch := {}
-	for k in g.was: ch[k] = [g.was[k], layer.things[k]]
-	did(g.get("label", "move"), {"things": ch, "trails": {}}); ui.fresh()
+	for k in g.was: ch[k] = [null if g.has("lent") and g.lent.has(k) else g.was[k], layer.things[k]]
+	did(g.get("label", "move"), {"things": ch, "trails": {}}.merged({"gone": g.gone} if g.has("gone") else {})); ui.build(); ui.fresh()
 static func _on_map(v: float) -> float: return snappedf(clampf(v, -MapPacks.EDGE, MapPacks.EDGE), 0.001)
 ## One number, clean enough to keep: what is written is what is in the world.
 static func tidy(o: Dictionary) -> Dictionary:
 	o.at = [_on_map(o.at[0]), snappedf(clampf(o.at[1], -8.0, 30.0), 0.001), _on_map(o.at[2])]; o.q = o.q.map(func(v): return snappedf(v, 0.0001))
 	if o.has("s"): o.s = o.s.map(func(v): return snappedf(v, 0.001))
+	if o.get("x", {}).has("notch"): o.x.notch = o.x.notch.map(func(v): return snappedf(v, 0.001))
 	return o
 static func quat(b: Basis) -> Array: var q := b.get_rotation_quaternion(); return [q.x, q.y, q.z, q.w]
 func _roll_next() -> void: var names := MapPacks.shapes().keys(); _roll = {"shape": names[_rng.randi() % names.size()], "yaw": _rng.randf() * 360.0 if SNAPS[snap] == 0.0 else 0.0, "tilt": _rng.randf_range(-0.14, 0.14), "seed": float(_rng.randi() % 9999)}
@@ -508,7 +644,8 @@ func _stamp() -> void:
 # ---------- changing what is chosen
 func _each(label: String, f: Callable, key := "") -> void:
 	var now := {}
-	for k in sel: var o: Dictionary = layer.things[k].duplicate(true); f.call(o); now[k] = tidy(o)
+	if sel.any(func(k): return thing(k).k == "board"): ui.note("Ford markers can only be deleted, not changed"); return
+	for k in sel: var o: Dictionary = thing(k).duplicate(true); f.call(o); now[k] = tidy(o)
 	change(label, now, key + str(sel) if key != "" else "")
 	ui.fresh()
 ## Turn around X, Y or Z: what is chosen, or what will be put down next.
@@ -523,7 +660,9 @@ func grow(f: float) -> void:
 		"pick": _each("size", func(o): _scale(o, f), "size")
 		"rock": opt.size = clampf(float(opt.size) * f, 0.15, 4.0)
 		"log": opt.length = clampf(float(opt.length) * f, 1.0, 12.0)
-		"stamp": opt.stamp_size = clampf(float(opt.stamp_size) * f, 1.5, 15.0)
+		"stamp":
+			if opt.stamp == "erase": opt.rub_size = clampf(float(opt.rub_size) * f, 1.0, 30.0)
+			else: opt.stamp_size = clampf(float(opt.stamp_size) * f, 1.5, 15.0)
 		"ground": opt.ground_size = clampf(float(opt.ground_size) * f, 3.0, 40.0)
 		"mud": opt.mud_size = clampf(float(opt.mud_size) * f, 2.5, 20.0)
 		"water": opt.water_size = clampf(float(opt.water_size) * f, 4.0, 25.0)
@@ -531,21 +670,23 @@ func grow(f: float) -> void:
 func _scale(o: Dictionary, f: float) -> void:      # stays as deep in the ground as it was
 	var deep := pose.share(o)
 	if o.k == "rock": var g := clampf(f, 0.05 / o.s.min(), 6.0 / o.s.max()); o.s = o.s.map(func(v): return v * g)
-	elif o.k == "log": o.s = [clampf(o.s[0] * f, 0.08, 0.7), clampf(o.s[1] * f, 1.0, 14.0)]
+	elif o.k == "log": o.s = [clampf(o.s[0] * f, 0.08, 0.7), clampf(o.s[1] * f, 1.0, 14.0)]; if o.get("x", {}).has("notch"): o.x.notch = [clampf(o.x.notch[0] * f, -o.s[1] * 0.5, 7.0), minf(o.x.notch[1] * f, o.s[1] * 0.5), o.x.notch[2]]
+	elif o.k == "tree": o.s = [clampf(o.s[0] * f, 0.3, 2.5)]
 	else: return
 	pose.put_share(o, deep)
 func middle() -> Vector3:
 	var c := Vector3.ZERO
-	for k in sel: c += Vector3(layer.things[k].at[0], 0, layer.things[k].at[2]) / sel.size()
+	for k in sel: var o := thing(k); c += Vector3(o.at[0], 0, o.at[2]) / sel.size()
 	return c
 func copy() -> void:
 	if tool != "pick" or sel.is_empty(): ui.note("Choose something with Move first"); return
 	var now := {}; var n := {}
-	for k in sel: n[layer.things[k].k] = n.get(layer.things[k].k, 0) + 1
+	if sel.any(func(k): return thing(k).k == "board"): ui.note("Ford markers cannot be copied"); return
+	for k in sel: n[thing(k).k] = n.get(thing(k).k, 0) + 1
 	for k in n: if room(k) < n[k]: ui.note("There is no room for that many more %s" % MapPacks.WORDS[k]); return
 	var r := Basis(Vector3.UP, yaw) * Vector3(1.5, 0, 0)
-	for k in sel: var o: Dictionary = layer.things[k].duplicate(true); o.at[0] += r.x; o.at[2] += r.z; now[number()] = tidy(o)
-	change("copy", now); sel = now.keys(); pose.chosen(); ui.build(); ui.note("Copied. The copy is chosen: drag it where you want it")
+	for k in sel: var o: Dictionary = thing(k).duplicate(true); o.at[0] += r.x; o.at[2] += r.z; now[number()] = tidy(o)
+	change("copy", now); sel = now.keys(); loan.clear(); pose.chosen(); ui.build(); ui.note("Copied. The copy is chosen: drag it where you want it")
 func remove() -> void:
 	if tool == "trail" and trail != 0:
 		var t: Dictionary = layer.trails[trail].duplicate(true)
@@ -555,7 +696,7 @@ func remove() -> void:
 	if tool == "trail" and draft.size() > 0: draft = []; return
 	if sel.is_empty(): return
 	var now := {}; for k in sel: now[k] = null
-	var n := sel.size(); sel = []; change("delete", now); ui.build(); ui.note("Deleted %d" % n)
+	var n := sel.size(); sel = []; change("delete", now); loan.clear(); ui.build(); ui.note("Deleted %d" % n)
 # ---------- trails
 func trail_ok(t: Dictionary) -> bool:
 	for i in range(1, t.pts.size()):
@@ -624,6 +765,7 @@ func _show_ghost() -> void:
 	ghost.global_transform = layer.place_of(o)
 func _look_of(o: Dictionary) -> Node3D:
 	if o.k == "sign": return MapLayer.sign_board(o.text)
+	if o.k == "tree": return layer.tree(o, false)
 	var n := Node3D.new(); var i := MeshInstance3D.new(); n.add_child(i); var obs: Obstacles = main.obstacles
 	if o.k == "rock": i.mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; i.material_override = RockModel.mat(); i.scale = Vector3(o.s[0], o.s[1], o.s[2])
 	elif o.k == "log": i.mesh = LogModel.build(MapLayer.log_of(o), "mesh").mesh; i.material_override = LogModel.mat(o.t)
@@ -634,7 +776,7 @@ func _look_of(o: Dictionary) -> Node3D:
 # ---------- test drive
 func drive() -> void:
 	if testing: return
-	brush.finish(); _end_drag(); drop_ghost(); layer.finish(); _trees_off = layer.no_trees; layer.hide_trees(false); layer.show_depth(false); testing = true; looking = false; hold = false; _pads = {}; drove = true
+	brush.finish(); _end_drag(); drop_ghost(); _drop_red(); layer.finish(); _trees_off = layer.no_trees; layer.hide_trees(false); layer.show_depth(false); testing = true; looking = false; hold = false; _pads = {}; drove = true
 	var p := eye + way() * 7.0; var g = ground_hit(eye, way())
 	if g != null and eye.distance_to(g) < 12.0 + (eye.y - layer.top(eye.x, eye.z)) * 1.6: p = g      # where we look when we look down, right here when we look along
 	p.x = clampf(p.x, -980, 980); p.z = clampf(p.z, -980, 980); var up := {}

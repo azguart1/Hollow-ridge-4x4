@@ -28,7 +28,7 @@ static func take(id: String, card_) -> String:
 ## A plain truck as long, wide and high as this one, that drives and weighs the same.
 static func stand_in(s: Dictionary) -> Dictionary:
 	var o := VehicleNumbers.of(s); var g: float = o.ground; var hz: float = s.base * 0.5; var belt := clampf((o.top + g) * 0.52, 0.45, 1.1); var roof := clampf(o.top + g - belt, 0.38, 1.0); var d := {"id": "standin", "name": s.name, "about": s.about, "price": s.price, "paint": s.paint, "sound": s.sound}
-	for k in ["mass", "torque", "base", "track", "radius", "weight_height", "lift", "travel", "ride", "gearing", "weight_back"]: d[k] = snappedf(s[k], 0.001)
+	for k in ["mass", "torque", "base", "track", "radius", "weight_height", "lift", "travel", "ride", "gearing", "weight_back", "planted", "sits"]: d[k] = snappedf(s[k], 0.001)
 	d.ride = clampf(s.ride, -0.15, 0.45); d.comes_with = s.comes; d.hitch = {"front": _v(s.hitch.front), "rear": _v(s.hitch.rear)}; d.cable = _v(s.cable); d.spin = _v(s.spin)
 	d.kit = {"body": 2 if s.cargo.has("roof") and not s.cargo.has("bed") else 0, "width": clampf(o.wide, 1.5, 2.3), "nose": clampf(-hz - o.f, 0.35, 1.5), "tail": clampf(o.r - hz, 0.35, 2.4), "belt": belt, "roof": roof, "fender": 2, "bumper_f": 2, "bumper_r": 2}
 	return d

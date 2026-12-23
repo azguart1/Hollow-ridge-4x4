@@ -7,7 +7,7 @@ class_name MapPacks
 ##
 ## Playing together: everybody needs the same packs. MapPacks.list_hash() is what to send when joining, MapPacks.missing(theirs) says in plain words what is different ("" when nothing is).
 
-const FORMAT := 1
+const FORMAT := 2                            # 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
 const OWN := "user://maps"                   # what the player made or imported
 const ROOTS := ["user://maps", "res://maps"]      # the Workshop folder can be added here
 const AUTO := "user://maps_auto"             # work that was not saved yet
@@ -23,8 +23,8 @@ const TILE := 16                             # ground.bin is made of squares of 
 const HIGH := 2000                           # most the ground may go up or down, centimetres
 const EDGE := 985.0
 ## How many of each a pack may have.
-const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "ground": 1500}
-const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "ground": "changed ground"}
+const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "ground": 1500}
+const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "tree": "moved or new trees", "gone": "deleted things of the map", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "ground": "changed ground"}
 static var _types := {}
 static var _shapes := {}                     # rock name -> its number
 
@@ -37,7 +37,7 @@ static func types() -> Dictionary:
 static func shapes() -> Dictionary:
 	if _shapes.is_empty(): for i in RockModel.all().size(): _shapes[RockModel.all()[i].id] = i
 	return _shapes
-static func fresh(name_ := "My map pack") -> Dictionary: return {"id": new_id(name_), "name": name_, "author": "", "about": "", "things": [], "trails": [], "clear": [], "water": {}, "ground": {}, "mud": {}}
+static func fresh(name_ := "My map pack") -> Dictionary: return {"id": new_id(name_), "name": name_, "author": "", "about": "", "things": [], "trails": [], "clear": [], "gone": [], "water": {}, "ground": {}, "mud": {}}
 static func new_id(name_: String) -> String:
 	var s := ""
 	for c in name_.to_lower(): s += c if c in "abcdefghijklmnopqrstuvwxyz0123456789" else "_"
@@ -113,7 +113,7 @@ static func missing(theirs, mine = null) -> String:
 	for t in out: if line == "" or (line + t).length() < 100: line += (" " if line != "" else "") + t; n += 1
 	return line + (" And %d more." % (out.size() - n) if n < out.size() else "")
 static func hash_of(p: Dictionary) -> String:
-	var h := HashingContext.new(); h.start(HashingContext.HASH_SHA256); h.update((str(FORMAT) + things_text(p)).to_utf8_buffer()); h.update(ground_bytes(p)); return h.finish().hex_encode().left(16)
+	var h := HashingContext.new(); h.start(HashingContext.HASH_SHA256); h.update((str(format_of(p)) + things_text(p)).to_utf8_buffer()); h.update(ground_bytes(p)); return h.finish().hex_encode().left(16)
 
 # ---------- reading, with every check
 ## {pack, wrong}. When `wrong` is not empty the pack must not be used.
@@ -177,6 +177,11 @@ class Check extends TruckLibrary.Reader:
 			if wrong == "" and (a[2] < 1.0 or a[2] > 40.0): no("a place without trees is too small or too big")
 			if wrong != "": return p
 			p.clear.append(a.map(func(v): return snappedf(v, 0.01)))
+		for g in list(t, "gone", MapPacks.LIMITS.gone):      # things of the map itself that this pack takes away: [kind, type, x, z]
+			if not g is Array or g.size() != 4 or not g[0] is String or not g[0] in MapOwn.KINDS or not g[1] is String or g[1].length() > 24: no("a deleted thing must be a kind, a type and a place"); return p
+			var a := nums(g.slice(2), 2, -1100.0, 1100.0, "the place of a deleted thing")
+			if wrong != "": return p
+			p.gone.append([g[0], MapPacks.text(g[1], 24), snappedf(a[0], 0.01), snappedf(a[1], 0.01)])
 		var n := 0
 		for w in list(t, "water", MapPacks.LIMITS.water):      # squares of 2 m: [x, z, how many wide, how many long, how high the water stands]
 			var a := nums(w, 5, -1.0, 1024.0, "water")
@@ -188,7 +193,7 @@ class Check extends TruckLibrary.Reader:
 		return p
 	func thing(x: Dictionary) -> Dictionary:
 		var k = x.get("k"); var T := MapPacks.types()
-		if not k is String or not k in ["rock", "log", "loose", "tire", "sign"]: no("there is no kind of thing called \"%s\"" % str(k).left(20)); return {}
+		if not k is String or not k in ["rock", "log", "loose", "tire", "sign", "tree"]: no("there is no kind of thing called \"%s\"" % str(k).left(20)); return {}
 		var at := nums(x.get("at"), 3, -MapPacks.EDGE, MapPacks.EDGE, "\"at\""); var q := nums(x.get("q"), 4, -1.01, 1.01, "\"q\"")
 		if wrong != "": return {}
 		if at[1] < -8.0 or at[1] > 30.0: no("a %s is too high above or below the ground" % k)
@@ -197,13 +202,25 @@ class Check extends TruckLibrary.Reader:
 		var o := {"k": k, "at": at.map(func(v): return snappedf(v, 0.001)), "q": q.map(func(v): return snappedf(v, 0.0001))}
 		if k == "sign": o.text = line(x, "text", 60); return o
 		o.t = x.get("t") if x.get("t") is String else ""
-		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t)}[k]
+		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES}[k]
 		if not known: no("there is no %s called \"%s\"" % [k, str(o.t).left(20)]); return {}
-		if k == "rock": o.s = nums(x.get("s"), 3, 0.05, 6.0, "the size of a rock").map(func(v): return snappedf(v, 0.001))
+		if k == "rock": o.s = nums(x.get("s"), 3, 0.02, 6.6, "the size of a rock").map(func(v): return snappedf(v, 0.001))
 		elif k == "log":
 			o.s = nums(x.get("s"), 2, 0.07, 14.0, "the size of a log").map(func(v): return snappedf(v, 0.001))
 			if wrong == "" and (o.s[0] > 0.7 or o.s[1] < 1.0): no("a log has a size that cannot be")
+			if x.has("x"): o.x = extra(group(x, "x"), o.s)
 			o.root = x.get("root") == true; o.seed = float(int(num(x, "seed", 0, 9999, 1.0)))
+		elif k == "tree": o.s = nums(x.get("s"), 1, 0.3, 2.5, "the size of a tree").map(func(v): return snappedf(v, 0.001))
+		return o
+	## The finer looks of a log that came from the map: only these, each within reason.
+	func extra(d: Dictionary, s: Array) -> Dictionary:
+		var o := {"bend": snappedf(num(d, "bend", 0.0, 0.6, 0.0), 0.001), "taper": snappedf(num(d, "taper", 0.5, 1.0, 0.86), 0.001), "moss": snappedf(num(d, "moss", 0.0, 1.0, 0.5), 0.001), "stubs": float(int(num(d, "stubs", 0, 8, 0.0))), "ends": ["cut", "cut"]}; var e := list(d, "ends", 2, 2)
+		if not e.all(func(v): return v is String and v in ["cut", "broken", "root"]) or e.size() == 2 and e[1] == "root": no("the ends of a log must be cut, broken or root")
+		if wrong == "": o.ends = e.duplicate()
+		if d.has("notch") and wrong == "" and s.size() == 2:
+			var n := nums(d.notch, 3, -7.0, 7.0, "a notch")
+			if wrong == "" and (n[0] >= n[1] or n[0] < -s[1] * 0.5 or n[1] > s[1] * 0.5 or n[2] < 0.1 or n[2] > 1.0): no("a log has a notch that cannot be")
+			if wrong == "": o.notch = n.map(func(v): return snappedf(v, 0.001))
 		return o
 	func trail(x: Dictionary) -> Dictionary:
 		var o := {"name": line(x, "name", 24), "stars": float(int(num(x, "stars", 1, 4))), "width": snappedf(num(x, "width", 2.4, 8.0), 0.1), "pts": []}; var far := 0.0
@@ -241,7 +258,8 @@ static func mud_squares(p: Dictionary) -> int:      # of 16 m, the size mud.gd w
 	return seen.size()
 
 # ---------- writing
-static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}, "", true)
+static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}.merged({"gone": p.gone} if p.get("gone", []).size() > 0 else {}), "", true)
+static func format_of(p: Dictionary) -> int: return 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
 ## Water squares joined into as few blocks as possible: [x, z, wide, long, height].
 static func rects(water: Dictionary) -> Array:
 	var left := water.duplicate(); var out := []; var keys := water.keys(); keys.sort_custom(func(a, b): return a.y < b.y or a.y == b.y and a.x < b.x)
@@ -267,7 +285,7 @@ static func ground_bytes(p: Dictionary) -> PackedByteArray:
 			at += 514
 	return a
 static func to_files(p: Dictionary) -> Dictionary:
-	var out := {"pack.json": JSON.stringify({"format": FORMAT, "id": p.id, "name": p.name, "author": p.author, "about": p.about}, "\t").to_utf8_buffer(), "things.json": things_text(p).to_utf8_buffer()}
+	var out := {"pack.json": JSON.stringify({"format": format_of(p), "id": p.id, "name": p.name, "author": p.author, "about": p.about}, "\t").to_utf8_buffer(), "things.json": things_text(p).to_utf8_buffer()}
 	if p.ground.size() + p.mud.size() > 0:
 		var raw := ground_bytes(p); var b := "HRZ1".to_ascii_buffer(); b.resize(8); b.encode_u32(4, raw.size()); b.append_array(raw.compress(FileAccess.COMPRESSION_DEFLATE)); out["ground.bin"] = b
 	return out

@@ -103,15 +103,16 @@ static func copy_of(id: String) -> Dictionary:
 	if TruckLibrary.BUILT_IN.has(id):
 		var b: Dictionary = TruckLibrary.BUILT_IN[id]; var put := func(v: Vector3) -> Array: return [v.x, v.y, v.z]
 		for k in ["about", "sound", "paint", "price", "mass", "torque", "base", "track", "radius", "weight_height", "lift"]: d[k] = b[k]
+		for k in ["planted", "sits"]: if b.has(k): d[k] = b[k]
 		for k in ["spin", "eye", "cable"]: d[k] = put.call(b[k])
 		d.drop = 0.0; d.hitch = {"front": put.call(b.hitch.front), "rear": put.call(b.hitch.rear)}; d.cargo = {}
 		for k in b.cargo: d.cargo[k] = {"at": put.call(b.cargo[k].at), "size": [b.cargo[k].size.x, b.cargo[k].size.y]}
 		d.headlamp = [0.7, 0.4, -b.base * 0.5 - 0.97]; d.roof_light = [0.0, 1.5, -b.base * 0.5 + 1.1]
 	elif game.has(id) and game[id].has("model"):
-		var j = json(FileAccess.get_file_as_string(str(game[id].model).get_base_dir() + "/truck.json"))
+		var own := "res://trucks/%s/truck.json" % id; var j = json(FileAccess.get_file_as_string(own if FileAccess.file_exists(own) else str(game[id].model).get_base_dir() + "/truck.json"))      # some of ours wear the body of another
 		if j is Dictionary: d = j
 	if d.is_empty(): return {}
-	d.model = "game:" + id; d.name = ("My " + game[id].name).left(32); d.erase("order"); d.id = free_id(d.name)
+	d.model = "game:" + id; d.name = ("My " + game[id].name).left(32); d.erase("order"); d.erase("secret"); d.id = free_id(d.name)
 	if int(d.price) < 500: d.price = int(VehicleNumbers.of(game[id]).worth)      # the first truck is free, a copy of it is not
 	return d
 ## A copy of a player's truck, with its model.

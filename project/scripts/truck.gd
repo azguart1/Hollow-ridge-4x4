@@ -198,7 +198,9 @@ func speed() -> float:
 ## Trigger to speed: most of its way is for the slow end.
 static func crawl_speed(pull: float) -> float: return lerpf(0.35, CRAWL_TOP, pow(clampf(pull / 0.92, 0.0, 1.0), 1.7))
 ## Where the weight sits. A lift and big tires raise the body, but the heavy axles, wheels and skid plates stay low, and stickier tires tip a truck sooner: so upgrades bring it down.
-func weight_y() -> float: return spec.weight_height - SETTLE * (spec.lift * level("lift") + 0.07 * level("lift") + 0.05 * level("tires")) - 0.03 * level("armor")
+## `planted` says how much of that: 1 cannot be rolled, 0 lifts all the weight with the body, 0.5 is what we drive.
+func planted() -> float: return spec.get("planted", 0.5)
+func weight_y() -> float: return spec.weight_height - planted() * (SETTLE * (spec.lift * level("lift") + 0.07 * level("lift") + 0.05 * level("tires")) + 0.03 * level("armor"))
 const SETTLE := 0.95
 func intake() -> float:
 	return world.world.river.rules.intake_snorkel if level("snorkel") > 0 else world.world.river.rules.intake
@@ -483,7 +485,7 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	f.x -= clampf(vx, -3.0, 3.0) / 3.0 * w.load * (0.012 + w.drag)
 	if w.thick > 0.0: f += Vector2(-clampf(vx / 0.25, -1.0, 1.0) * w.thick, w.pull * clampf(absf(vx), 0.0, 1.0)) * w.load      # plowing through mud
 	# at speed the sideways grip pulls a bit higher up, so a hard swerve slides before it rolls. At a crawl nothing changes
-	var high := maxf(0.0, (global_basis * center_of_mass - rel).dot(b.y)) * 0.4 * clampf((linear_velocity.length() - 3.0) / 7.0, 0.0, 1.0)
+	var high := maxf(0.0, (global_basis * center_of_mass - rel).dot(b.y)) * 0.4 * planted() * clampf((linear_velocity.length() - 3.0) / 7.0, 0.0, 1.0)
 	apply_force(fwd * f.x, rel); apply_force(side * f.y, rel + b.y * high)
 	if w.on: w.on.apply_force(-(fwd * f.x + side * f.y), w.hit - w.on.global_position)
 
@@ -526,6 +528,6 @@ func _process(dt: float) -> void:
 		axles[k].position = (l + r) * 0.5; axles[k].rotation.z = atan2(r.y - l.y, r.x - l.x)
 	if body_node:
 		var shake := sin(Time.get_ticks_msec() * 0.06) * 0.0012 * (0.0 if stalled() else 1.0)
-		body_node.position.y = shake
+		body_node.position.y = shake + spec.get("sits", 0.0)      # `sits` moves only what you see
 	for l in lamps:
 		l.visible = lights_on and (not l.has_meta("roof") or level("lights") > 0)

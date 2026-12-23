@@ -12,7 +12,8 @@ const PARTS := ["body", "bumper_f", "bumper_r", "axle_f", "axle_r", "wheel_fl", 
 ## name: [lowest, highest] or [lowest, highest, value when left out]
 const NUMBERS := {"price": [0, 1000000], "mass": [500, 12000], "torque": [50, 5000], "base": [1.5, 6.0], "track": [1.0, 3.0], "radius": [0.25, 1.0], "drop": [-2.0, 2.0],
 	"weight_height": [-0.5, 1.0, 0.0], "lift": [0.0, 0.3, 0.06], "order": [0, 1000, 100], "paint": [0, 15, 0],
-	"travel": [0.3, 0.9, 0.5], "ride": [-0.15, 0.45, 0.0], "gearing": [0.6, 1.8, 1.0], "weight_back": [-0.6, 0.6, 0.05]}      # this line: for the vehicle editor. Left out, a truck drives as it always did
+	"travel": [0.3, 0.9, 0.5], "ride": [-0.15, 0.45, 0.0], "gearing": [0.6, 1.8, 1.0], "weight_back": [-0.6, 0.6, 0.05],
+	"planted": [0.0, 1.0, 0.5], "sits": [-0.2, 0.2, 0.0]}      # this line: for the vehicle editor. Left out, a truck drives as it always did
 const POINTS := ["eye", "cable", "headlamp", "roof_light"]
 const UPGRADES := {"engine": 3, "tires": 3, "lift": 3, "lockers": 1, "winch": 1, "hook": 1, "armor": 2, "snorkel": 1, "lights": 1}      # and how many levels each can show
 const FAR := 6.0               # no place on a truck is further out than this, metres
@@ -26,7 +27,7 @@ const BUILT_IN := {
 }
 
 static func all() -> Dictionary:
-	var found := BUILT_IN.duplicate(true)
+	var found := BUILT_IN.duplicate(true); VehicleFiles.game = found      # so that one of ours can borrow the body of another
 	for r in ROOTS: read_root(r, found)
 	var ids := found.keys(); ids.sort_custom(func(a, b): return [found[a].order, a] < [found[b].order, b])
 	var out := {}
@@ -37,7 +38,8 @@ static func all() -> Dictionary:
 static func read_root(root: String, into: Dictionary) -> void:
 	var here := DirAccess.open(root)
 	if here == null: return
-	for folder in here.get_directories():
+	var folders := Array(here.get_directories()); folders.sort()
+	for folder in folders:
 		var dir := root.path_join(folder)
 		if not FileAccess.file_exists(dir + "/truck.json"): print("Truck folder %s skipped: it has no truck.json" % dir); continue
 		var r := Reader.new(); var t := r.truck(dir)
@@ -119,6 +121,7 @@ class Reader:
 		var t := {"kind": "model", "id": word(d, "id"), "name": text(d, "name", 32), "about": text(d, "about", 120)}
 		for k in NUMBERS: t[k] = num(d, k, NUMBERS[k][0], NUMBERS[k][1], NUMBERS[k][2] if NUMBERS[k].size() > 2 else 0.0 if k == "drop" and d.has("kit") else null)
 		for k in ["price", "order", "paint"]: t[k] = int(t[k])
+		if d.get("secret") == true: t.secret = true      # secrets.gd
 		t.sound = SoundBank.engine_named(d.get("sound"))      # which engine you hear. An unknown one is not a reason to refuse the truck
 		if d.has("sound") and not (d.sound is String and d.sound == t.sound): print("Truck %s: there is no engine sound \"%s\", using %s" % [dir, d.sound, t.sound])
 		var auto := {}      # places a truck built from the kit already knows by itself

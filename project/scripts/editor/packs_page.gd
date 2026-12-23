@@ -43,7 +43,8 @@ static func show(m: Menu) -> void:
 static func flip(m: Menu, id: String, yes: bool) -> void:
 	if not MapPacks.set_on(id, yes): said = "You can play with %d packs at once" % MapPacks.MOST_ON; show(m); return
 	said = "Changing the map..."; show(m); await m.get_tree().process_frame; await m.get_tree().process_frame
-	m.main.packs.play(); said = "On. It is part of the map now" if yes else "Off. The map is as it was"
+	m.main.packs.play(); said = "On. It is part of the map now" if yes else "Off. The map is as it was"; var lost: int = m.main.packs.own.lost.size() if m.main.packs.awake else 0
+	if yes and lost > 0: said += ". %d things it deletes are not on this map any more" % lost
 	if m.page == "maps": show(m)
 static func open(m: Menu, id: String) -> void:
 	var kept := MapPacks.read("%s/%s" % [MapPacks.AUTO, id]) if FileAccess.file_exists("%s/%s/pack.json" % [MapPacks.AUTO, id]) else {"wrong": "none"}

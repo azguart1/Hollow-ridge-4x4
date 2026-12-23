@@ -25,6 +25,9 @@ var dm: PackedInt32Array
 var water := {}                 # 2 m square -> how high the water stands there
 var things := {}                # number -> thing, as in things.json
 var bare: Array = []            # circles without trees: [x, z, radius]
+var gone := {}                  # things of the map that are taken away: name -> [kind, type, x, z]. See map_own.gd
+var their_gone := {}
+var own: MapOwn
 var trails := {}                # number -> trail
 var lines := {}                 # number of a trail -> the entry side_trails.gd got for it
 var tiled := false
@@ -68,6 +71,9 @@ func add_packs(packs: Array) -> void:
 		for k in p.water: if water.size() < MapPacks.LIMITS.water * 2: water[k] = p.water[k]; touch(Rect2i(k, Vector2i(2, 2)))
 	limit(dq, dm, packs)
 	for p in packs: set_bare(bare + p.clear)
+	var away := {}
+	for p in packs: for g in p.gone: away[MapOwn.key(g)] = g
+	set_gone(away)
 	_all_ground(); fill_water()
 	for p in packs:
 		for t in p.trails: if trails.size() < MapPacks.LIMITS.trail * 2: put_trail(n, t); n += 1
@@ -107,6 +113,10 @@ static var _tint: StandardMaterial3D
 static func tint() -> StandardMaterial3D:
 	if _tint == null: _tint = StandardMaterial3D.new(); _tint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; _tint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; _tint.albedo_color = Color(0.25, 0.6, 1.0, 0.45)
 	return _tint
+static var _red: StandardMaterial3D
+static func red() -> StandardMaterial3D:
+	if _red == null: _red = tint().duplicate(); _red.albedo_color = Color(1.0, 0.18, 0.12, 0.5)
+	return _red
 static func paint_theirs(n: Node) -> void:
 	for c in n.get_children(): if c is MeshInstance3D: c.material_overlay = tint()
 func show_theirs(packs: Array, show_ := true) -> void:
@@ -132,7 +142,9 @@ func show_theirs(packs: Array, show_ := true) -> void:
 				if oq[i] == 0 and om[i] == 0: continue
 				var own := b00[i * s + 1]; var m := clampi(own + om[i], 0, 255); h0[i] = h00[i] + oq[i] * 0.01 - (m - own) * f; b0[i * s + 1] = m
 		_find_edges(zones, om)
-	set_bare(bare, circles)
+	set_bare(bare, circles); var away := {}
+	for p in packs: for g in p.gone: away[MapOwn.key(g)] = g
+	set_gone(gone, away)
 	if not show_: return      # clear() does the rest
 	_all_ground(); fill_water(); var n := -1
 	for p in packs: for t in p.trails: put_trail(n, t); n -= 1
@@ -161,7 +173,7 @@ func clear() -> void:
 	_hush(); show_depth(false); show_theirs([], false)
 	for k in things.keys(): put(k, null)
 	for k in trails.keys(): put_trail(k, null)
-	set_bare([], [])
+	set_bare([], []); set_gone({}, {})
 	for k in water: touch(Rect2i(k, Vector2i(2, 2)))
 	for k in _zones: touch(Rect2i(k * 16, Vector2i(16, 16)))
 	dq.fill(0); dm.fill(0); water.clear(); _all_ground(); _zones.clear(); _mud_zones.clear(); fill_water(); draw_trails(); finish(); tile(false); river.pools = _pools0; obs._cells = _cells0; world.paths = _paths0
@@ -184,7 +196,7 @@ func wake() -> void:
 	_pools0 = river.pools; river.pools = _pools0.duplicate(true); _cells0 = obs._cells; obs._cells = _cells0.duplicate(); _stand0 = []
 	for from in [world, obs, side, river, main]:      # boards, signs, huts and crates: plain things that stand on the ground
 		for c in from.get_children(): if c.get_class() == "Node3D" and c.get_script() == null and c != main.gate_node and c != main.next_node: _stand0.append([c, c.position.y])
-	_index(); _splat_tex = ImageTexture.create_from_image(world.splat); _paths_tex = ImageTexture.create_from_image(world.paths); mud.splat_tex = _splat_tex
+	_index(); own = MapOwn.new(); own.L = self; own.start(); _splat_tex = ImageTexture.create_from_image(world.splat); _paths_tex = ImageTexture.create_from_image(world.paths); mud.splat_tex = _splat_tex
 	for m in world.mats: m.set_shader_parameter("splat", _splat_tex); m.set_shader_parameter("paths", _paths_tex)
 	for m in mud.mats: m.set_shader_parameter("splat", _splat_tex)
 ## After packs came or went: objectives look at the ground again, and nobody is left under a hill.
@@ -343,6 +355,10 @@ func set_bare(now: Array, others := their_bare) -> void:
 		if was.has(c) and will.has(c): continue
 		for x in range(floori((c[0] - c[2]) / 64.0), floori((c[0] + c[2]) / 64.0) + 1): for z in range(floori((c[1] - c[2]) / 64.0), floori((c[1] + c[2]) / 64.0) + 1): _due[Vector2i(x, z)] = true
 	bare = now; their_bare = others
+## Things of the map that are gone: ours, and those of others we look at. Gone in any pack is gone.
+func set_gone(now: Dictionary, others := their_gone) -> void:
+	if now == gone and others == their_gone: return
+	gone = now; their_gone = others; own.apply(now if others.is_empty() else others.merged(now, true))
 func is_bare(x: float, z: float) -> bool:
 	for c in bare: if Vector2(c[0] - x, c[1] - z).length() < c[2]: return true
 	for c in their_bare: if Vector2(c[0] - x, c[1] - z).length() < c[2]: return true
@@ -357,7 +373,7 @@ func place_of(o: Dictionary) -> Transform3D:
 	var y := top(o.at[0], o.at[2]) + float(o.at[1]); var b := Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3]).normalized()); return Transform3D(b, Vector3(o.at[0], y, o.at[2]))
 static func _r32(o: Dictionary) -> Vector2i: return Vector2i(floori(o.at[0] / 32.0), floori(o.at[2] / 32.0))
 static func log_of(o: Dictionary) -> Dictionary:
-	var L: float = o.s[1]; return {"radius": o.s[0], "length": L, "look": o.t, "moss": LogModel.looks.get(o.t, {}).get("moss", 0.4), "seed": int(o.seed), "stubs": int(L / 2.5), "taper": 0.88, "bend": 0.04 * L if L > 4.0 else 0.0, "ends": ["root", "broken"] if o.root else [["cut", "cut"], ["cut", "broken"], ["broken", "cut"]][int(o.seed) % 3]}
+	var L: float = o.s[1]; return {"radius": o.s[0], "length": L, "look": o.t, "moss": LogModel.looks.get(o.t, {}).get("moss", 0.4), "seed": int(o.seed), "stubs": int(L / 2.5), "taper": 0.88, "bend": 0.04 * L if L > 4.0 else 0.0, "ends": ["root", "broken"] if o.root else [["cut", "cut"], ["cut", "broken"], ["broken", "cut"]][int(o.seed) % 3]}.merged(o.get("x", {}), true)
 ## Add, change or (with null) take away one thing. finish() shows rocks and loose things.
 func put(k: int, o) -> void:
 	var all := things if k > 0 else their_things; var was = all.get(k)
@@ -368,14 +384,15 @@ func put(k: int, o) -> void:
 	for d in [was, o]:
 		if d == null: continue
 		var wide := 14.0 if d.k == "log" else 6.0
-		if d.k != "sign": for a in [-wide, wide]: for b in [-wide, wide]: _grass_due[_c64(d.at[0] + a * 0.5, d.at[2] + b * 0.5)] = true
+		if not d.k in ["sign", "tree"]: for a in [-wide, wide]: for b in [-wide, wide]: _grass_due[_c64(d.at[0] + a * 0.5, d.at[2] + b * 0.5)] = true
 		if d.k == "rock":
 			var c := _r32(d); _rocks_due[c] = true
 			if d == o: _rocks.get_or_add(c, {})[k] = true
 			elif _rocks.has(c) and (o == null or _r32(o) != c or o.k != "rock"): _rocks[c].erase(k)
 		elif d.k == "loose": _loose_due = true
+		elif d.k == "tree": _trees_due = true
 	if was != null and _nodes.has(k):
-		if o != null and was.k == o.k and was.get("t") == o.get("t") and was.get("s") == o.get("s") and was.get("root") == o.get("root") and was.get("seed") == o.get("seed") and was.get("text") == o.get("text"): _move(k, o); return
+		if o != null and was.k == o.k and was.get("t") == o.get("t") and was.get("s") == o.get("s") and was.get("root") == o.get("root") and was.get("seed") == o.get("seed") and was.get("text") == o.get("text") and was.get("x") == o.get("x"): _move(k, o); return
 		_drop(k, was)
 	if o != null: _make(k, o)
 func _drop(k: int, was: Dictionary) -> void:
@@ -395,9 +412,28 @@ func _make(k: int, o: Dictionary) -> void:
 			var d := log_of(o); var q := at.basis.get_rotation_quaternion(); d.pos = [at.origin.x, at.origin.y, at.origin.z]; d.rot = [q.x, q.y, q.z, q.w]; _nodes[k] = obs.add_fixed(d)
 		"tire": _nodes[k] = obs.tires.add(o.t, at)
 		"sign": var n := sign_board(o.text); n.transform = at; add_child(n); _nodes[k] = n
+		"tree": var n := tree(o); n.transform = at; add_child(n); _nodes[k] = n
 	if k > 0 or not _nodes.has(k): return
 	if o.k == "tire": _nodes[k].node.material_overlay = tint()
 	else: paint_theirs(_nodes[k])
+## A tree of a pack: the same two shapes and the same trunk as those of the map, but it may lean.
+func tree(o: Dictionary, solid := true) -> Node3D:
+	var n := Node3D.new(); var s: float = o.s[0]; var kind := MapOwn.TREES.find(o.t); var size := Transform3D(Basis.from_scale(Vector3(s, s * (0.9 + fmod(absf(o.at[2]), 0.3)), s)), Vector3.ZERO)
+	for lod in 2: var i := MeshInstance3D.new(); i.mesh = world._tree_looks[kind][lod]; i.material_override = world.tree_mat; i.transform = size; i.visibility_range_begin = 0.0 if lod == 0 else 230.0; i.visibility_range_end = 230.0 if lod == 0 else 2600.0; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(i)
+	if solid: var b := StaticBody3D.new(); b.collision_layer = 1; var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0; var c := CollisionShape3D.new(); c.shape = cy; c.position.y = 1.6; b.add_child(c); n.add_child(b)
+	return n
+## Trees of packs also go on the end of the map's list, as a kind that is not drawn there: so winches find them and objectives keep away from them.
+var _trees_due := false
+func _list_trees() -> void:
+	_trees_due = false; var n0 := _trees0.size(); var T := world.trees
+	for i in range(n0, T.size(), 5): var c := Vector2i(floori(T[i] / 128.0), floori(T[i + 2] / 128.0)); if world.tree_cells.has(c): world.tree_cells[c].erase(i)
+	T.resize(n0)
+	for k in things.keys() + their_things.keys():
+		var o := _thing(k)
+		if o.k != "tree": continue
+		var c := Vector2i(floori(o.at[0] / 128.0), floori(o.at[2] / 128.0)); if not world.tree_cells.has(c): world.tree_cells[c] = []
+		world.tree_cells[c].append(T.size()); T.append_array([o.at[0], place_of(o).origin.y, o.at[2], o.s[0], 9.0])
+	world.trees = T
 ## A wooden board on two posts, like the ones at the playgrounds.
 static func sign_board(text: String) -> Node3D:
 	var n := Node3D.new(); var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
@@ -451,6 +487,7 @@ func settle() -> void:
 	for c in _rocks_due: _rock_square(c)
 	_rocks_due.clear()
 	if _loose_due: _loose_square()
+	if _trees_due: _list_trees()
 func work(ms: float) -> void:
 	var t := Time.get_ticks_usec()
 	while _todo.size() > 0 and Time.get_ticks_usec() - t < ms * 1000.0: var c = _todo.pop_front(); _queued.erase(c[2]); c[0].call(c[1])
@@ -481,15 +518,16 @@ func _refit_lines(_c: Vector2i) -> void: draw_trails()
 func _refit_square(c: Vector2i) -> void:
 	var here: Dictionary = _in.get(c, {}); var T := world.trees; var any := false
 	for i in here.get("trees", []):
-		var x := _trees0[i]; var z := _trees0[i + 2]; var y := _trees0[i + 1] + lift(x, z); var nx := GONE if in_lane(x, z, 0.35) or is_bare(x, z) or drowned(x, z) else x
+		var x := _trees0[i]; var z := _trees0[i + 2]; var y := _trees0[i + 1] + lift(x, z); var nx := GONE if in_lane(x, z, 0.35) or is_bare(x, z) or drowned(x, z) or own.hid.tree.has(i) else x
 		if T[i] != nx or T[i + 1] != y: T[i] = nx; T[i + 1] = y; any = true
 	if any: world.trees = T; _later(_tree_square, Vector2i(floori(c.x / 2.0), floori(c.y / 2.0)))
 	_later(_refit_grass, c)
 	if _rocks0.has(c):
-		any = false; var was: Array = _rocks0[c]; var list: Array = obs.rock_cells[c]
+		any = false; var was: Array = _rocks0[c]; var list: Array = obs.rock_cells[c]; var hid: Dictionary = own.hid.rocks.get(c, {})
 		for i in list.size():
 			var r: Array = list[i]; var x: float = was[i * 2]; var y: float = was[i * 2 + 1] + lift(x, r[3])
 			if r.size() > 11 and (in_lane(x, r[3], r[8] * 0.6) or is_bare(x, r[3])): x = GONE      # only loose stones make way for a trail. What the map put there on purpose stays
+			if hid.has(i): x = GONE
 			if r[2] != y or r[1] > 5000.0 != (x > 5000.0): r[2] = y; r[1] = was[i * 2] if x < 5000.0 else GONE; any = true
 		if any: _later(obs.rock_cell, c)
 	for i in here.get("fixed", []): var f: Array = _fixed0[i]; f[0].position.y = f[1] + lift(f[0].position.x, f[0].position.z)
@@ -519,7 +557,7 @@ func _refit_grass(c: Vector2i) -> void:
 	var G := world.grass; var any := false; var over := {}      # 2 m square -> what may cover the ground there
 	for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for k in _mine.get(c + Vector2i(dx, dz), {}):
 		var o := _thing(k)
-		if o.k in ["sign", "loose"]: continue      # loose ones move: the grass stays under them
+		if o.k in ["sign", "loose", "tree"]: continue      # loose ones move: the grass stays under them
 		var b: Array = MapEditor.size_of(o); var r: float = b[0].length(); var at := place_of(o); var e := [at.affine_inverse(), b[0], b[1], o.k == "rock"]
 		for x in range(floori((at.origin.x - r) / 2.0), floori((at.origin.x + r) / 2.0) + 1): for z in range(floori((at.origin.z - r) / 2.0), floori((at.origin.z + r) / 2.0) + 1): over.get_or_add(Vector2i(x, z), []).append(e)
 	for i in world.grass_cells.get(c, []):
@@ -536,7 +574,7 @@ func _refit_loose(_c: Vector2i) -> void: _loose_square()
 ## The editor can hide all trees to see the ground. They stay solid.
 var no_trees := false
 func hide_trees(yes: bool) -> void: no_trees = yes; for c in world.tree_nodes: _show_trees(c)
-func _show_trees(c: Vector2i) -> void: for n in world.tree_nodes[c]: if n is MultiMeshInstance3D: n.visible = not no_trees
+func _show_trees(c: Vector2i) -> void: for n in world.tree_nodes.get(c, []): if n is MultiMeshInstance3D: n.visible = not no_trees
 func _tree_square(c: Vector2i) -> void: world.tree_cell(c); if no_trees: _show_trees(c)
 ## Colours for how deep the mud is. Grass goes, trees turn thin and grey. Only numbers in materials change, so it is there at once.
 func show_depth(yes: bool) -> void:
@@ -549,7 +587,7 @@ func _show_grass(c: Vector2i) -> void: for n in world.grass_nodes[c]: n.visible 
 func _grass_square(c: Vector2i) -> void: world.grass_cell(c); if mud.depth_view: _show_grass(c)
 ## The pack as it is in the map now, ready to be written. `info` gives id, name, author and about.
 func pack(info: Dictionary) -> Dictionary:
-	var p := info.duplicate(); var ks := things.keys(); ks.sort(); p.things = ks.map(func(k): return things[k].duplicate(true)); ks = trails.keys(); ks.sort(); p.trails = ks.map(func(k): return trails[k].duplicate(true)); p.clear = bare.duplicate(true); p.water = water.duplicate(); p.ground = {}; p.mud = {}
+	var p := info.duplicate(); var ks := things.keys(); ks.sort(); p.things = ks.map(func(k): return things[k].duplicate(true)); ks = trails.keys(); ks.sort(); p.trails = ks.map(func(k): return trails[k].duplicate(true)); p.clear = bare.duplicate(true); ks = gone.keys(); ks.sort(); p.gone = ks.map(func(k): return gone[k].duplicate()); p.water = water.duplicate(); p.ground = {}; p.mud = {}
 	for q in [[dq, p.ground], [dm, p.mud]]:
 		var a: PackedInt32Array = q[0]; var bytes := a.to_byte_array(); var none := PackedByteArray(); none.resize(N * 4)
 		for z in N:

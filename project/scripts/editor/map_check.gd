@@ -4,7 +4,7 @@ class_name MapCheck
 static func look(ed: MapEditor) -> Array:
 	var out := []; var L := ed.layer; var w: World = ed.main.world; var c: Array = w.data.camp; var camp := Vector2(c[0], c[2]); var names := {}
 	var say := func(bad: bool, text: String, at = null) -> void: if out.size() < 40: out.append({"bad": bad, "text": text, "at": at})
-	if L.things.is_empty() and L.trails.is_empty() and ed.brush.ground_count.is_empty() and L.water.is_empty() and ed.brush.mud_count.is_empty(): say.call(true, "There is nothing in this pack yet. Pick a tool on the left and click on the ground")
+	if L.things.is_empty() and L.trails.is_empty() and ed.brush.ground_count.is_empty() and L.water.is_empty() and L.gone.is_empty() and L.bare.is_empty() and ed.brush.mud_count.is_empty(): say.call(true, "There is nothing in this pack yet. Pick a tool on the left and click on the ground")
 	for k in L.trails:
 		var t: Dictionary = L.trails[k]; var pts: Array = L.lines[k].pts if L.lines.has(k) else []; var nm: String = t.name
 		if pts.size() < 2: continue
@@ -42,7 +42,7 @@ static func look(ed: MapEditor) -> Array:
 		var o: Dictionary = L.things[k]; var g := ed.pose.gaps(o); var at := L.place_of(o).origin
 		if g.x > 0.5 and not _rests(ed, k, o, at, g.x): float_.append(at)
 		if g.y < (g.y - g.x) * 0.1: under.append(at)
-		if Vector2(o.at[0], o.at[2]).distance_to(camp) < 14.0 and o.k != "sign": home.append(at)
+		if Vector2(o.at[0], o.at[2]).distance_to(camp) < 14.0 and not o.k in ["sign", "tree"]: home.append(at)
 	if float_.size() > 0: say.call(false, "%d things hang in the air" % float_.size() if float_.size() > 1 else "One thing hangs in the air", float_[0])
 	if under.size() > 0: say.call(false, "%d things hardly show: less than a tenth of them is above the ground" % under.size() if under.size() > 1 else "One thing hardly shows: less than a tenth of it is above the ground", under[0])
 	if home.size() > 0: say.call(true, "%d things are where trucks start at camp. Move them away" % home.size() if home.size() > 1 else "Something is where trucks start at camp. Move it away", home[0])
@@ -50,6 +50,8 @@ static func look(ed: MapEditor) -> Array:
 		var n := ed.used(k)
 		if n > MapPacks.LIMITS[k]: say.call(true, "Too many: %d %s, and %d is the most" % [n, MapPacks.WORDS[k], MapPacks.LIMITS[k]])
 		elif n > MapPacks.LIMITS[k] * 0.85: say.call(false, "Almost full: %d of %d for %s" % [n, MapPacks.LIMITS[k], MapPacks.WORDS[k]])
+	var away: Array = L.own.lost.filter(func(g): return L.gone.has(MapOwn.key(g)))
+	if away.size() > 0: say.call(false, "%d things this pack deletes are not on the map any more, so there is nothing to delete. First: %s" % [away.size(), MapOwn.words(away[0])])
 	if ed.info.about == "": say.call(false, "Tell players what is in the pack: Menu, then Name and about")
 	return out
 ## Something else is right under it.

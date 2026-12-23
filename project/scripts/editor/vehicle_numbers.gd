@@ -14,7 +14,7 @@ static func of(s: Dictionary) -> Dictionary:
 		var y: float = h.at.y - h.size.y * 0.5; o.belly = minf(o.belly, y - ground); o.top = maxf(o.top, h.at.y + h.size.y * 0.5 - ground); o.f = minf(o.f, h.at.z - h.size.z * 0.5); o.r = maxf(o.r, h.at.z + h.size.z * 0.5); o.wide = maxf(o.wide, h.size.x)
 	o.long = o.r - o.f; o.axle = maxf(r - 0.16, 0.05)
 	# side to side: the weight must stay above the tires. Soft springs let it lean out further
-	var com: float = s.weight_height - ground - Truck.SETTLE * ((s.lift + 0.07) * comes.get("lift", 0) + 0.05 * comes.get("tires", 0)) - 0.03 * comes.get("armor", 0);      # see Truck.weight_y
+	var com: float = s.weight_height - ground - s.get("planted", 0.5) * (Truck.SETTLE * ((s.lift + 0.07) * comes.get("lift", 0) + 0.05 * comes.get("tires", 0)) + 0.03 * comes.get("armor", 0));      # see Truck.weight_y
 	o.com = com; var half: float = s.track * 0.5; var soft := 0.35 * com * 0.42 * travel / (half * half * 1.44); var a := atan(half / com); for i in 20: a = atan(maxf(half - com * soft * sin(a), 0.05) / com)
 	o.tip = rad_to_deg(a); o.tip_back = rad_to_deg(atan(maxf(s.base * 0.5 - s.get("weight_back", 0.05), 0.1) / com)); o.tip_front = rad_to_deg(atan(maxf(s.base * 0.5 + s.get("weight_back", 0.05), 0.1) / com))
 	# up a hill in low range: strong enough, grippy enough, and not over backward

@@ -203,7 +203,7 @@ func show_new() -> void:
 	_text(l, "\nYour own 3D model", 21, AMB); _btn(l, "Pick a .glb file\nA model of a truck from Blender or another program", func(): _file_dialog("Pick a 3D model", false, "*.glb;3D model", new_from_model), true, 16)
 	for f in VehicleFiles.loose_models(): _btn(l, "%s\nFrom the import folder" % f, new_from_model.bind(VehicleFiles.IN.path_join(f)), true, 16)
 	_text(l, "\nA copy of one of our trucks", 21, AMB)
-	for id in VehicleFiles.game: var t: Dictionary = VehicleFiles.game[id]; var b := _btn(l, "%s\n%s" % [t.name, t.about], func(): is_new = true; begin(VehicleFiles.copy_of(id)), true, 16); b.focus_entered.connect(_present.bind(id)); b.mouse_entered.connect(_present.bind(id))
+	for id in VehicleFiles.game.keys().filter(func(q): return not Secrets.hidden(main.save, q)): var t: Dictionary = VehicleFiles.game[id]; var b := _btn(l, "%s\n%s" % [t.name, t.about], func(): is_new = true; begin(VehicleFiles.copy_of(id)), true, 16); b.focus_entered.connect(_present.bind(id)); b.mouse_entered.connect(_present.bind(id))
 	var foot := menu._col(48, 822, 590); _btn(foot, "Back", back); first.grab_focus()
 func _peek_json(p: Dictionary, key: String) -> void:
 	if _show_id == key: return

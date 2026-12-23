@@ -1,0 +1,72 @@
+{
+  "id": "k10_no_roll",
+  "name": "K10 No-Roll",
+  "about": "A fun one: it will not roll over. Free.",
+  "order": 900,
+  "price": 0,
+  "paint": 0,
+  "sound": "v8",
+  "model": "game:ridgeback",
+  "drop": -0.36,
+  "mass": 2450,
+  "torque": 460,
+  "base": 2.985,
+  "track": 1.85,
+  "radius": 0.47,
+  "weight_height": 0.06,
+  "planted": 1,
+  "secret": true,
+  "spin": [1.9, 2.1, 0.75],
+  "lift": 0.06,
+  "eye": [0, 1.56, -0.9425],
+  "cable": [0, 0.69, -2.3725],
+  "hitch": {"front": [0, 0.46, -2.2925], "rear": [0, 0.46, 2.3425]},
+  "headlamp": [0.78, 1.08, -2.4],
+  "roof_light": [0, 1.98, 0.2],
+  "cargo": {"bed": {"at": [0, 0.98, 1.42], "size": [1.45, 1.95]}, "roof": {"at": [0, 1.86, -0.2], "size": [1.3, 1.2]}},
+  "hull": [
+    {"size": [1.96, 0.72, 4.83], "at": [0, 1.1, 0.145]},
+    {"size": [1.7, 0.49, 1.2], "at": [0, 1.59, -0.27]},
+    {"size": [0.95, 0.2, 3.6], "at": [0, 0.65, 0]}
+  ],
+  "materials": {"hook": {"color": [0.75, 0.08, 0.05], "rough": 0.4, "metal": 0}},
+  "upgrades": {
+    "lights": [{"parts": ["lightbar"]}],
+    "armor": [
+      {
+        "rods": [
+          {"from": [-1.0, 0.6, -0.72], "to": [-1.0, 0.6, 0.72], "thick": 0.045, "material": "dark"},
+          {"from": [-0.46, 0.68, -0.55], "to": [-1.0, 0.6, -0.55], "thick": 0.03, "material": "dark"},
+          {"from": [-0.46, 0.68, 0], "to": [-1.0, 0.6, 0], "thick": 0.03, "material": "dark"},
+          {"from": [-0.46, 0.68, 0.55], "to": [-1.0, 0.6, 0.55], "thick": 0.03, "material": "dark"},
+          {"from": [1.0, 0.6, -0.72], "to": [1.0, 0.6, 0.72], "thick": 0.045, "material": "dark"},
+          {"from": [0.46, 0.68, -0.55], "to": [1.0, 0.6, -0.55], "thick": 0.03, "material": "dark"},
+          {"from": [0.46, 0.68, 0], "to": [1.0, 0.6, 0], "thick": 0.03, "material": "dark"},
+          {"from": [0.46, 0.68, 0.55], "to": [1.0, 0.6, 0.55], "thick": 0.03, "material": "dark"}
+        ]
+      },
+      {"boxes": [{"size": [0.95, 0.025, 0.75], "at": [0, 0.56, -1.93], "material": "polish", "turn": [-0.32, 0, 0]}]}
+    ],
+    "winch": [
+      {
+        "boxes": [{"size": [0.34, 0.12, 0.03], "at": [0, 0.71, -2.345], "material": "dark"}],
+        "rods": [
+          {"from": [-0.12, 0.66, -2.37], "to": [-0.12, 0.76, -2.37], "thick": 0.018, "material": "polish"},
+          {"from": [0.12, 0.66, -2.37], "to": [0.12, 0.76, -2.37], "thick": 0.018, "material": "polish"},
+          {"from": [-0.1, 0.675, -2.37], "to": [0.1, 0.675, -2.37], "thick": 0.016, "material": "polish"},
+          {"from": [-0.1, 0.745, -2.37], "to": [0.1, 0.745, -2.37], "thick": 0.016, "material": "polish"}
+        ]
+      }
+    ],
+    "hook": [{"boxes": [{"size": [0.05, 0.09, 0.04], "at": [0, 0.66, -2.41], "material": "hook"}]}],
+    "snorkel": [
+      {
+        "rods": [
+          {"from": [1, 1.16, -0.98], "to": [1, 1.3, -0.84], "thick": 0.045, "material": "dark"},
+          {"from": [1, 1.3, -0.84], "to": [0.9, 1.9, -0.44], "thick": 0.042, "material": "dark"}
+        ],
+        "boxes": [{"size": [0.12, 0.15, 0.13], "at": [0.89, 1.96, -0.44], "material": "dark"}]
+      }
+    ]
+  }
+}

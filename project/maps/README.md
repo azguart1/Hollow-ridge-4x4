@@ -5,11 +5,11 @@ A pack is data only. The game reads these three files and nothing else, and chec
 
 | File | What is in it |
 |---|---|
-| `pack.json` | `format` (1), `id` (the folder's name), `name`, `author`, `about` |
-| `things.json` | `things`, `trails`, `clear` (circles without trees: x, z, radius), `water` (2 m squares: x, z, wide, long, height) |
+| `pack.json` | `format` (1, or 2 when the pack deletes or moves things of the map or has trees; games before that say it needs a newer version), `id` (the folder's name), `name`, `author`, `about` |
+| `things.json` | `things`, `trails`, `clear` (circles without trees: x, z, radius), `gone` (things of the map itself that are taken away; only there when used), `water` (2 m squares: x, z, wide, long, height) |
 | `ground.bin` | Only where the ground or mud changed. May be left out |
 
-One of the `things`: `k` is rock, log, loose, tire or sign. `t` is its type from `data/obstacle_types.json` or `data/rock_shapes.json`. `at` is x, height above the ground, z. `q` is how it is turned, any way round. A thing pushed into the ground just has a lower height, so nothing new had to be added to the format. `s` is its size: three numbers for a rock, thickness and length for a log.
+One of the `things`: `k` is rock, log, loose, tire, sign or tree (pine or birch, `s` is its size). `t` is its type from `data/obstacle_types.json` or `data/rock_shapes.json`. `at` is x, height above the ground, z. `q` is how it is turned, any way round. A thing pushed into the ground just has a lower height, so nothing new had to be added to the format. `s` is its size: three numbers for a rock, thickness and length for a log.
 
 One of the `trails`: `name`, `stars` 1 to 4, `width` in metres, `pts` the clicked points (x, z). The game makes the line, the ribbon and the signs from them.
 
@@ -27,3 +27,8 @@ Everybody needs the same packs. `MapPacks.list_hash()` gives a short list to sen
 Each builds in a pack of their own. `scripts/editor/pack_combine.gd` makes one pack out of them (Map editor page, "Combine packs"). While editing, `MapLayer.show_theirs(packs)` shows the packs of others without letting them into ours.
 Checks for this alone: `-- --mapedit --only=together`. How trucks do in mud of every depth: `-- --mapedit --only=sink`.
 Turning and sinking things (`scripts/editor/map_pose.gd`): `-- --mapedit --only=poses`.
+
+## Deleting and moving what belongs to the map
+One of `gone`: kind, type, x, z, as in `["rock", "block_b", -37.58, -51.39]`. Kinds are in `scripts/editor/map_own.gd`. It is a place and a type, never a number in a list, so it still fits after the map was built again: the same type within half a metre counts as the same thing. What is not found is left alone, and the Map editor page and Check say how many. A thing that was moved is one of `gone` plus a changed copy in `things`; `x` on such a log keeps its finer looks (bend, moss, stubs, ends, notch).
+Gone in any pack that is on is gone. The game's own trail signs, camp, job stops, supply crates, landmarks and trail boards cannot be deleted.
+Checks for this alone: `-- --mapedit --only=gone`.

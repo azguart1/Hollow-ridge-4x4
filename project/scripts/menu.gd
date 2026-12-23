@@ -75,7 +75,7 @@ func show_title() -> void:
 		if u.state == "loading":
 			var tick := Timer.new(); tick.wait_time = 0.2; tick.autostart = true; ub.add_child(tick); tick.timeout.connect(func(): ub.text = "Getting version %s   %d%%" % [u.version, roundi(u.progress() * 100)])
 		if u.note != "": _label(v, u.note, 18, Color(1, 0.75, 0.5))
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Quit", func(): get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Quit", func(): get_tree().quit())
 	var ver := _label(holder, "Version " + main.net.version(), 16, Color(1, 1, 1, 0.55)); ver.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT); ver.position += Vector2(24, -34)
 func _go() -> void:
 	page = ""; holder.queue_free(); holder = null; main.play()
@@ -142,6 +142,12 @@ func show_triggers() -> void:
 func show_credits() -> void:
 	_open("credits"); _shade(0.85); var v := _col(120, 60, 1100); _label(v, "Sound credits", 40, Color(1, 0.86, 0.6)); var box := ScrollContainer.new(); box.custom_minimum_size = Vector2(1100, 640); box.follow_focus = true; box.focus_mode = Control.FOCUS_NONE; v.add_child(box)
 	var l := _label(box, FileAccess.get_file_as_string("res://sfx/CREDITS.md").replace("# ", "").replace("#", ""), 17); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.custom_minimum_size.x = 1070; _btn(v, "Back", back).grab_focus()
+## Opens a page on GitHub with the facts filled in. The player writes the rest and sends it. Nothing about the computer or its owner goes along.
+func report() -> void: OS.shell_open(report_link())
+func report_link() -> String:
+	var p: Vector3 = main.truck.global_position; var g: int = main.signs.guide.cur; var on: String = main.signs.trails[g].name if g >= 0 and main.state != "title" else "no trail"
+	var facts := "What went wrong?\n\n\nWhat were you doing just before?\n\n\n---\nVersion %s\nTruck: %s, damage %d%%\nPlace: %d, %d on %s\nTogether: %s\nMap packs: %d" % [ProjectSettings.get_setting("application/config/version"), main.truck.spec.name if not main.truck.spec.has("own") else "own build", roundi(main.truck.damage * 100), roundi(p.x), roundi(p.z), on, "yes, %d players" % main.net.players.size() if main.net.on else "no", main.world.data.get("packs", []).size()]
+	return "https://github.com/azguart1/Hollow-ridge-4x4/issues/new?title=%s&body=%s" % ["Problem: ".uri_encode(), facts.uri_encode()]
 func _flip_fuel() -> void: main.settings.fuel = not main.settings.fuel; main.keep_settings(); main.net.set_hour(main.hour); show_help()
 func _flip_gears() -> void: main.settings.manual = not main.settings.get("manual") == true; main.keep_settings(); show_help()
 func _flip_radio() -> void: main.settings.radio = (int(main.settings.radio) + 2) % 3; main.keep_settings(); show_help()
@@ -161,7 +167,7 @@ func show_pause() -> void:
 	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back()); _btn(v, "Players" if main.net.on else "Play together", show_together)
 	_btn(v, "Logbook", show_log)
 	if not main.net.on: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
+	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound); _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter()); _btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
 	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
 	for t in main.world.data.trails:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else "%s, best %d:%02d" % [["", "Bronze", "Silver", "Gold"][int(d.medal)], int(d.time) / 60, int(d.time) % 60]], 20)
@@ -180,8 +186,9 @@ func show_garage() -> void:
 		_btn(v, "%s%s   %s\n%s" % [u.name, pips, "Installed" if full else "$%d" % cost, _about(u.about)], func(): main.save.money -= cost; up[k] = lv + 1; main.respawn_truck(true); main.store(); show_garage(), not full and money >= cost).add_theme_font_size_override("font_size", 16)
 	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
 	for k in VehicleFiles.game:      # players' trucks have a page of their own
+		if Secrets.hidden(main.save, k): continue
 		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
-		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Parked outside" if main.net.haul.parked and main.net.haul.parked.id == k else "Owned" if own else "$%d" % t.price, t.about], func():
+		_btn(r, "%s   %s\n%s" % [t.name, "Driving now" if k == id else "Parked outside" if main.net.haul.parked and main.net.haul.parked.id == k else "Owned" if own else ("Free" if t.price == 0 else "$%d" % t.price), t.about], func():
 			if not own: main.save.money -= t.price; main.save.owned.append(k)
 			main.net.haul.pick(k); main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
 	VehicleGarage.row(self, r); _haul_row(r)
@@ -215,7 +222,7 @@ func show_trailers() -> void:
 	if not haul.may_change(): _label(v, "Unload yours first, then you can bring out another", 18, Color(1, 0.7, 0.35))
 	for id in Trailer.TRAILERS:
 		var t: Dictionary = Trailer.TRAILERS[id]; var own: bool = id in haul.owned(); var out: bool = haul.mine != null and haul.mine.id == id
-		_btn(v, "%s   %s\n%s" % [t.name, "Outside now. Press to put it back at camp" if out else "Yours. Press to bring it out" if own else "$%d" % t.price, t.about], func():
+		_btn(v, "%s   %s\n%s" % [t.name, "Outside now. Press to put it back at camp" if out else "Yours. Press to bring it out" if own else ("Free" if t.price == 0 else "$%d" % t.price), t.about], func():
 			if own: haul.bring_out(id)
 			else: haul.buy(id)
 			main.store(); show_trailers(), haul.may_change() and (own or money >= t.price)).add_theme_font_size_override("font_size", 18)

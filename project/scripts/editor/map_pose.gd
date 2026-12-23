@@ -25,6 +25,8 @@ func points(o: Dictionary) -> PackedVector3Array:
 			var s := Vector3(o.s[0], o.s[1], o.s[2])
 			for p in RockModel.all()[MapPacks.shapes()[o.t]].hull: out.append(p * s)
 			return out
+		"tree": var r: float = 0.24 * o.s[0]; return PackedVector3Array([Vector3(-r, 0, 0), Vector3(r, 0, 0), Vector3(0, 0, -r), Vector3(0, 0, r), Vector3(0, 10.0 * o.s[0], 0)])
+		"board": return PackedVector3Array([Vector3.ZERO, Vector3.UP * 2.3])
 		"sign": return PackedVector3Array([Vector3(-1.35, 0, 0), Vector3(1.35, 0, 0), Vector3(-1.35, 2.28, 0), Vector3(1.35, 2.28, 0)])
 	var b: Vector3 = ed.box(o)[0]; var tire: bool = b.y == b.z      # a tire has its axle along x, a log lies along z
 	for i in 12:
@@ -38,7 +40,7 @@ func gaps(o: Dictionary) -> Vector2:
 	return Vector2(lo, hi)
 ## Which part of it is in the ground, 0 to 1. Below zero: it hangs that much of its own height above it.
 func share(o: Dictionary) -> float: var g := gaps(o); return -g.x / maxf(g.y - g.x, 0.01)
-static func most(o: Dictionary) -> float: return MOST_SIGN if o.k == "sign" else MOST
+static func most(o: Dictionary) -> float: return MOST_SIGN if o.k in ["sign", "tree", "board"] else MOST
 func put_share(o: Dictionary, s: float) -> void: var g := gaps(o); o.at[1] += -minf(s, most(o)) * (g.y - g.x) - g.x; keep_out(o)
 ## Lift it when it is deeper in the ground than it may be.
 func keep_out(o: Dictionary) -> void:
@@ -52,7 +54,7 @@ func words(o: Dictionary) -> String:
 static func round_to(d: float) -> float: var w := wrapf(d, -180.0, 180.0); return 180.0 if w == -180.0 else w
 static func from_angles(e: Vector3) -> Basis: return Basis.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
 func angles(k: int) -> Vector3:
-	var o: Dictionary = ed.layer.things[k]
+	var o: Dictionary = ed.thing(k)
 	if ang.has(k) and ang[k][1] == o.q: return ang[k][0]
 	var e := basis_of(o).get_euler(); return Vector3(round_to(roundf(rad_to_deg(e.x))), round_to(roundf(rad_to_deg(e.y))), round_to(roundf(rad_to_deg(e.z))))
 ## The slider: the first chosen thing gets this angle, the others turn as much, each in its place.
@@ -60,7 +62,7 @@ func put_angle(axis: int, deg: float) -> void:
 	if ed.sel.is_empty(): return
 	var by := deg - angles(ed.sel[0])[axis]; var now := {}
 	for k in ed.sel:
-		var e := angles(k); e[axis] = round_to(e[axis] + by); var o: Dictionary = ed.layer.things[k].duplicate(true); o.q = MapEditor.quat(from_angles(e)); keep_out(o); now[k] = MapEditor.tidy(o); ang[k] = [e, now[k].q]
+		var e := angles(k); e[axis] = round_to(e[axis] + by); var o: Dictionary = ed.thing(k).duplicate(true); o.q = MapEditor.quat(from_angles(e)); keep_out(o); now[k] = MapEditor.tidy(o); ang[k] = [e, now[k].q]
 	ed.change("turn", now, "angle%d%s" % [axis, ed.sel]); ed.ui.fresh()
 ## Turn around a line through the world. Around Y a group turns as one; around X and Z each thing turns in its place, or half of them would leave the ground.
 func rolled(o: Dictionary, axis: int, rad: float, c: Vector3) -> void:
@@ -78,35 +80,36 @@ static func level(o: Dictionary) -> void:
 func level_all() -> void:
 	ed._each("level", func(o):
 		var s := share(o); level(o); put_share(o, minf(s, 0.0) if o.k == "loose" else s))
-func drop() -> void: ed._each("put on the ground", func(o): put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.05))
+func drop() -> void: ed._each("put on the ground", func(o): put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.025 if o.k == "tree" else 0.05))
 ## As nature leaves it: turned any way and partly in the ground.
 func wild(o: Dictionary, r: RandomNumberGenerator) -> void:
 	var yaw := Basis(Vector3.UP, r.randf() * TAU); var b := basis_of(o)
 	match o.k:
 		"rock": o.q = MapEditor.quat(Basis(Quaternion(r.randfn(), r.randfn(), r.randfn(), r.randfn() + 0.001).normalized()))
+		"tree": o.q = MapEditor.quat(yaw * Basis(Vector3.RIGHT, r.randfn(0.0, 0.07)))
 		"sign": o.q = MapEditor.quat(Basis(Vector3.UP, r.randf_range(-0.3, 0.3)) * b * Basis(Vector3.BACK, r.randf_range(-0.14, 0.14)) * Basis(Vector3.RIGHT, r.randf_range(-0.1, 0.1)))
 		_: level(o); b = basis_of(o); o.q = MapEditor.quat(yaw * Basis(Vector3.RIGHT, r.randf_range(-0.16, 0.16)) * Basis(Vector3.BACK, r.randf_range(-0.16, 0.16)) * b * (Basis(Vector3.BACK, r.randf() * TAU) if o.k == "log" else Basis()))
-	put_share(o, 0.0 if o.k in ["sign", "loose"] else r.randf_range(0.12, 0.5) if o.k == "rock" else r.randf_range(0.05, 0.35))
+	put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.03 if o.k == "tree" else r.randf_range(0.12, 0.5) if o.k == "rock" else r.randf_range(0.05, 0.35))
 func random() -> void: ed._each("random turn", func(o): wild(o, ed._rng)); ed.ui.note("Press again for another")
 func put_back() -> void:
 	var now := {}
-	for k in ed.sel: if home.has(k): now[k] = home[k].duplicate(true)
+	for k in ed.sel: if home.has(k) and not ed.loan.has(k): now[k] = home[k].duplicate(true)
 	ed.change("put it back", now); ed.ui.fresh()
 ## Remember how the chosen things are, for "Put it back".
 func chosen() -> void:
 	for k in home.keys(): if not ed.sel.has(k): home.erase(k); ang.erase(k)
-	for k in ed.sel: if not home.has(k): home[k] = ed.layer.things[k].duplicate(true)
+	for k in ed.sel: if not home.has(k): home[k] = ed.thing(k).duplicate(true)
 
 # ---------- rings and arrow
 func middle() -> Vector3:
 	var c := ed.middle(); var y := 0.0
-	for k in ed.sel: y += ed.layer.place_of(ed.layer.things[k]).origin.y / ed.sel.size()
+	for k in ed.sel: y += ed.layer.place_of(ed.thing(k)).origin.y / ed.sel.size()
 	return Vector3(c.x, y, c.z)
 func radius(c: Vector3) -> float:
 	var r := 0.4
-	if ed.sel.size() == 1: var b: Array = ed.box(ed.layer.things[ed.sel[0]]); r = minf(b[0].length(), 3.0)
+	if ed.sel.size() == 1: var b: Array = ed.box(ed.thing(ed.sel[0])); r = minf(b[0].length(), 3.0)
 	else:
-		for k in ed.sel.slice(0, 60): var o: Dictionary = ed.layer.things[k]; r = maxf(r, Vector2(o.at[0] - c.x, o.at[2] - c.z).length() + 0.5)
+		for k in ed.sel.slice(0, 60): var o: Dictionary = ed.thing(k); r = maxf(r, Vector2(o.at[0] - c.x, o.at[2] - c.z).length() + 0.5)
 	return clampf(r * 1.2, ed.eye.distance_to(c) * 0.085, ed.eye.distance_to(c) * 0.3)      # never too small to grab, never bigger than the screen
 func ring(axis: int, c: Vector3, r: float) -> PackedVector3Array:
 	var u: Vector3 = AXES[(axis + 1) % 3]; var v: Vector3 = AXES[(axis + 2) % 3]; var out := PackedVector3Array()
@@ -131,7 +134,7 @@ func grab(q: Vector2) -> Dictionary:
 	var f := find(q)
 	if f.is_empty(): return {}
 	var c := middle(); var g := {"part": f.part, "c": c, "was": {}, "sum": 0.0, "label": "turn" if f.part < 3 else "raise or lower"}
-	for k in ed.sel: g.was[k] = ed.layer.things[k]
+	for k in ed.sel: g.was[k] = ed.thing(k)
 	if f.part < 3:
 		var cam: Camera3D = ed.main.cam; var way: Vector3 = AXES[f.part].cross(f.at - c); var a := cam.unproject_position(f.at); var b := cam.unproject_position(f.at + way * 0.02)
 		g.flat = absf((f.at - ed.eye).normalized().dot(AXES[f.part])) > 0.25; g.push = (b - a) / 0.02; g.last = _spot(g, q) if g.flat else q      # seen from the side a ring is a line: then pull along it
@@ -157,6 +160,7 @@ func pull(g: Dictionary, q: Vector2, snap: bool) -> void:
 	if snap: by = snappedf(by, PI / 12.0 if g.part < 3 else 0.1)
 	elif g.part < 3: by = snappedf(by, PI / 180.0)
 	if not g.has("moved") and absf(by) < 0.004: return
+	if not ed.borrow(g): return
 	g.moved = true; g.show = by
 	for k in g.was:
 		var o: Dictionary = g.was[k].duplicate(true)
