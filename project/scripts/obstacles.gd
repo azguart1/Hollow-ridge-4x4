@@ -82,9 +82,9 @@ func stones(a: PackedFloat32Array) -> void:
 	for i in range(0, a.size(), 4):
 		var q := Basis(Vector3.UP, a[i] * 3.0).get_rotation_quaternion(); var s := snappedf(a[i + 3], 0.05); _stones.append([r.randi() % 6, a[i], a[i + 1], a[i + 2], q.x, q.y, q.z, q.w, s, s, s, true])      # the last one says: a loose stone
 func _rocks() -> void:
-	var shapes := RockModel.all(); var cells := rock_cells
+	var old := RockModel.all().size(); var cells := rock_cells
 	for r in data.rocks + _stones:
-		if int(r[0]) >= shapes.size(): continue
+		if int(r[0]) >= old and int(r[0]) >= RockModel.count(): continue
 		var c := Vector2i(floori(r[1] / 64.0), floori(r[3] / 64.0))
 		if not cells.has(c): cells[c] = []
 		cells[c].append(r)
@@ -93,17 +93,18 @@ func _rocks() -> void:
 var rock_cells := {}; var rock_nodes := {}      # 64 m square -> its rocks, and what is drawn there
 ## The rocks of one square. Map packs (editor/map_layer.gd) call it again when the ground under them moved. A rock that is gone lies far outside the map.
 func rock_cell(c: Vector2i) -> void:
-	var shapes := RockModel.all(); var cells := rock_cells; var was := get_child_count()
+	var cells := rock_cells; var was := get_child_count()
 	for n in rock_nodes.get(c, []): n.free(); was -= 1
 	var org := Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0); var b := _solid_body("rock", org); var tf := {}
 	for r in cells[c]:
 		if r[1] > 5000.0: continue
 		var k := int(r[0]); var size := Vector3(r[8], r[9], r[10]); var at := Transform3D(Basis(Quaternion(r[4], r[5], r[6], r[7]).normalized()), Vector3(r[1], r[2], r[3]) - org)
-		World.solid(b, shapes[k].solid, at * Transform3D(Basis.from_scale(size), Vector3.ZERO)); mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
+		for s in RockModel.solids(RockModel.shape(k)): World.solid(b, s, at * Transform3D(Basis.from_scale(size), Vector3.ZERO))
+		mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
 		if not tf.has(k): tf[k] = []
 		tf[k].append(at * Transform3D(Basis.from_scale(size), Vector3.ZERO))
 	add_child(b)
-	for k in tf: _draw_many(shapes[k].mesh, tf[k], org, RockModel.mat(), 0.0, 95.0); _draw_many(shapes[k].far, tf[k], org, RockModel.mat(), 95.0, 480.0)
+	for k in tf: var s := RockModel.shape(k); _draw_many(s.mesh, tf[k], org, RockModel.skin(s), 0.0, 95.0); _draw_many(s.far, tf[k], org, RockModel.skin(s), 95.0, 480.0)
 	rock_nodes[c] = get_children().slice(was)
 func _draw_many(mesh: Mesh, tf: Array, org: Vector3, m: Material, from: float, to: float) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = tf.size()

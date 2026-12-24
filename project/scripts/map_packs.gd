@@ -38,8 +38,12 @@ static func types() -> Dictionary:
 		for k in ["logs", "tires", "looks"]: _types.get_or_add(k, {})
 	return _types
 static func shapes() -> Dictionary:
-	if _shapes.is_empty(): for i in RockModel.all().size(): _shapes[RockModel.all()[i].id] = i
+	if _shapes.is_empty():
+		for i in RockModel.all().size(): _shapes[RockModel.all()[i].id] = i
+		var new := StoneModel.on("rocks")      # the new ones that are switched on
+		if new.size(): for i in StoneModel.rocks().size(): if StoneModel.rocks()[i].id in new: _shapes[StoneModel.rocks()[i].id] = RockModel.all().size() + i
 	return _shapes
+static func forget_shapes() -> void: _shapes = {}
 static func fresh(name_ := "My map pack") -> Dictionary: return {"id": new_id(name_), "name": name_, "author": "", "about": "", "things": [], "trails": [], "clear": [], "gone": [], "water": {}, "ground": {}, "mud": {}, "mud_kinds": {}}
 static func new_id(name_: String) -> String:
 	var s := ""
@@ -219,7 +223,7 @@ class Check extends TruckLibrary.Reader:
 			if x.has("planks"): o.planks = PlankSign.clean(x.planks, line); if o.planks.is_empty(): no("a sign has planks that cannot be")
 			return o
 		o.t = x.get("t") if x.get("t") is String else ""
-		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES, "prop": MapProps.KINDS.has(o.t)}[k]
+		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t) or o.t in StoneModel.on("logs"), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES, "prop": MapProps.KINDS.has(o.t)}[k]
 		if not known: no("there is no %s called \"%s\"" % [k, str(o.t).left(20)]); return {}
 		if k == "rock": o.s = nums(x.get("s"), 3, 0.02, 6.6, "the size of a rock").map(func(v): return snappedf(v, 0.001))
 		elif k == "log":

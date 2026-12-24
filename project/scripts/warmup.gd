@@ -109,11 +109,12 @@ func _extras() -> Array:
 	out.append(func():      # packs of others in the map editor are tinted
 		var n := Node3D.new(); var a := MeshInstance3D.new(); a.mesh = BoxMesh.new(); a.material_override = RockModel.mat(); a.material_overlay = MapLayer.tint(); n.add_child(a); var b := MultiMeshInstance3D.new(); b.multimesh = MultiMesh.new(); b.multimesh.transform_format = MultiMesh.TRANSFORM_3D; b.multimesh.mesh = BoxMesh.new(); b.material_override = RockModel.mat(); b.material_overlay = MapLayer.tint(); n.add_child(b); var c := MeshInstance3D.new(); c.mesh = BoxMesh.new(); c.material_override = main.world.tree_mat; n.add_child(c); return n)
 	out.append(func(): return MapProps.sample())      # buildings of map packs
+	if not (main.world.plants.trees + main.world.plants.bushes).is_empty(): out.append(func(): return Plants.samples(main.world))
 	out.append(func(): return VehicleGlb.samples()); out.append(func(): return VehicleShare.sample(_stage, main))      # what the vehicle editor can bring in later
 	out.append(func(): var l := Label3D.new(); l.text = "A"; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.no_depth_test = true; l.fixed_size = true; l.pixel_size = 0.0011; l.outline_size = 10; return l)      # the name over a friend's truck
-	for k in ["clods", "chunks", "slop", "spray", "drips", "steam"]: out.append(func(): return WetFx._particles(k))
+	for k in ["clods", "chunks", "slop", "spray", "drips", "steam", "dust"]: out.append(func(): return WetFx._particles(k))
 	if main.world.data.trails.size() > 0: out.append(func(): return PlankSign.build({"planks": [{"text": "A", "arrow": "both", "tag": str(main.world.data.trails[0].name)}]}, main.signs))      # typed signs of map packs
-	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "bare", "leaf", "sign", "murk", "soup", "road_line", "road_line_hidden", "craft"]: out.append(func():
+	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "crag", "timber", "bare", "leaf", "sign", "murk", "soup", "road_line", "road_line_hidden", "craft", "clouds", "plants", "tree"]: out.append(func():
 		var i := MeshInstance3D.new(); i.mesh = BoxMesh.new(); var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % s); i.material_override = m; return i)
 	return out
 func _trailer(id: String) -> Node:

@@ -53,7 +53,7 @@ Pictures: `-- --bigtrails=FOLDER --map=OUT` with a window, `--kind=garden,ledge`
 It writes these next to the ground files, in metres of that map. They are the same as in `data/`, so the same code reads them:
 | File | What is in it |
 |---|---|
-| `world.json` | `paths` (the side trails, as in `data/world.json`), `pools` (water in pits and mud holes), `mud_full`, `mud_blocks` (16 m squares with mud, counted from the corner of this map), empty `trails` and `fords` |
+| `world.json` | `paths` (the side trails, as in `data/world.json`), `pools` (water in pits and mud holes), `mud_full`, `mud_blocks` (16 m squares with mud, counted from the corner of this map), `mud_kinds` (sticky, puddles and muddy water where the notes, the grade and the flat ground ask for them; never sticky_hard), empty `trails` and `fords` |
 | `obstacles.json` | `rocks`, `fixed`, `tires`, `loose` as in `data/obstacles.json`; the other lists are there and empty |
 | `rocks.bin` | loose stones: x, y, z, size |
 | `side.json` | `pay`, `near` and `marks`, as in `data/side.json` |

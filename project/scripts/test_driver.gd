@@ -54,6 +54,8 @@ func _ready() -> void:
 		elif arg("sweep") != "": r.sweep.call_deferred()
 		elif arg("rockpics") != "": r.pictures.call_deferred(arg("rockpics"))
 		else: r.duo.call_deferred()
+	if arg("stones") + arg("stonepics") != "":      # the new rocks and logs
+		var st := StoneTest.new(); st.main = main; st.bot = self; add_child(st); set_physics_process(false); st.run.call_deferred()
 	if arg("jobs") + arg("jobs2") + arg("jobspots") + arg("jobpics") != "":      # objectives and money have their own test file
 		var j := JobsTest.new(); j.main = main; j.bot = self; add_child(j); set_physics_process(false)
 		if arg("jobspots") != "": j.spots.call_deferred()
@@ -96,12 +98,18 @@ func _ready() -> void:
 		var cs := CostTest.new(); cs.main = main; cs.bot = self; add_child(cs); set_physics_process(false); cs.run.call_deferred()
 	if arg("hudpics") != "":      # the dashboard and the sound page
 		main.menu._go(); active = true; main.save.up = {"ridgeback": {"lockers": 1}}; main.respawn_truck(true); set_physics_process(false); _hudpics.call_deferred(arg("hudpics"))
-	if arg("bigmap") != "":      # the big map has its own test file
+	if arg("bigmap") != "" and arg("plants") == "":      # the big map has its own test file
 		var bt := BigTest.new(); bt.main = main; bt.bot = self; add_child(bt); set_physics_process(false); bt.run.call_deferred(arg("bigmap"))
 	if arg("bigroads") != "" and arg("bigroads") != "1":      # the road editor: --bigroads=test, or --bigroads=FOLDER for pictures
 		var rt := RoadsTest.new(); rt.main = main; add_child(rt); set_physics_process(false); rt.run.call_deferred(arg("bigroads"))
+	if arg("wild") != "": var wt := WildTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false); wt.run.call_deferred(arg("wild"))      # rocks and logs that lie around
 	if arg("bigplay") != "":      # playing on the big map
 		var bp := BigPlayTest.new(); bp.main = main; bp.bot = self; add_child(bp); set_physics_process(false); bp.run.call_deferred(arg("bigplay"))
+	if arg("worldpics") + arg("bigworldpics") != "":      # how the world looks, always from the same spots
+		var wp := WorldPics.new(); wp.main = main; wp.bot = self; add_child(wp); set_physics_process(false); wp.run.call_deferred(arg("worldpics") + arg("bigworldpics"))
+	if arg("worldlook") != "": var wl := WorldLookTest.new(); wl.main = main; wl.bot = self; add_child(wl); set_physics_process(false); wl.run.call_deferred()
+	if arg("plants") != "":      # tree and bush designs: --plants checks them, --plants=FOLDER with --bigmap=none takes their pictures
+		var pl := PlantsTest.new(); pl.main = main; pl.bot = self; add_child(pl); set_physics_process(false); pl.run.call_deferred(arg("plants"))
 	if arg("settle") != "": _settle.call_deferred()
 	if arg("dev") != "" or arg("devpics") != "":
 		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return

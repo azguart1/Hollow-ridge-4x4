@@ -158,7 +158,7 @@ func build() -> void:
 		"rock": _pick_row("Shape", "shape", [["any", "Any"]] + MapPacks.shapes().keys().map(func(k): return [k, _nice(k)])); _slide_row("Size", "size", 0.15, 4.0, 0.05); _slide_row("Height", "tall", 0.3, 2.0, 0.05, "%", 100.0); _pose_rows()
 		"log":
 			_pick_row("Kind", "fixed", [[true, "Fixed, never moves"], [false, "Loose, can be pushed"]])
-			if o.fixed: _pick_row("Wood", "look", T.looks.keys().map(func(k): return [k, _nice(k)])); _slide_row("Length", "length", 1.0, 12.0, 0.25); _slide_row("Thickness", "thick", 0.08, 0.6, 0.02); _pick_row("Roots", "root", [[false, "No"], [true, "Yes"]])
+			if o.fixed: _pick_row("Wood", "look", (T.looks.keys() + StoneModel.on("logs")).map(func(k): return [k, _nice(k)])); _slide_row("Length", "length", 1.0, 12.0, 0.25); _slide_row("Thickness", "thick", 0.08, 0.6, 0.02); _pick_row("Roots", "root", [[false, "No"], [true, "Yes"]])
 			else: _pick_row("Log", "log", T.logs.keys().map(func(k): return [k, "%s, %.1f m" % [_nice(k), T.logs[k].length]]))
 			_pose_rows()
 		"tire": _pick_row("Kind", "soft", [[true, "Soft, stays put"], [false, "Loose, can be pushed"]]); _pick_row("Tire", "tire", tires); _pick_row("Lies", "flat", [[true, "Flat"], [false, "Standing"]]); _pose_rows()

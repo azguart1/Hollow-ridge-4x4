@@ -98,9 +98,10 @@ func _pools() -> void:
 				if not pools.has(k): pools[k] = []
 				pools[k].append(p)
 		var q := PlaneMesh.new(); q.size = Vector2(d.wide, d.long); q.material = m; var i := MeshInstance3D.new(); i.mesh = q; i.position = c; i.rotation.y = atan2(w.x, w.y); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; i.visibility_range_end = 260.0; add_child(i)
+static func dress(m: ShaderMaterial) -> void: for t in ["ripple", "noise"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
 func _draw_water() -> void:
 	var ht: Texture2D = world.height_tex; var sh: Shader = load("res://shaders/water.gdshader")
-	var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("heights", ht)
+	var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("heights", ht); dress(m)
 	var p := PlaneMesh.new(); p.size = Vector2(900, 700); p.subdivide_width = 8; p.subdivide_depth = 6; p.material = m
 	var i := MeshInstance3D.new(); i.mesh = p; i.position = Vector3(40, world.water, 95); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i)
 	# the creek is a ribbon a bit wider than the water, so it always ends under the bank and never in the air

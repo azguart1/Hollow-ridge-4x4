@@ -380,7 +380,7 @@ func solid_at(x: float, z: float, y: float) -> float:
 ## How far what you see and what is solid are apart on the top of a thing, metres.
 func mismatch(k: int) -> float:
 	var L := ed.layer; var o: Dictionary = L.things[k]; var at := L.place_of(o); var mesh: Mesh; var worst := 0.0; var n := 0
-	if o.k == "rock": mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; at = at * Transform3D(Basis.from_scale(Vector3(o.s[0], o.s[1], o.s[2])), Vector3.ZERO)
+	if o.k == "rock": mesh = RockModel.shape(MapPacks.shapes()[o.t]).mesh; at = at * Transform3D(Basis.from_scale(Vector3(o.s[0], o.s[1], o.s[2])), Vector3.ZERO)
 	elif o.k == "log": mesh = LogModel.build(MapLayer.log_of(o).merged({"stubs": 0}, true), "mesh").mesh
 	else: mesh = main.obstacles.tires._shapes[o.t][2] if MapPacks.types().tires.has(o.t) else main.obstacles.log_parts(o.t, absi(main.obstacles.logs.keys()[-1]) % 3).mesh
 	for a in 5: for b in 5:

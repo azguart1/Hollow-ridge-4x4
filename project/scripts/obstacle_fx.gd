@@ -19,7 +19,7 @@ func _ready() -> void:
 	for k in ["wood", "body"]: var p := AudioStreamPlayer.new(); p.stream = SoundBank.loop(k, "scrape"); p.bus = SoundBank.bus_of(k); p.volume_db = -60.0; add_child(p); p.play(); p.stream_paused = true; snd["scrape_" + k] = p
 	chips = _spray(26, 0.9); var b := BoxMesh.new(); b.size = Vector3(0.05, 0.015, 0.09); var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true; m.roughness = 1.0; b.material = m; chips.mesh = b
 	chips.angular_velocity_max = 700.0; chips.initial_velocity_max = 3.6; chips.gravity = Vector3(0, -9.0, 0); chips.scale_amount_min = 0.5; chips.scale_amount_max = 1.7
-	puff = _spray(14, 1.1); puff.mesh = o.main.dust.mesh.duplicate(); puff.mesh.size = Vector2(0.7, 0.7); puff.mesh.material = puff.mesh.material.duplicate(); puff.color_ramp = o.main.dust.color_ramp; puff.gravity = Vector3(0, 0.15, 0); puff.initial_velocity_max = 1.1; puff.scale_amount_min = 0.5; puff.scale_amount_max = 1.5
+	puff = _spray(14, 1.1); puff.mesh = o.main.dust.mesh.duplicate(); puff.mesh.size = Vector2(0.7, 0.7); puff.mesh.material = puff.mesh.material.duplicate(); puff.gravity = Vector3(0, 0.15, 0); puff.initial_velocity_max = 1.1; puff.scale_amount_min = 0.5; puff.scale_amount_max = 1.5
 func _spray(n: int, life: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new(); p.amount = n; p.lifetime = life; p.local_coords = false; p.direction = Vector3.UP; p.spread = 65.0; p.initial_velocity_min = 0.5; p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE; p.emission_sphere_radius = 0.14; p.emitting = false; add_child(p); return p
 func _play(k: String, db: float, pitch: float, gap: int) -> void:
@@ -53,4 +53,4 @@ func _physics_process(dt: float) -> void:
 	var col := Color.WHITE
 	if throwing != "" and o.types.kinds.has(throwing): var c: Array = o.types.kinds[throwing].chips; col = Color(c[0], c[1], c[2])
 	chips.emitting = throwing == "log" or throwing == "rock" and hard > 5.0; puff.emitting = throwing == "rock" or throwing == "log" and hard > 4.0
-	if throwing != "": chips.global_position = where + Vector3.UP * 0.05; puff.global_position = where; chips.color = col; puff.mesh.material.albedo_color = Color(col.r, col.g, col.b).lerp(Color(0.75, 0.72, 0.66), 0.5)
+	if throwing != "": chips.global_position = where + Vector3.UP * 0.05; puff.global_position = where; chips.color = col; puff.mesh.material.set_shader_parameter("tint", Color(Color(col.r, col.g, col.b).lerp(Color(0.72, 0.69, 0.63), 0.5), 0.34))

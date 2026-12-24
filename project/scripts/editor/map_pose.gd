@@ -23,7 +23,7 @@ func points(o: Dictionary) -> PackedVector3Array:
 	match o.k:
 		"rock":
 			var s := Vector3(o.s[0], o.s[1], o.s[2])
-			for p in RockModel.all()[MapPacks.shapes()[o.t]].hull: out.append(p * s)
+			for p in RockModel.shape(MapPacks.shapes()[o.t]).hull: out.append(p * s)
 			return out
 		"tree": var r: float = 0.24 * o.s[0]; return PackedVector3Array([Vector3(-r, 0, 0), Vector3(r, 0, 0), Vector3(0, 0, -r), Vector3(0, 0, r), Vector3(0, 10.0 * o.s[0], 0)])
 		"board": return PackedVector3Array([Vector3.ZERO, Vector3.UP * 2.3])

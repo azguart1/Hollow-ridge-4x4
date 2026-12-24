@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.26 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.27 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| Project source\project_source_0.26.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.26 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.27.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.27 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -50,7 +50,8 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.24: draw a trail by driving it on the big map (trail_pen.gd, main.pen): P or D-pad left starts, again for the page to finish or leave a note, R backs up. The owner approved the main roads as they are. Six agents work on branches bigplay, bigtrails, mapkit, qa, polish, looks (rules in SWARM.md on the build machine)
 - 0.25: all menus look like the pause menu (menu_kit.gd, one file per page: title_page, garage_page, trailers_page, settings_pages, saves_page, together_page; approved by the owner). 15 bugs found by playing with two players (qa_test.gd). What a friend's game or file sends is checked, saves are written whole with a .bak (guard_test.gd; `--guard` makes harmful files: never run it on the owner's PC). A third smaller and much faster: map files are packed as pictures (tools/pack_map.py), solid shapes without nodes, sound sets that are not chosen stay out of the exe (exclude_filter in export_presets.cfg goes with data/sounds.json). Trees, buildings and fuel pumps can be placed in the map editor. Pay by stars: easy work pays less, hard trails a lot more, the whole way to owning everything takes about as long as before (tools/econ.py plays it through; the owner asked for a harder start that is not grindy, and wants to feel it)
 - 0.26: the big map can be PLAYED (Title, Big map, Play on it): camp, 23 places, 40 crates, objectives; money and trucks are shared with the first map, places and medals are kept per map (tools/bigmap_places.py; run it again after new roads or trails; never rename the places or the folder bigcountry_roads). Trails can be drawn together, live, up to a truck drawing while a friend watches the line grow (trail_sync.gd, trail_net.gd). New models for every place, sign, trailer, cargo, the Homesteader and the Old Mule (craft.gd; the K10, XJ, YJ stay as they are, `--looks` checks it). Four kinds of mud (rules at the top of mud.gd, numbers in data/wet.json, test yard: Dev tools, Places, Mud test yard). The trail builder is ready: python3 tools/bigtrails.py OUT hollow_ridge_roads.json makes real trails with rocks, logs, mud, names and pay from the owner's drawing (maps/README.md)
-- Waiting for the owner's pick: branches sound3 (sound page), plants (25 trees, 25 bushes, off until data/plants.json says use), stones (25 rocks, 10 logs, data/stone_picks.json), worldlook (sky, water, ground, light), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
+- 0.27: new sky, clouds, light by the hour, ground, water, dust and grass on both maps (daylight.gd, undergrowth.gd, shaders/air and land; approved by the owner). In the game but OFF until the owner has sorted them: 25 trees and 25 bushes (data/plants.json: use, share, at; "many" for one region), 25 rocks and 10 logs (data/stone_picks.json for the map editor), and rocks and logs that lie around by biome (wild.gd, data/wild.json: on). The 8 biomes and my sorting: the page biomes_pick.html, made by pick/biomes.py (not in the repo). To try all: --plants_on=all --wild_on=1. A tree or rock on a new trail goes away by itself
+- Waiting for the owner's pick: the biomes page (what grows and lies where, and how much), branches sound3 (sound page), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
 
 ## Direction
@@ -113,6 +114,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - Bumping, towing and rescues: --crew=host and --crew=ADDRESS
 - Tires and pits: --side --only=pits. A film: --film with --write-movie
 - Side trails: --side. Drive every one: --side --only=drive [--from= --to= --truck= --back --stock]. How steep each truck climbs: --side --only=steep. Pictures: --sidepics=FOLDER
+- World: --worldlook and --worldlook=big, --plants (with --plants_on=all), --stones --only=build|look|editor, --wild=1 --wild_on=1. Pictures of every biome: --wild=FOLDER --wild_on=1 --plants_on=all with a window
 - Big map: --bigplay, two players --bigplay=host and =join. Drawing together: --bigroads=sync, --trails2=host and --trails2=ADDRESS. Looks: --looks. Mud: --mudkinds=drive|free. Built trails: --bigtrails=all --map=FOLDER
 - Menus: --menus. Bugs: --qa, two players in one program: --qa2=both --real. Costs: --cost=drive|maps|fps (add --big). Freezes: --perf (with graphics)
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet (ruts only: --wet=ruts, two players: --mud2=host --port=N, wait for READY, then --mud2=127.0.0.1:N --port=N, freezes: --perf=mud). Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS

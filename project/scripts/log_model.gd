@@ -7,6 +7,7 @@ static var looks := {}          # name -> {tint, moss}, from data/obstacle_types
 static var _mats := {}
 
 static func mat(look: String) -> ShaderMaterial:
+	if StoneModel.is_log(look): return StoneModel.mat(look)
 	if not _mats.has(look):
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/log.gdshader"); m.set_shader_parameter("bark_t", load("res://tex/%s.png" % ("birch" if look == "birch" else "bark"))); m.set_shader_parameter("wood_t", load("res://tex/wood.png")); m.set_shader_parameter("moss_t", load("res://tex/stone.png"))
 		var t: Array = looks.get(look, {}).get("tint", [1, 1, 1]); m.set_shader_parameter("tint", Vector3(t[0], t[1], t[2])); _mats[look] = m
@@ -23,6 +24,7 @@ class Clay:
 
 ## `only` can be "mesh" or "pieces": the solid pieces are quick, the mesh takes a few milliseconds.
 static func build(d: Dictionary, only := "") -> Dictionary:
+	if StoneModel.is_log(d.get("look", "")): return StoneModel.log(d, only)      # a new log has its own shape
 	var r := RandomNumberGenerator.new(); r.seed = int(d.get("seed", 1)); var R: float = d.radius; var L: float = d.length; var ends: Array = d.get("ends", ["cut", "cut"]); var notch: Array = d.get("notch", []); var taper: float = d.get("taper", 0.86); var bend: float = d.get("bend", 0.0); var moss: float = d.get("moss", 0.5)
 	var ph := [r.randf() * TAU, r.randf() * TAU, r.randf() * TAU, r.randf() * TAU]; var zs := PackedFloat32Array(); var n := maxi(int(L / 0.24), 6)
 	for k in n + 1: zs.append(-L * 0.5 + L * k / n)

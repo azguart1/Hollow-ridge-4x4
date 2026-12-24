@@ -1,0 +1,53 @@
+{
+"about": "Rocks and logs that lie around in the land of the big map, away from roads and trails. on: false leaves all of them out. biomes: which regions belong to each (water: within 10 m of it, snow: where snow lies) and how full it is, as the chance of one on every 11 by 11 metres. rocks and logs: how much of each, 3 lots, 2 some, 1 few. Names from stones.json.",
+"on": false,
+"biomes": {
+"mountain": {"name": "High mountains", "at": [ "Granite High Country", "North Ridge", "snow" ], "rocks": 0.34, "logs": 0.02},
+"forest": {"name": "Forest", "at": [ "Timber Hills", "The Hollows" ], "rocks": 0.16, "logs": 0.17},
+"meadow": {"name": "Meadows and valley", "at": [ "High Meadows", "Home Valley" ], "rocks": 0.05, "logs": 0.02},
+"creek": {"name": "Creeks and lakes", "at": [ "Gravel Bar Creek", "water" ], "rocks": 0.22, "logs": 0.1},
+"swamp": {"name": "Swamp", "at": [ "Blackwater Swamp" ], "rocks": 0.03, "logs": 0.18},
+"desert": {"name": "Red rock desert", "at": [ "Red Rock Canyons", "Rattlesnake Mesa" ], "rocks": 0.26, "logs": 0.0},
+"dunes": {"name": "Sand dunes", "at": [ "Sand Hills" ], "rocks": 0.02, "logs": 0.01},
+"quarry": {"name": "Quarry", "at": [ "Quarry Bowl" ], "rocks": 0.3, "logs": 0.02}
+},
+"rocks": {
+"river_boulder": {"creek": 3, "meadow": 1},
+"flat_slab": {"mountain": 3},
+"ledge_block": {"desert": 3},
+"split_boulder": {"mountain": 2, "meadow": 1},
+"leaning_slab": {"forest": 2},
+"pyramid": {"mountain": 2},
+"whaleback": {"mountain": 2},
+"mushroom_rock": {"desert": 1},
+"layered_sandstone": {"desert": 3, "dunes": 1},
+"jagged_granite": {"mountain": 3},
+"slate_pile": {"forest": 2, "creek": 1},
+"basalt_columns": {"quarry": 2},
+"mossy_boulder": {"forest": 3, "swamp": 1},
+"snow_capped": {"mountain": 2},
+"buried_egg": {"meadow": 2, "forest": 1, "quarry": 1},
+"v_notch": {"desert": 2},
+"table_rock": {"desert": 2},
+"talus_block": {"mountain": 2, "quarry": 2, "desert": 1},
+"balanced_rock": {"desert": 1},
+"creek_stones": {"creek": 3, "swamp": 1},
+"quarry_block": {"quarry": 3},
+"concrete_chunk": {"quarry": 2, "meadow": 1},
+"boulder_nest": {"quarry": 2},
+"undercut_ledge": {"mountain": 2, "creek": 2},
+"kettle_rock": {"desert": 2}
+},
+"logs": {
+"fresh_cut": {"forest": 3},
+"mossy_rotten": {"forest": 2, "swamp": 3},
+"burnt": {"forest": 1},
+"silver_birch": {"meadow": 2, "creek": 2, "swamp": 1},
+"driftwood": {"creek": 3, "swamp": 1, "dunes": 1},
+"branch_stubs": {"forest": 2, "mountain": 1},
+"hollow": {"forest": 1},
+"split_half": {"forest": 2, "quarry": 1},
+"old_giant": {"forest": 1},
+"root_ball": {"creek": 2, "forest": 1, "swamp": 2}
+}
+}

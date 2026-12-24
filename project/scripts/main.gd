@@ -13,7 +13,8 @@ var menu: Menu
 var cam: Camera3D
 var sun: DirectionalLight3D
 var env: Environment
-var sky: ProceduralSkyMaterial
+var sky: SkyPaint
+var day := Daylight.new()       # sun, sky, clouds and haze by the hour
 var save := fresh()
 var map_id := ""               # the map this game runs on, "" for the normal one
 var slot := 1                   # which save is being played; 0 is for tests, so they never touch a real one
@@ -71,8 +72,8 @@ func _ready() -> void:
 	_sky()
 	if _first and TestDriver.option("bigtrails") != "": World.map_folder = TestDriver.option("map"); (World as GDScript).set("drawing", false)      # test drives over built side trails
 	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
-	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") != "" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
-	if _first and (TestDriver.option("trails2") + TestDriver.option("trails3") != "" or TestDriver.option("bigplay") not in ["", "join", "hostsmall", "normal"]): World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP; World.drawing = false
+	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") + TestDriver.option("bigworldpics") != "" or TestDriver.option("worldlook") == "big" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
+	if _first and (TestDriver.option("trails2") + TestDriver.option("trails3") + TestDriver.option("wild") != "" or TestDriver.option("bigplay") not in ["", "join", "hostsmall", "normal"]): World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP; World.drawing = false
 	_first = false; world = World.new(); JobLibrary.use()
 	if World.map_folder != "":
 		var big := BigWorld.new()
@@ -97,6 +98,8 @@ func _ready() -> void:
 	if not world.big: packs.play()      # map packs are made for the normal map
 	if world.big and not world.bare: var play_ := BigPlay.new(); play_.main = self; add_child(play_); world.watch = [truck]
 	if world.bare: look.begin()
+	if world.big and not world.bare and Wild.on(): var wild := Wild.new(); world.add_child(wild); wild.start(world); world.wild = wild
+	var plants := Undergrowth.new(); world.add_child(plants); plants.start(world)
 	respawn_truck(true)
 	if world.big and not world.bare: world.settle(truck.global_position)
 	net.haul.load_rig(); jobs.load_board()
@@ -205,25 +208,13 @@ func upgrades(id: String) -> Dictionary:
 # ---------- the scene
 func _sky() -> void:
 	sun = DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_max_distance = 220; sun.shadow_bias = 0.04; sun.shadow_normal_bias = 1.6; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS; add_child(sun)
-	sky = ProceduralSkyMaterial.new(); sky.sun_angle_max = 12; sky.sun_curve = 0.08
+	sky = SkyPaint.new(); add_child(day)
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; env.sky = Sky.new(); env.sky.sky_material = sky; env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL; env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_white = 1.7
 	env.fog_enabled = true; env.fog_density = 0.0007; env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we); _daylight()
 
-func _daylight() -> void:
-	var a := (hour - 6.0) / 12.0 * PI
-	var up := sin(a)
-	var day := smoothstep(-0.08, 0.3, up); var gold := (1.0 - smoothstep(0.1, 0.55, up)) * smoothstep(-0.12, 0.05, up)
-	if up > -0.03:
-		sun.rotation = Vector3(-clampf(asin(clampf(up, 0.05, 1.0)) * 0.72, 0.06, 1.1), lerpf(1.9, -1.2, clampf((hour - 6.0) / 12.0, 0, 1)), 0)
-		sun.light_color = Color(1, 0.96, 0.89).lerp(Color(1, 0.6, 0.33), gold); sun.light_energy = 1.15 * smoothstep(-0.03, 0.2, up) + 0.05
-	else:
-		sun.rotation = Vector3(-0.8, 0.6, 0); sun.light_color = Color(0.55, 0.66, 0.95); sun.light_energy = 0.3
-	sky.sky_top_color = Color(0.03, 0.045, 0.1).lerp(Color(0.24, 0.43, 0.72), day)
-	sky.sky_horizon_color = Color(0.07, 0.09, 0.15).lerp(Color(0.7, 0.78, 0.84), day).lerp(Color(0.95, 0.6, 0.38), gold * 0.75)
-	sky.ground_horizon_color = sky.sky_horizon_color; sky.ground_bottom_color = sky.sky_horizon_color * 0.5
-	env.fog_light_color = sky.sky_horizon_color * lerpf(0.55, 0.95, day); env.ambient_light_color = Color(0.2, 0.26, 0.4).lerp(Color(0.62, 0.66, 0.7), day); env.ambient_light_sky_contribution = 0.45; env.ambient_light_energy = lerpf(0.75, 0.95, day); Craft.night(1.0 - day)
+func _daylight() -> void: day.show_hour(hour, sun, sky, env)
 
 func _sounds() -> void:
 	for k in ["chime", "fanfare", "click", "radio", "shutter"]:
@@ -231,12 +222,7 @@ func _sounds() -> void:
 	Volume.apply(settings); noise = TruckSounds.new(); noise.main = self; add_child(noise)      # everything else you hear
 
 func _dust() -> void:
-	dust = CPUParticles3D.new(); dust.amount = 70; dust.lifetime = 1.5; dust.local_coords = false; dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; dust.emission_box_extents = Vector3(0.9, 0.1, 0.3)
-	dust.direction = Vector3(0, 1, 0.4); dust.spread = 40; dust.initial_velocity_min = 0.6; dust.initial_velocity_max = 2.2; dust.gravity = Vector3(0, -0.4, 0); dust.scale_amount_min = 0.5; dust.scale_amount_max = 1.6
-	var g := Gradient.new(); g.set_color(0, Color(1, 1, 1, 0.3)); g.set_color(1, Color(1, 1, 1, 0)); dust.color_ramp = g
-	var gt := GradientTexture2D.new(); gt.fill = GradientTexture2D.FILL_RADIAL; gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5); var gg := Gradient.new(); gg.set_color(0, Color.WHITE); gg.set_color(1, Color(1, 1, 1, 0)); gt.gradient = gg
-	var m := StandardMaterial3D.new(); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.vertex_color_use_as_albedo = true; m.albedo_texture = gt; m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; m.albedo_color = Color(0.6, 0.5, 0.36)
-	var q := QuadMesh.new(); q.size = Vector2(1.1, 1.1); q.material = m; dust.mesh = q; dust.emitting = false; add_child(dust)
+	dust = WetFx._particles("dust"); dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; dust.emission_box_extents = Vector3(0.9, 0.1, 0.3); add_child(dust)
 
 func _buoy(c: Color, power: float) -> Node3D:
 	var n := Node3D.new(); var m := TruckModel.mat(c, 0.4); m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = 0.6 * power
@@ -495,7 +481,7 @@ func _process(dt: float) -> void:
 	if spin > 3.0 and g and state == "play" and snd.crash.get_playback_position() == 0.0: rumble(clampf(spin * 0.03, 0.08, 0.3), 0.0, 0.1)
 	dust.global_position = truck.global_transform * Vector3(0, -0.35, truck.spec.base * 0.5 + 0.2)
 	dust.emitting = g and wet.splash <= 0.0 and world.mud.depth_at(truck.global_position) < 0.03 and world.weather.wetness < 0.3 and (v > 7.0 or spin > 2.5) and not get_tree().paused
-	(dust.mesh.material as StandardMaterial3D).albedo_color = Color(0.92, 0.94, 0.97) if world.snowy(truck.global_position) else Color(0.6, 0.5, 0.36)
+	(dust.mesh.material as ShaderMaterial).set_shader_parameter("tint", world.dust_at(truck.global_position))
 
 func _cable() -> void: draw_cable(truck, cable.mesh)
 func draw_cable(truck: Truck, im: ImmediateMesh) -> void:

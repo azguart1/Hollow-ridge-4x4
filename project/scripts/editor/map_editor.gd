@@ -360,7 +360,7 @@ func ground_hit(from: Vector3, d: Vector3):
 func box(o: Dictionary) -> Array: return size_of(o)
 static func size_of(o: Dictionary) -> Array:
 	match o.k:
-		"rock": var a: AABB = RockModel.all()[MapPacks.shapes()[o.t]].mesh.get_aabb(); var s := Vector3(o.s[0], o.s[1], o.s[2]); return [a.size * s * 0.5, a.get_center() * s]
+		"rock": var a: AABB = RockModel.shape(MapPacks.shapes()[o.t]).mesh.get_aabb(); var s := Vector3(o.s[0], o.s[1], o.s[2]); return [a.size * s * 0.5, a.get_center() * s]
 		"log": return [Vector3(o.s[0], o.s[0], o.s[1] * 0.5), Vector3.ZERO]
 		"sign": var h := PlankSign.high(o) * 0.5; return [Vector3(1.4, h, 0.12), Vector3(0, h, 0)]
 		"tree": return [Vector3(1.1, 5.2, 1.1) * o.s[0], Vector3(0, 5.1, 0) * o.s[0]]
@@ -722,7 +722,7 @@ func _stamp() -> void:
 				now[number()] = tidy({"k": "tire" if kind == "tires" else "loose", "t": opt.tire, "at": [x, k.width * (0.46 + h * 0.97), z], "q": quat(b)}); continue
 			var high: float = float(opt.high) * _rng.randf_range(0.6, 1.1) * clampf((R - q.length()) / (R * 0.35) + 0.4, 0.4, 1.0); var wide := clampf(high * _rng.randf_range(1.3, 2.2) + 0.13, 0.22, 0.8); var s := high * 1.15 + 0.12
 			if kind == "boulders": wide = _rng.randf_range(0.6, 1.3) * (0.7 + float(opt.high)); s = wide * _rng.randf_range(0.7, 1.1); high = s * 0.75
-			var nm: String = names[_rng.randi() % names.size()]; var top_: float = RockModel.all()[MapPacks.shapes()[nm]].mesh.get_aabb().end.y * s
+			var nm: String = names[_rng.randi() % names.size()]; var top_: float = RockModel.shape(MapPacks.shapes()[nm]).mesh.get_aabb().end.y * s
 			now[number()] = tidy({"k": "rock", "t": nm, "at": [x, high - top_, z], "q": quat(turn * Basis(Vector3.RIGHT, _rng.randf_range(-0.12, 0.12))), "s": [wide, s, wide * _rng.randf_range(0.8, 1.2)]}); var last: Dictionary = now[now.keys()[-1]]
 			if opt.stamp_wild:
 				pose.wild(last, _rng); var g := pose.gaps(last); last.at[1] += high - g.y; pose.keep_out(last)
@@ -865,7 +865,7 @@ func _look_of(o: Dictionary) -> Node3D:
 	if o.k == "tree": return layer.tree(o)
 	if o.k == "prop": return MapProps.look(o.t, o.s[0])
 	var n := Node3D.new(); var i := MeshInstance3D.new(); n.add_child(i); var obs: Obstacles = main.obstacles
-	if o.k == "rock": i.mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; i.material_override = RockModel.mat(); i.scale = Vector3(o.s[0], o.s[1], o.s[2])
+	if o.k == "rock": i.mesh = RockModel.shape(MapPacks.shapes()[o.t]).mesh; i.material_override = RockModel.skin(RockModel.shape(MapPacks.shapes()[o.t])); i.scale = Vector3(o.s[0], o.s[1], o.s[2])
 	elif o.k == "log": i.mesh = LogModel.build(MapLayer.log_of(o), "mesh").mesh; i.material_override = LogModel.mat(o.t)
 	elif obs.types.logs.has(o.t): i.mesh = obs.log_parts(o.t, 0).mesh; i.material_override = LogModel.mat(obs.types.logs[o.t].looks)
 	else: i.mesh = obs.tires._shapes[o.t][2]; i.material_override = obs.tires._shapes[o.t][3]

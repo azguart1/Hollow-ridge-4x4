@@ -22,5 +22,8 @@ q=cl['The Wall']; a,b=np.array(q['foot']),np.array(q['top']); add('test09','clim
 add('test10','trail','',[(640,1010),(600,1050),(540,1075),(480,1060),(430,1020)],who='TEST B',say=[(.35,'make this extreme'),(.6,'Tire pit here')])
 q=cl['Avalanche Chute']; a,b=np.array(q['foot']),np.array(q['top']); add('test11','trail','Test Too Steep',[a,a+(b-a)*.5,b,b+(b-a)*.4])
 f=m['fords'][28]['at']; add('test12','trail','',way((f[0]-120,f[1]+60),(f[0]+140,f[1]-40),.3,False),say=[(.5,'Water crossing here')])
+add('test14','trail','Test Mud Easy',way(at(-60,-500),(-330,-330),.2),say=[(.3,'Deep mud here'),(.55,'Water crossing here'),(.8,'mud hole')])
+add('test15','trail','Test Mud Hard',way(at(250,-300),(20,-130),.2),who='TEST B',say=[(.03,'hard'),(.3,'Deep mud here'),(.55,'puddle'),(.8,'Water crossing here')])
+add('test16','trail','Test Mud Extreme',way(at(430,100),(250,60),.2),say=[(.03,'make this extreme'),(.3,'Deep mud here'),(.6,'mud hole')])
 notes.append(dict(text='Rock garden here',x=-1000,z=1000)); add('test13','trail','Test Short',[(-200,-900),(-190,-885)])
 json.dump(dict(format='hollow_ridge_roads',version=1,map='bigcountry_roads',lines=lines,crossings=crossings,places=[],notes=notes),open(os.path.dirname(os.path.abspath(__file__))+'/TEST_ONLY_drawing.json','w'),indent=0); print(len(lines),'test trails')

@@ -478,22 +478,23 @@ static func sign_board(text: String) -> Node3D:
 	return n
 func _rock_square(c: Vector2i) -> void:
 	for n in _rock_nodes.get(c, []): n.free()
-	_rock_nodes.erase(c); var shapes := RockModel.all(); var org := Vector3(c.x * 32.0 + 16.0, 0, c.y * 32.0 + 16.0); var tf := {}
+	_rock_nodes.erase(c); var org := Vector3(c.x * 32.0 + 16.0, 0, c.y * 32.0 + 16.0); var tf := {}
 	if _rocks.get(c, {}).is_empty(): _rocks.erase(c); return
 	var b := obs._solid_body("rock", org); var was := get_child_count()
 	for k in _rocks[c]:
-		var o: Dictionary = _thing(k); var i: int = MapPacks.shapes()[o.t]; var at := place_of(o); var cs := CollisionShape3D.new(); var size := Transform3D(Basis.from_scale(Vector3(o.s[0], o.s[1], o.s[2])), Vector3.ZERO); obs.mark(at.origin, maxf(o.s[0], o.s[2]) * 1.2 + 2.6)
-		at.origin -= org; cs.shape = shapes[i].solid; cs.transform = at * size; b.add_child(cs)
+		var o: Dictionary = _thing(k); var i: int = MapPacks.shapes()[o.t]; var at := place_of(o); var size := Transform3D(Basis.from_scale(Vector3(o.s[0], o.s[1], o.s[2])), Vector3.ZERO); obs.mark(at.origin, maxf(o.s[0], o.s[2]) * 1.2 + 2.6)
+		at.origin -= org
+		for s in RockModel.solids(RockModel.shape(i)): var cs := CollisionShape3D.new(); cs.shape = s; cs.transform = at * size; b.add_child(cs)
 		var g := [i, k < 0]
 		if not tf.has(g): tf[g] = []
 		tf[g].append(at * size)
 	add_child(b)
 	for g in tf:
-		var i: int = g[0]
+		var s := RockModel.shape(g[0])
 		for far in [false, true]:
-			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = shapes[i].far if far else shapes[i].mesh; mm.instance_count = tf[g].size()
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = s.far if far else s.mesh; mm.instance_count = tf[g].size()
 			for q in tf[g].size(): mm.set_instance_transform(q, tf[g][q])
-			var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = RockModel.mat(); n.material_overlay = tint() if g[1] else null; n.position = org; n.visibility_range_begin = 95.0 if far else 0.0; n.visibility_range_end = 480.0 if far else 95.0; add_child(n)
+			var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = RockModel.skin(s); n.material_overlay = tint() if g[1] else null; n.position = org; n.visibility_range_begin = 95.0 if far else 0.0; n.visibility_range_end = 480.0 if far else 95.0; add_child(n)
 	_rock_nodes[c] = get_children().slice(was)
 ## Loose logs and tires go on the end of the map's own list, so obstacles.gd puts them back and tells friends about them like all others.
 func _loose_square() -> void:

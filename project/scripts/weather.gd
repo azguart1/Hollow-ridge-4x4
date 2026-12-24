@@ -39,13 +39,13 @@ func _show() -> void:
 		else: _snd.stop()
 	if absf(wetness - _shown) > 0.004 or wetness == _want:
 		_shown = wetness; world.mud.show_wet()
-		for m in world.mats: m.set_shader_parameter("wet", wetness)
+		for m in world.mats + [RockModel.mat()]: m.set_shader_parameter("wet", wetness)
 	for m in world.river.mats: m.set_shader_parameter("rain", falling)
 ## Called right after the daylight is set each frame: clouds take the color and the shadows out.
-func dim(sun: DirectionalLight3D, sky: ProceduralSkyMaterial, env: Environment) -> void:
-	env.fog_density = lerpf(world.fog, 0.0032, falling); sun.light_specular = 1.0 - 0.9 * falling
+func dim(sun: DirectionalLight3D, sky: SkyPaint, env: Environment) -> void:
+	env.fog_density = lerpf(world.fog * world.obstacles.main.day.thick, 0.0032, falling); sun.light_specular = 1.0 - 0.9 * falling
 	if falling <= 0.0: return
 	var k := falling * 0.85
 	for q in ["sky_top_color", "sky_horizon_color", "ground_horizon_color"]:
 		var c: Color = sky.get(q); var g := c.get_luminance() * 0.62; sky.set(q, c.lerp(Color(g * 0.94, g, g * 1.07), k))
-	var f := env.fog_light_color; var l := f.get_luminance() * 0.62; env.fog_light_color = f.lerp(Color(l * 0.94, l, l * 1.07), k); sun.light_energy *= 1.0 - 0.72 * k; env.ambient_light_energy *= 1.0 - 0.12 * k
+	var f := env.fog_light_color; var l := f.get_luminance() * 0.62; env.fog_light_color = f.lerp(Color(l * 0.94, l, l * 1.07), k); sun.light_energy *= 1.0 - 0.72 * k; env.ambient_light_energy *= 1.0 - 0.12 * k; world.obstacles.main.day.grey(k, sky)

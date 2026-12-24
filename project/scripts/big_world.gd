@@ -77,6 +77,8 @@ func ground_at(p: Vector3) -> Array:
 	if p.y > height(p.x, p.z) + 0.2: return [1.05, 0.0]
 	var i := _cell(p.x, p.z) * 3; var k := mini(surf[i], 8); var road := surf[i + 2] / 255.0
 	return [lerpf(GRIP[k], 0.98, road), lerpf(DRAG[k], 0.008, road)]
+const DUST := [Color(0.55, 0.47, 0.35), Color(0.45, 0.37, 0.28), Color(0.56, 0.53, 0.48), Color(0.62, 0.50, 0.36), Color(0.78, 0.67, 0.50), Color(0.80, 0.84, 0.88), Color(0.36, 0.30, 0.23), Color(0.66, 0.41, 0.29), Color(0.60, 0.56, 0.49)]
+func dust_at(p: Vector3) -> Color: var i := _cell(p.x, p.z) * 3; var c: Color = DUST[mini(surf[i], 8)]; return Color((DUST[3] as Color).lerp(c, 0.55) if surf[i + 2] > 90 else c, 0.42)
 func path_at(p: Vector3) -> float: return surf[_cell(p.x, p.z) * 3 + 2] / 255.0
 func find_anchor(from: Vector3, dir: Vector3):
 	var flat := Vector3(dir.x, 0, dir.z).normalized(); var best = null; var score := 0.0
@@ -145,7 +147,7 @@ func _ground() -> void:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground_big.gdshader"); mats = [m]
 	m.set_shader_parameter("heights", height_tex); m.set_shader_parameter("heights_smooth", height_tex); m.set_shader_parameter("cells", float(n))
 	m.set_shader_parameter("look_a", _picture(_bytes("look_a.bin", wn * wn * 4), wn, Image.FORMAT_RGBA8, true)); m.set_shader_parameter("look_b", _picture(_bytes("look_b.bin", wn * wn * 4), wn, Image.FORMAT_RGBA8, true)); m.set_shader_parameter("surface", _picture(surf, n, Image.FORMAT_RGB8, true))
-	for t in ["grass", "dirt", "rock", "snow", "mud", "stone"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
+	for t in ["turf", "soil", "crag", "litter", "gravel", "snow", "mud", "noise"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
 	for l in LOD: _meshes.append(_sheet(BIG, l[0], [4.0, 9.0, 20.0, 45.0, 90.0][_meshes.size()]))
 	for cz in n / BIG:
 		for cx in n / BIG:
@@ -166,7 +168,7 @@ func _sheet(cells: int, step: int, skirt: float) -> ArrayMesh:
 func _wet() -> void:
 	var r: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/wet.json"))
 	weather = Weather.new(); weather.setup(self, r.rain); river = BigRiver.new(); add_child(river); river.setup(self, r.water); mud = Mud.new(); add_child(mud); mud.setup(self, r.mud); add_child(weather)
-	water_mat = ShaderMaterial.new(); water_mat.shader = load("res://shaders/water_big.gdshader"); water_mat.set_shader_parameter("heights", height_tex); water_mat.set_shader_parameter("cells", float(n)); river.mats = [water_mat]
+	water_mat = ShaderMaterial.new(); water_mat.shader = load("res://shaders/water_big.gdshader"); River.dress(water_mat); water_mat.set_shader_parameter("heights", height_tex); water_mat.set_shader_parameter("cells", float(n)); river.mats = [water_mat]
 	water_mat.set_shader_parameter("level", _picture(_bytes("level.bin", wn * wn * 4), wn, Image.FORMAT_RF)); var ft := _picture(flow, wn, Image.FORMAT_RGBA8); water_mat.set_shader_parameter("flow", ft); mats[0].set_shader_parameter("flow", ft)
 	var list: Array = info.get("water_tiles", []); var wetness := Image.create_from_data(wn, wn, false, Image.FORMAT_RGBA8, flow); wetness.generate_mipmaps(); _damp = wetness.get_data().slice(wetness.get_mipmap_offset(1), wetness.get_mipmap_offset(2)); _made.resize(list.size())
 	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_water_sheet.bind(list), list.size(), -1, true)); _damp = PackedByteArray()
@@ -226,6 +228,7 @@ func _physics_process(_dt: float) -> void:
 var watch: Array = []           # nodes that need solid ground around them: the trucks
 var stand: Array = []           # nodes that only need ground under them: big_play.gd
 var _solid_turn := 0
+var wild: Wild                  # null when nothing lies around
 ## Ground and tree trunks become solid around everything in `watch`. At most one new piece a step, unless `all`: then at once.
 func solid_near(all: bool) -> void:
 	var want := {}; var want_t := {}; var made := false; _solid_turn += 1
@@ -274,13 +277,16 @@ func _solid_tile(k: Vector2i) -> StaticBody3D:
 	var shape := HeightMapShape3D.new(); shape.map_width = TILE + 1; shape.map_depth = TILE + 1; shape.map_data = a
 	var b := StaticBody3D.new(); b.collision_layer = 1; var cs := CollisionShape3D.new(); cs.shape = shape; cs.scale = Vector3(S, 1.0, S); b.add_child(cs); b.position = Vector3((k.x + 0.5) * TILE * S - half, 0, (k.y + 0.5) * TILE * S - half); add_child(b); return b
 func _solid_trees(k: Vector2i) -> StaticBody3D:
-	var all := trees_in(k.x * 32.0, k.y * 32.0, 32.0)
-	if all.is_empty(): return null
+	var all := trees_in(k.x * 32.0, k.y * 32.0, 32.0); var litter := wild.body(k) if wild else null      # rocks and logs that lie here
+	if all.is_empty():
+		if litter: add_child(litter)
+		return litter
 	var b := StaticBody3D.new(); b.collision_layer = 1; b.position = Vector3(k.x * 32.0, 0, k.y * 32.0)
 	for t in all:
-		var s := snappedf(t[3], 0.1)
-		if not _rounds.has(s): var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0; _rounds[s] = cy
-		solid(b, _rounds[s], Transform3D(Basis.IDENTITY, Vector3(t[0], t[1] + 1.6, t[2]) - b.position))
+		var s := snappedf(t[3], 0.1); var w := plants.trunk(look_of(t))
+		if not _rounds.has(Vector2(w, s)): var cy := CylinderShape3D.new(); cy.radius = w * s; cy.height = 4.0; _rounds[Vector2(w, s)] = cy
+		solid(b, _rounds[Vector2(w, s)], Transform3D(Basis.IDENTITY, Vector3(t[0], t[1] + 1.6, t[2]) - b.position))
+	if litter: litter.position = Vector3.ZERO; b.add_child(litter)
 	add_child(b); return b
 
 # ---------- trees and grass
@@ -294,19 +300,43 @@ func trees_in(x0: float, z0: float, size: float) -> Array:
 			var r := _mix(i, j, 5); var x := (i + 0.5 + ((r & 255) / 255.0 - 0.5) * 0.8) * TREE; var z := (j + 0.5 + (((r >> 8) & 255) / 255.0 - 0.5) * 0.8) * TREE
 			if absf(x) > half - 8.0 or absf(z) > half - 8.0: continue
 			var d := surf[_cell(x, z) * 3 + 1]
+			if d < 12 and plants.desert and _dry(x, z, r >> 16):      # nothing grew here before: only the chosen desert trees, far apart
+				var t := [x, height(x, z) - 0.25, z, 0.7 + (_mix(j, i, 11) & 255) / 255.0 * 0.5, 1]
+				if look_of(t) >= 0: out.append(t)
+				continue
 			if d < 12 or ((r >> 16) & 255) * 0.92 > d: continue
 			var q := _mix(j, i, 11); var y := height(x, z); var kind := 1 if (q & 255) < clampf(150.0 - y * 0.55, 8.0, 120.0) else 0      # leaves low down, needles higher up
 			out.append([x, y - 0.25, z, 0.75 + ((q >> 8) & 255) / 255.0 * 0.75, kind])
 	return out
+## Room for a lone tree on bare red rock or sand: no road close by, no cliff, no water.
+func _dry(x: float, z: float, dice: int) -> bool:
+	if (dice & 255) > 9 or not surf[_cell(x, z) * 3] in [4, 7]: return false
+	for o in [Vector2(6, 0), Vector2(-6, 0), Vector2(0, 6), Vector2(0, -6)]: if surf[_cell(x + o.x, z + o.y) * 3 + 2] > 8 or absf(height(x + o.x * 0.4, z + o.y * 0.4) - height(x, z)) > 1.4: return false
+	return _level(x, z) < height(x, z)
+## Which design a tree is, or -1 for the old ones.
+func look_of(t: Array) -> int: return -1 if plants.trees.is_empty() else Plants.pick(plants.trees, plant_spots(t[0], t[2]), (_mix(roundi(t[0] * 10.0), roundi(t[2] * 10.0), 37) & 1023) / 1024.0, t[4])
+## The special spot first, then the region: what the ground is made of says more than how near its name is.
+func plant_spots(x: float, z: float) -> Array:
+	var out := []; var s := surf[_cell(x, z) * 3]
+	if s == 5: out.append("snow")
+	for o in [Vector2(9, 0), Vector2(-9, 0), Vector2(0, 9), Vector2(0, -9)]: if _level(x + o.x, z + o.y) > height(x + o.x, z + o.y) + 0.05: out.append("water"); break
+	var only: Array = {4: ["Sand Hills"], 6: ["Blackwater Swamp"], 7: ["Red Rock Canyons", "Rattlesnake Mesa"]}.get(s, []); var not_: Array = [] if s in [4, 6, 7] else ["Sand Hills"]; var best := ""; var far := 1e18
+	for r in info.regions:
+		var d := Vector2(r.at[0] - x, r.at[1] - z).length_squared()
+		if d < far and not r.name in not_ and (only.is_empty() or r.name in only): far = d; best = r.name
+	out.append(best); return out
+func plant_room(x: float, z: float) -> float:
+	if absf(x) > half - 8.0 or absf(z) > half - 8.0: return 0.0
+	var i := _cell(x, z) * 3; var y := height(x, z); var deep := _level(x, z) - y
+	if surf[i + 2] > 30 or deep > 0.35 or absf(height(x + 1.5, z) - y) > 1.3 or absf(height(x, z + 1.5) - y) > 1.3: return 0.0
+	return [0.4, 0.6, 0.12, 0.35, 0.2, 0.12, 0.7, 0.36, 0.12][mini(surf[i], 8)]
 func _woods_start() -> void:
-	tree_mat = ShaderMaterial.new(); tree_mat.shader = load("res://shaders/tree.gdshader"); _tree_meshes = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
+	tree_mat = ShaderMaterial.new(); tree_mat.shader = load("res://shaders/tree.gdshader"); tree_mat.set_shader_parameter("noise_t", load("res://tex/noise.png")); tree_mat.set_shader_parameter("snow_at", 440.0); _tree_meshes = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
 	for k in 2:
 		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); _cone(st, 0.6, 9.8, 2.5, 4, Color(0.13, 0.25, 0.13) if k == 0 else Color(0.36, 0.37, 0.14)); _tree_meshes[k].append(st.commit())
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rr := RandomNumberGenerator.new(); rr.seed = 4
-	for k in 11:
-		var a := rr.randf() * TAU; var o := Vector3(rr.randf_range(-0.4, 0.4), 0, rr.randf_range(-0.4, 0.4)); var sd := Vector3(cos(a), 0, sin(a)) * 0.05; var tip := o + Vector3(rr.randf_range(-0.2, 0.2), rr.randf_range(0.3, 0.62), rr.randf_range(-0.2, 0.2))
-		for v in [o - sd, tip, o + sd]: st.set_normal(Vector3.UP); st.set_color(Color(0.3, 0.36, 0.16) if v.y < 0.1 else Color(0.55, 0.56, 0.27)); st.add_vertex(v)
-	_grass_mesh = st.commit(); _grass_mat = ShaderMaterial.new(); _grass_mat.shader = load("res://shaders/leaf.gdshader"); _grass_mat.set_shader_parameter("sway", 1.4)
+	plants.start()
+	for t in plants.trees: _tree_meshes.append([Plants.mesh(t[0], 0), Plants.mesh(t[0], 1), Plants.mesh(t[0], 2)])
+	_grass_mesh = Undergrowth.tuft(); _grass_mat = Undergrowth.tuft_mat()
 var _queue := []                 # squares of forest still to be made, nearest first
 var _asked := Vector3(1e9, 0, 0)      # where the camera was when the list was made
 ## Trees and grass can be hidden, for a clear look at the ground.
@@ -329,7 +359,7 @@ var _most := 6                   # squares made at the same time in the backgrou
 var _listed := []
 ## In the background too: which squares of forest are missing, or are too coarse or too fine for how far away they are.
 func _list_woods(p: Vector3, had: Dictionary) -> void:
-	var out := []; var cx := floori(p.x / WOOD); var cz := floori(p.z / WOOD); var r := ceili(FAR / WOOD); var lim := half / WOOD + 1.0
+	var near := NEAR if plants.trees.is_empty() else 140.0; var out := []; var cx := floori(p.x / WOOD); var cz := floori(p.z / WOOD); var r := ceili(FAR / WOOD); var lim := half / WOOD + 1.0
 	for z in range(cz - r, cz + r + 1):
 		if absf(z) > lim: continue
 		var dz := maxf(absf((z + 0.5) * WOOD - p.z) - WOOD * 0.5, 0.0)
@@ -337,8 +367,8 @@ func _list_woods(p: Vector3, had: Dictionary) -> void:
 			if absf(x) > lim: continue
 			var dx := maxf(absf((x + 0.5) * WOOD - p.x) - WOOD * 0.5, 0.0); var d := sqrt(dx * dx + dz * dz)
 			if d >= FAR: continue
-			var how := 0 if d < NEAR else 1 if d < MID else 2; var k := Vector2i(x, z); var was: int = had.get(k, -1)
-			if was == how or was >= 0 and was < how and d < [NEAR, MID, FAR][was] * 1.15: continue
+			var how := 0 if d < near else 1 if d < MID else 2; var k := Vector2i(x, z); var was: int = had.get(k, -1)
+			if was == how or was >= 0 and was < how and d < [near, MID, FAR][was] * 1.15: continue
 			out.append([d, k, how])
 	out.sort_custom(func(a, b): return a[0] < b[0]); _listed = out
 func _far(k: Vector2i, p: Vector3) -> float: return Vector2(maxf(absf((k.x + 0.5) * WOOD - p.x) - WOOD * 0.5, 0.0), maxf(absf((k.y + 0.5) * WOOD - p.z) - WOOD * 0.5, 0.0)).length()
@@ -346,13 +376,14 @@ func _put(b: PackedFloat32Array, x: float, y: float, z: float, turn: float, w: f
 	var c := cos(turn) * w; var s := sin(turn) * w; b.append_array([c, 0.0, s, x, 0.0, tall, 0.0, y, -s, 0.0, c, z])
 ## In the background: work out where everything in this square stands.
 func _grow(k: Vector2i, how: int) -> void:
-	var bufs := [PackedFloat32Array(), PackedFloat32Array()]; var ox := (k.x + 0.5) * WOOD; var oz := (k.y + 0.5) * WOOD; var i := 0
+	var bufs := [PackedFloat32Array(), PackedFloat32Array()]; for t in plants.trees: bufs.append(PackedFloat32Array())
+	var ox := (k.x + 0.5) * WOOD; var oz := (k.y + 0.5) * WOOD; var i := 0
 	for t in trees_in(k.x * WOOD, k.y * WOOD, WOOD):
-		i += 1; var s: float = t[3]
+		i += 1; var s: float = t[3]; var look := look_of(t); var b: int = t[4] if look < 0 else look + 2
 		if how == 2:
 			if i % 5 != 0: continue
-			_put(bufs[t[4]], t[0] - ox, t[1] - 0.4, t[2] - oz, t[0], s * 2.1, s * 1.12)
-		else: _put(bufs[t[4]], t[0] - ox, t[1], t[2] - oz, t[0] * 7.0, s, s * (0.9 + fmod(absf(t[2]), 0.3)))
+			_put(bufs[b], t[0] - ox, t[1] - 0.4, t[2] - oz, t[0], s * 2.1, s * 1.12)
+		else: _put(bufs[b], t[0] - ox, t[1], t[2] - oz, plants.turn(look, t[0] * 7.0), s, s * (0.9 + fmod(absf(t[2]), 0.3)))
 	_lock.lock(); _done.append(["wood", k, how, bufs]); _lock.unlock()
 func _grow_grass(k: Vector2i) -> void:
 	var b := PackedFloat32Array(); var ox := (k.x + 0.5) * GRASS; var oz := (k.y + 0.5) * GRASS
@@ -364,7 +395,8 @@ func _grow_grass(k: Vector2i) -> void:
 		var y := height(x, z)
 		if _level(x, z) > y - 0.05 and s != 6: continue
 		var w := 0.6 + (_mix(q, k.x, k.y) & 255) / 255.0 * 0.75; _put(b, x - ox, y - 0.03, z - oz, x * 5.0, w * 1.3, w)
-	_lock.lock(); _done.append(["grass", k, 0, [b]]); _lock.unlock()
+	var low := plants.bushes_in(self, k.x * GRASS, k.y * GRASS, GRASS, Vector3(ox, 0, oz))
+	_lock.lock(); _done.append(["grass", k, 0, [b, low]]); _lock.unlock()
 func _grass_want(p: Vector3) -> bool:      # true: nothing is missing
 	if not _woods_on or p.y > height(p.x, p.z) + 70.0: return true
 	if _tasks.size() > _most + 2: return false
@@ -384,15 +416,20 @@ func _grass_want(p: Vector3) -> bool:      # true: nothing is missing
 func _many(mesh: Mesh, b: PackedFloat32Array, m: Material, at: Vector3, shadow: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = b.size() / 12; mm.buffer = b; var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.material_override = m; i.position = at; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; i.visible = _woods_on; add_child(i); return i
 func _show_done(most := 3) -> void:
+	if most == 3 and not (plants.trees.is_empty() and plants.bushes.is_empty()): most = 1      # more kinds in every square, so one square a frame
 	for q in most:
 		_lock.lock(); var d = _done.pop_front(); _lock.unlock()
 		if d == null: return
 		if d[0] == "grass":
 			_wait(["g", d[1]])
 			if d[3][0].size() > 0: var g := _many(_grass_mesh, d[3][0], _grass_mat, Vector3((d[1].x + 0.5) * GRASS, 0, (d[1].y + 0.5) * GRASS), false); g.visibility_range_end = GRASS_FAR + GRASS; _grass_at[d[1]] = g
+			if d[3][1].any(func(q): return not q.is_empty()):      # bushes hang on the grass of their square, so that they go when it goes
+				var o := Vector3((d[1].x + 0.5) * GRASS, 0, (d[1].y + 0.5) * GRASS)
+				if _grass_at.get(d[1]) == null: var e := Node3D.new(); e.position = o; e.visible = _woods_on; add_child(e); _grass_at[d[1]] = e
+				plants.show(self, d[3][1], o, _grass_at[d[1]])
 			continue
-		_wait(d[1]); var nodes := []; if d[2] == 2 and d[3][0].is_empty() and d[3][1].is_empty() and not _woods.has(d[1]): _woods[d[1]] = {"nodes": nodes}; _how[d[1]] = 2; continue
-		for kind in 2:
+		_wait(d[1]); var nodes := []; if d[2] == 2 and d[3].all(func(q): return q.is_empty()) and not _woods.has(d[1]): _woods[d[1]] = {"nodes": nodes}; _how[d[1]] = 2; continue
+		for kind in d[3].size():
 			if d[3][kind].size() > 0: nodes.append(_many(_tree_meshes[kind][d[2]], d[3][kind], tree_mat, Vector3((d[1].x + 0.5) * WOOD, 0, (d[1].y + 0.5) * WOOD), d[2] == 0))
 		if _woods.has(d[1]):
 			for o in _woods[d[1]].nodes: o.queue_free()

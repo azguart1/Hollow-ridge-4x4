@@ -69,8 +69,8 @@ func check() -> void:
 	for i in S.list.size():
 		for q in S.list[i].things:
 			var p := S.point(i, int(q[1] / 2.0)); p.y = w.height(p.x, p.z)
-			if q[0] in ["mudhole", "tirepit"]: many += 1; if w.water_depth(p + Vector3.UP * w.mud.thick(p.x, p.z)) < 0.05: dry.append(S.list[i].name)
-			if q[0] in ["mud", "mudhole", "logtrap", "bridge", "tirepit"]: many += 1; thin += int(w.mud.thick(p.x, p.z) < 0.05)
+			if q[0] in ["mudhole", "splash", "tirepit"]: many += 1; if w.water_depth(p + Vector3.UP * w.mud.thick(p.x, p.z)) < 0.05: dry.append(S.list[i].name)
+			if q[0] in ["mud", "mudhole", "splash", "logtrap", "bridge", "tirepit"]: many += 1; thin += int(w.mud.hole(p.x, p.z) < 0.05)
 	ok("mud and water are where the plan says", dry.is_empty() and thin == 0, "%d looked at, %d thin, dry %s" % [many, thin, dry])
 	# nothing solid closes the way: a ball the size of a gap goes along every trail at bonnet height
 	var shut := []; var ball := SphereShape3D.new(); ball.radius = 0.75; var space := w.get_world_3d().direct_space_state
@@ -95,7 +95,7 @@ func pictures(dir: String) -> void:
 			set_down(p + Vector3.UP * 1.0, atan2(-f.x, -f.z), w.normal(p.x, p.z)); t.handbrake = true; await wait(40); w.tree_mat.set_shader_parameter("target", m)
 			for shot in 2:
 				if shot == 1: t.handbrake = false; t.mode = 2; t.locked = true; var u := 0; while (t.global_position - m).dot(f) < -0.5 and u < 1500: var loc := t.global_transform.affine_inverse() * (m + f * 3.0); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.0, -1, 1); t.throttle = clampf((1.8 - t.speed()) * 0.7 + 0.3, 0, 1); await get_tree().physics_frame; u += 1
-				var from := m - f * (3.0 if shot == 0 else 6.5) + r * (6.0 if shot == 0 else 4.0); from.y = maxf(from.y, maxf(w.height(from.x, from.z), m.y)) + (4.2 if shot == 0 else 1.7); c.global_position = from; c.look_at(m + Vector3.UP * 0.2); w.settle(from); main.obstacles._dress(200.0, 999); idle(); t.handbrake = true
-				for e in 4: await get_tree().process_frame
+				var from := m - f * (3.0 if shot == 0 else 6.5) + r * (6.0 if shot == 0 else 4.0); from.y = maxf(from.y, maxf(w.height(from.x, from.z), m.y)) + (4.2 if shot == 0 else 1.7); c.global_position = from; c.look_at(m + Vector3.UP * 0.2); w.settle(from); idle(); t.handbrake = true
+				for e in 60: main.obstacles._dress(2.0); await get_tree().process_frame      # logs get their looks a few at a time
 				await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png("%s/%s_%d_%s.png" % [dir, q[0], done[q[0]], "ab"[shot]])
 			print("picture ", q[0], "  ", S.list[i].name, " at ", q[1])

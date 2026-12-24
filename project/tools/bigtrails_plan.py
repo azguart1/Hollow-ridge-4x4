@@ -25,8 +25,9 @@ KINDS={
  'bridge':  dict(say='log bridge over mud',low=2,half=8.0,steep=.13,bend=.2,fit=[.3,.6,0,.3,0,.1,1.,0,.2]),
  'mud':     dict(say='mud',                low=1,half=8.0,steep=.17,bend=.9,fit=[1.,1.1,.1,1.,0,.5,2.2,.05,.3]),
  'mudhole': dict(say='mud hole with water',low=2,half=9.0,steep=.10,bend=.5,fit=[.6,.8,.05,.7,0,.3,2.,.05,.3]),
+ 'splash':  dict(say='muddy water',        low=1,half=6.0,steep=.06,bend=.6,fit=[0]*9),
  'ford':    dict(say='water crossing',     low=1,half=6.0,steep=9.,bend=9.,fit=[0]*9)}
-WET=('mud','mudhole','logtrap','bridge','tirepit'); ROCKY=('pebbles','garden','boulder','ledge','ledges','gully','squeeze','jumble'); WOOD=('log','logwall','poles','logtrap','bridge'); RUBBER=('tires','tirepit')
+WET=('mud','mudhole','splash','logtrap','bridge','tirepit'); ROCKY=('pebbles','garden','boulder','ledge','ledges','gully','squeeze','jumble'); WOOD=('log','logwall','poles','logtrap','bridge'); RUBBER=('tires','tirepit')
 # ---------- notes. The words are only looked for, never obeyed.
 # Driving a trail in leaves notes with exactly these words, so they must keep working: Rock garden here, Big rocks to climb here, Deep mud here, Logs across here, Tire pit here, Water crossing here, Keep this part easy
 WORDS=[('tirepit',r'tire (?:pit|hole)s?|pit of tires'),('logtrap',r'log (?:trap|pit)s?|pit of logs'),('bridge',r'(?:log )?bridge'),('logwall',r'log (?:wall|step|ledge|stack|pile)s?|walls? of logs|stack(?:ed)? (?:of )?logs|pile of logs'),('poles',r'corduroy|poles|(?:small|little|tiny) logs|sticks'),('log',r'logs?|(?:fallen|downed|down) trees?|trees? (?:across|down)'),

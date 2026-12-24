@@ -188,11 +188,13 @@ static func _particles(kind: String) -> CPUParticles3D:
 	var p := CPUParticles3D.new(); p.local_coords = false; p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS; p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; p.visibility_aabb = AABB(Vector3(-7, -3, -7), Vector3(14, 9, 14)); p.emitting = false
 	var c := Curve.new(); c.add_point(Vector2(0, 0.7)); c.add_point(Vector2(0.4, 1.0)); c.add_point(Vector2(1, 0.45)); p.scale_amount_curve = c
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/bits.gdshader"); var q := QuadMesh.new(); q.material = m; p.mesh = q
+	if kind in ["clods", "chunks", "slop"]: m.set_shader_parameter("slick", 1.0)
 	match kind:
 		"clods": p.amount = 56; p.lifetime = 0.8; p.spread = 26.0; p.gravity = Vector3(0, -9.8, 0); p.scale_amount_min = 0.02; p.scale_amount_max = 0.1; m.set_shader_parameter("tint", CLAY); m.set_shader_parameter("ragged", 1.0)
 		"chunks": p.amount = 150; p.lifetime = 1.15; p.spread = 17.0; p.gravity = Vector3(0, -9.8, 0); p.scale_amount_min = 0.03; p.scale_amount_max = 0.24; p.explosiveness = 0.15; p.randomness = 0.6; m.set_shader_parameter("tint", CLAY); m.set_shader_parameter("ragged", 1.0)
 		"slop": p.amount = 70; p.lifetime = 0.6; p.spread = 30.0; p.gravity = Vector3(0, -9.4, 0); p.scale_amount_min = 0.1; p.scale_amount_max = 0.42; m.set_shader_parameter("tint", SOUP); m.set_shader_parameter("ragged", 0.8)
-		"spray": p.amount = 110; p.lifetime = 0.8; p.spread = 38.0; p.gravity = Vector3(0, -9.0, 0); p.scale_amount_min = 0.1; p.scale_amount_max = 0.55; m.set_shader_parameter("tint", Color(0.86, 0.9, 0.9, 0.42)); m.set_shader_parameter("ragged", 0.75)
+		"dust": p.amount = 64; p.lifetime = 2.1; p.spread = 34.0; p.direction = Vector3(0, 1, 0.5); p.gravity = Vector3(0, -0.22, 0); p.initial_velocity_min = 0.5; p.initial_velocity_max = 2.0; p.damping_min = 0.5; p.damping_max = 1.0; p.scale_amount_min = 0.8; p.scale_amount_max = 2.6; c.set_point_value(0, 0.25); c.set_point_value(1, 0.7); c.set_point_value(2, 1.25); m.set_shader_parameter("tint", Color(0.60, 0.50, 0.37, 0.42)); m.set_shader_parameter("ragged", 0.28); m.set_shader_parameter("cloud", 1.0)
+		"spray": p.amount = 110; p.lifetime = 0.8; p.spread = 38.0; p.gravity = Vector3(0, -9.0, 0); p.scale_amount_min = 0.1; p.scale_amount_max = 0.55; m.set_shader_parameter("tint", Color(0.74, 0.79, 0.80, 0.42)); m.set_shader_parameter("ragged", 0.75)
 		"drips": p.amount = 26; p.lifetime = 0.45; p.spread = 4.0; p.gravity = Vector3(0, -9.8, 0); p.initial_velocity_max = 0.1; p.scale_amount_min = 0.03; p.scale_amount_max = 0.06; m.set_shader_parameter("tint", Color(0.8, 0.86, 0.88, 0.7))
 		"steam": p.amount = 16; p.lifetime = 1.6; p.spread = 14.0; p.direction = Vector3.UP; p.gravity = Vector3(0, 0.5, 0); p.initial_velocity_min = 0.3; p.initial_velocity_max = 0.8; p.scale_amount_min = 0.4; p.scale_amount_max = 0.9; m.set_shader_parameter("tint", Color(0.9, 0.92, 0.93, 0.13))
 	return p

@@ -30,9 +30,9 @@ static func key(e: Array) -> String: return "%s %s %.2f %.2f" % [e[0], e[1], e[2
 func here(c: Vector2i) -> Array:
 	if _made.has(c): return _made[c]
 	var out := []; var add := func(kind: String, type: String, x: float, z: float, n: int, r: float) -> void: var id := [kind, type, snappedf(x, 0.01), snappedf(z, 0.01)]; out.append({"id": id, "key": key(id), "n": n, "c": c, "r": r})
-	var shapes := RockModel.all(); var o: Obstacles = L.obs; var near: Dictionary = L._in.get(c, {})
+	var o: Obstacles = L.obs; var near: Dictionary = L._in.get(c, {})
 	if L._rocks0.has(c):
-		for i in o.rock_cells[c].size(): var r: Array = o.rock_cells[c][i]; add.call("stone" if r.size() > 11 else "rock", shapes[int(r[0])].id, L._rocks0[c][i * 2], r[3], i, maxf(r[8], maxf(r[9], r[10])))
+		for i in o.rock_cells[c].size(): var r: Array = o.rock_cells[c][i]; add.call("stone" if r.size() > 11 else "rock", RockModel.shape(int(r[0])).id, L._rocks0[c][i * 2], r[3], i, maxf(r[8], maxf(r[9], r[10])))
 	for i in near.get("fixed", []): var d: Dictionary = o.data.fixed[i]; add.call("log", d.look, d.pos[0], d.pos[2], i, d.length * 0.5)
 	for i in near.get("tires", []): var t: SoftTires.Tire = L._tires0[i][0]; add.call("tire", t.kind.id, t.at.origin.x, t.at.origin.z, i, t.kind.radius)
 	for i in near.get("loose", []): var d: Array = o.data.loose[i]; add.call("loose", str(_was.get(["loose", i], d[0])), d[1], d[3], i, 0.8)

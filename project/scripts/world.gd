@@ -24,6 +24,7 @@ var weather: Weather
 var trees: PackedFloat32Array
 var tree_cells := {}
 var tree_mat: ShaderMaterial
+var plants := Plants.new()      # the tree and bush designs that are switched on, if any
 var landmark_nodes: Array = []
 var crate_nodes: Array = []
 var obstacles: Obstacles        # rocks and logs: it clears trees where its playgrounds are
@@ -52,6 +53,8 @@ func ground_at(p: Vector3) -> Array:
 	var m := minf(1.0, c.g * 5.0); mu = lerpf(mu, 0.58, m); drag = lerpf(drag, 0.05, m)      # mud: the rest of it is in mud.gd
 	return [mu, drag]
 
+## The colour of what the wheels throw up when it is dry.
+func dust_at(p: Vector3) -> Color: return Color(0.80, 0.84, 0.88, 0.40) if p.y > 240.0 else Color(0.60, 0.50, 0.37, 0.42)
 func path_at(p: Vector3) -> float: return paths.get_pixel(clampi(int((p.x + HALF + 1.0) * 1.0), 0, 2047), clampi(int((p.z + HALF + 1.0) * 1.0), 0, 2047)).r
 ## What the ground looks like here: red is a worn road, green is mud, blue is snow.
 func look_at_ground(p: Vector3) -> Color: return splat.get_pixel(clampi(roundi((p.x + HALF) / S), 0, N - 1), clampi(roundi((p.z + HALF) / S), 0, N - 1))
@@ -112,7 +115,7 @@ func _ground() -> void:
 	for sink in [0.0, 1.2]:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground.gdshader")
 		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("paths", load("res://data/paths.png")); m.set_shader_parameter("sink", sink)
-		for t in ["grass", "dirt", "rock", "snow", "mud"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
+		for t in ["turf", "soil", "crag", "litter", "snow", "mud", "noise"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
 		mats.append(m)
 	var hi := _patch(64, 1); var lo := _patch(64, 4)
 	for cz in 16:
@@ -176,13 +179,13 @@ func _tree_mesh(kind: int, lod: int) -> ArrayMesh:
 	var g := Color(0.13, 0.25, 0.13)
 	if kind == 0:
 		if lod == 0:
-			_cone(st, -0.3, 7.5, 0.24, 6, Color(0.28, 0.2, 0.13))
+			_cone(st, -0.3, 7.5, 0.24, 6, Color(0.28, 0.2, 0.13, 0.0))
 			for t in [[1.5, 4.6, 2.3], [2.9, 6.2, 1.95], [4.4, 7.7, 1.55], [6.0, 9.2, 1.1], [7.6, 10.6, 0.65]]: _cone(st, t[0], t[1], t[2], 9, g, 0.24)
 		else:
 			_cone(st, 1.0, 6.6, 2.2, 5, g); _cone(st, 4.4, 10.6, 1.45, 5, g)
 	else:
 		var y := Color(0.5, 0.48, 0.16)
-		_cone(st, -0.3, 6.5, 0.17, 5, Color(0.72, 0.7, 0.64))
+		_cone(st, -0.3, 6.5, 0.17, 5, Color(0.72, 0.7, 0.64, 0.0))
 		for b in ([[0, 5.6, 0, 1.7], [0.7, 4.4, 0.4, 1.25], [-0.7, 4.8, -0.5, 1.2], [0.1, 7.0, -0.2, 1.15]] if lod == 0 else [[0, 5.5, 0, 1.9]]):
 			var sm := SphereMesh.new(); sm.radius = b[3]; sm.height = b[3] * 2.1; sm.radial_segments = 8 if lod == 0 else 5; sm.rings = 4 if lod == 0 else 2
 			var ar := sm.get_mesh_arrays(); var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]; var ns: PackedVector3Array = ar[Mesh.ARRAY_NORMAL]
@@ -197,33 +200,53 @@ func _trees() -> void:
 		var c := Vector2i(floori(trees[i] / 128.0), floori(trees[i + 2] / 128.0))
 		if not tree_cells.has(c): tree_cells[c] = []
 		tree_cells[c].append(i)
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tree.gdshader"); tree_mat = m
-	_tree_looks = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/tree.gdshader"); tree_mat = m; m.set_shader_parameter("noise_t", load("res://tex/noise.png"))
+	_tree_looks = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]; plants.start()
+	for t in plants.trees: _tree_looks.append([Plants.mesh(t[0], 0), Plants.mesh(t[0], 1)])
 	for c in tree_cells: tree_cell(c)
 var _tree_looks := []
 ## Give a body one more solid shape without making a node for it. There are 70000 of them on the map, and a node each cost seconds and memory.
 static func solid(b: CollisionObject3D, s: Shape3D, at := Transform3D.IDENTITY) -> void: var o := b.create_shape_owner(b); b.shape_owner_set_transform(o, at); b.shape_owner_add_shape(o, s)
 ## The trees of one 128 m square. Map packs call it again when trees moved or went. A tree that is gone lies far outside the map.
 func tree_cell(c: Vector2i) -> void:
-	var meshes := _tree_looks; var m := tree_mat; var was := get_child_count()
+	var near := 230.0 if plants.trees.is_empty() else 160.0; var meshes := _tree_looks; var m := tree_mat; var was := get_child_count()
 	for n in tree_nodes.get(c, []): n.free(); was -= 1
 	var body := StaticBody3D.new(); body.collision_layer = 1
 	var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0); var looks := []
-	for kind in 2:
+	for kind in meshes.size():
 		var tf: Array[Transform3D] = []
 		for i in tree_cells[c]:
-			if int(trees[i + 4]) != kind or trees[i] > 5000.0: continue
+			var look := tree_look(i)
+			if (int(trees[i + 4]) if look < 0 else look + 2) != kind or trees[i] > 5000.0: continue
 			var s := trees[i + 3]
-			tf.append(Transform3D(Basis(Vector3.UP, trees[i] * 7.0).scaled(Vector3(s, s * (0.9 + fmod(absf(trees[i + 2]), 0.3)), s)), Vector3(trees[i], trees[i + 1], trees[i + 2]) - org))
-			var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0
+			tf.append(Transform3D(Basis(Vector3.UP, plants.turn(look, trees[i] * 7.0)).scaled(Vector3(s, s * (0.9 + fmod(absf(trees[i + 2]), 0.3)), s)), Vector3(trees[i], trees[i + 1], trees[i + 2]) - org))
+			var cy := CylinderShape3D.new(); cy.radius = plants.trunk(look) * s; cy.height = 4.0
 			solid(body, cy, Transform3D(Basis.IDENTITY, Vector3(trees[i], trees[i + 1] + 1.6, trees[i + 2])))
 		looks.append(tf)
 	add_child(body)      # with all its shapes at once: one by one takes far longer
-	for kind in 2:
+	for kind in meshes.size():
 		if looks[kind].is_empty(): continue
 		for lod in 2:
-			_scatter(meshes[kind][lod], looks[kind], org, m, 0.0 if lod == 0 else 230.0, 230.0 if lod == 0 else 2600.0, lod == 0)
+			_scatter(meshes[kind][lod], looks[kind], org, m, 0.0 if lod == 0 else near, near if lod == 0 else 2600.0, lod == 0)
 	tree_nodes[c] = get_children().slice(was)
+## Which design a tree is, or -1 for the old ones. It depends only on where the tree stands.
+func tree_look(i: int) -> int:
+	if plants.trees.is_empty() or trees[i] > 5000.0 or trees[i + 4] > 1.0: return -1
+	return Plants.pick(plants.trees, plant_spots(trees[i], trees[i + 2]), (BigWorld._mix(roundi(trees[i] * 10.0), roundi(trees[i + 2] * 10.0), 37) & 1023) / 1024.0, int(trees[i + 4]))
+## Where this is, for the list of plants: the special spot first.
+func plant_spots(x: float, z: float) -> Array:
+	var out := []
+	if splat.get_pixel(clampi(roundi((x + HALF) / S), 0, N - 1), clampi(roundi((z + HALF) / S), 0, N - 1)).b > 0.5: out.append("snow")
+	for o in [Vector3(9, 0, 0), Vector3(-9, 0, 0), Vector3(0, 0, 9), Vector3(0, 0, -9)]:
+		var p := Vector3(x + o.x, 0, z + o.z); p.y = height(p.x, p.z)
+		if river.depth_at(p) - river.raised > 0.05: out.append("water"); break
+	out.append("first map"); return out
+## How much room there is for bushes, 0 to 1: none on trails, in mud, in deep water and on cliffs.
+func plant_room(x: float, z: float) -> float:
+	if absf(x) > HALF - 8.0 or absf(z) > HALF - 8.0: return 0.0
+	var p := Vector3(x, height(x, z), z); var c := splat.get_pixel(clampi(roundi((x + HALF) / S), 0, N - 1), clampi(roundi((z + HALF) / S), 0, N - 1))
+	if c.r > 0.25 or c.g > 0.05 or path_at(p) > 0.02 or normal(x, z).y < 0.78 or river.depth_at(p) > 0.05: return 0.0
+	return 0.45
 
 func _scatter(mesh: Mesh, tf: Array[Transform3D], org: Vector3, m: Material, from: float, to: float, shadow: bool) -> void:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = tf.size()
@@ -238,13 +261,7 @@ func _rocks() -> void: obstacles.stones(loose_stones())
 
 func _grass() -> void:
 	var g := obstacles.thin(FileAccess.get_file_as_bytes("res://data/grass.bin").to_float32_array(), 4)
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var rr := RandomNumberGenerator.new(); rr.seed = 4
-	for k in 11:
-		var a := rr.randf() * TAU; var o := Vector3(rr.randf_range(-0.4, 0.4), 0, rr.randf_range(-0.4, 0.4)); var sd := Vector3(cos(a), 0, sin(a)) * 0.05; var tip := o + Vector3(rr.randf_range(-0.2, 0.2), rr.randf_range(0.3, 0.62), rr.randf_range(-0.2, 0.2))
-		for v in [o - sd, tip, o + sd]:
-			st.set_normal(Vector3(0, 1, 0)); st.set_color(Color(0.3, 0.36, 0.16) if v.y < 0.1 else Color(0.55, 0.56, 0.27)); st.add_vertex(v)
-	var mesh := st.commit(); var m := ShaderMaterial.new(); m.shader = load("res://shaders/leaf.gdshader"); m.set_shader_parameter("sway", 1.4)
-	grass = g; _grass_look = [mesh, m]
+	grass = g; _grass_look = [Undergrowth.tuft(), Undergrowth.tuft_mat()]
 	for i in range(0, g.size(), 4):
 		var c := Vector2i(floori(g[i] / 64.0), floori(g[i + 2] / 64.0))
 		if not grass_cells.has(c): grass_cells[c] = PackedInt32Array()
@@ -260,7 +277,7 @@ func grass_cell(c: Vector2i) -> void:
 		var s := g[i + 3]
 		t.append(Transform3D(Basis(Vector3.UP, g[i] * 5.0).scaled(Vector3(s * 1.3, s, s * 1.3)), Vector3(g[i], g[i + 1], g[i + 2]) - Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0)))
 	if t.size() > 0: _scatter(_grass_look[0], t, Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0), _grass_look[1], 0.0, 120.0, false)
-	grass_nodes[c] = get_children().slice(was)
+	var org := Vector3(c.x * 64.0 + 32.0, 0, c.y * 64.0 + 32.0); plants.show(self, plants.bushes_in(self, c.x * 64.0, c.y * 64.0, 64.0, org), org, self); grass_nodes[c] = get_children().slice(was)
 
 func _places() -> void:
 	for l in data.landmarks:

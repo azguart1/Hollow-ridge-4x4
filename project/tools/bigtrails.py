@@ -94,7 +94,7 @@ def plan(t,G,notes):
     if ask and ask<steep: t.say.append('You asked for %s, but the hill is too steep for that, so it is graded %s.'%(PL.GRADE[ask].lower(),PL.GRADE[steep]))
     full=lambda q,half: any(abs(q-o['s'])<half+o['half']+1.5 for o in got)
     def put(kind,level,n,key,s,span):
-        half=sized(kind,level); pit=kind in('tirepit','mudhole','logtrap','bridge')
+        half=sized(kind,level); pit=kind in('tirepit','mudhole','splash','logtrap','bridge')
         for relax in (0,1,2):      # a note wins: if the ground does not suit it, take the best place there is and make it smaller
             best=None
             for e in np.arange(max(s-span,12+half),min(s+span,t.len-12-half)+.1,1.5):
@@ -108,9 +108,11 @@ def plan(t,G,notes):
         if kind=='ford':
             w=[a for a in t.wet if a[0]-30<n['s']<a[1]+30]
             if w: t.deepford=(w[0],lv or 2)
-            else: n['why']='there is no water on the trail there, and a trail can only cross water that is on the map'
+            elif put('splash',min(lv or base,4),n,'n%x.%d.0'%(PL.seed(n['x'],n['z'],n['text'])%0xffffff,i),n['s'],16.): pass
+            else: n['why']='there is no water on the map there, and no flat room for a muddy one'
             continue
         level=max(lv or max(base,2),PL.KINDS[kind]['low']) if lv!=1 or PL.KINDS[kind]['low']>1 else 1; hits=0
+        if kind=='mud' and lv==3 and base<3: level=2      # "Deep mud here" does not turn an easy trail into a hard one
         if kind=='garden' and lv==1: kind='pebbles'; level=1
         if n['read']['all']: at=[(a,18.) for a in np.arange(24,t.len-20,46)][:14]
         else: at=[(n['s']+(j-(many-1)/2)*(2*sized(kind,level)+4),16.) for j in range(many)]
@@ -123,7 +125,7 @@ def plan(t,G,notes):
     while s<t.len-20:
         every=O['every'][base]; long=every*R.uniform(.8,1.25)+R.uniform(0,8); mid=s+long/2; close=[o['kind'] for o in mine if abs(o['s']-mid)<long]; g=t.ground(mid); fit={}; r,pick,hold=R.random(3)
         for kind,d in PL.KINDS.items():
-            if kind=='ford' or kind in ban or kind in last[-2:] or kind in close or d['low']>base or d.get('most',4)<base: continue
+            if kind in('ford','splash') or kind in ban or kind in last[-2:] or kind in close or d['low']>base or d.get('most',4)<base: continue
             half=sized(kind,base)
             if any(room(t,e,half,kind) is not None for e in np.arange(s+half,max(s+long-half,s+half+.1),3.0)): fit[kind]=float(np.dot(d['fit'],g))*(1.5 if kind in PL.WET and np.interp(mid,t.s,t.damp)>.4 else 1)/(1+1.3*used.get(kind,0))
         if fit and sum(fit.values())>.05:
@@ -140,12 +142,27 @@ def cells_near(m,P,reach):
     """The map's cells near a line: (row, column), how far, how far along, x, z, and how long the line is."""
     P=np.atleast_2d(P); lo=np.floor((P.min(0)-reach+m.half)/S).astype(int).clip(0,m.n-1); hi=np.ceil((P.max(0)+reach+m.half)/S).astype(int).clip(0,m.n-1); s=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))]; q=np.arange(0,s[-1]+.01,.5); tr=cKDTree(np.c_[np.interp(q,s,P[:,0]),np.interp(q,s,P[:,1])]); jj,ii=np.meshgrid(np.arange(lo[1],hi[1]+1),np.arange(lo[0],hi[0]+1),indexing='ij'); x=ii*S-m.half; z=jj*S-m.half
     d,i=tr.query(np.c_[x.ravel(),z.ravel()],distance_upper_bound=reach); a=d<reach; return (jj.ravel()[a],ii.ravel()[a]),d[a],q[i[a]],x.ravel()[a],z.ravel()[a],q[-1]
+def level(m,t,s,L,r,G):
+    """Makes the ground flat for a puddle, all around it, because soup stands as high as its lowest edge. False when the hill is too much for that."""
+    line=np.array([t.at(q) for q in np.arange(s-L/2,s+L/2+.01,1.0)]); c,d,_,x,z,_=cells_near(m,line,r+5.5); y=float(np.median(m.h(*line.T))); p=np.c_[x,z]; near=d<r+2.9
+    if np.abs(m.H[c][near]-y).max()>1.0 or (m.level(x,z)[near]>-900).any() or G.roads.query(p[near])[0].min()<6.5: return False
+    j=[i for i,w in enumerate(G.who) if w!=t.id]; other=cKDTree(G.lines.data[j]).query(p)[0] if j else np.full(len(p),99.)
+    if other[near].min()<3.5: return False
+    w=sm((r+5.5-d)/2.6)*sm((other-3.)/1.5)*sm((G.roads.query(p)[0]-5.5)/1.5); m.H[c]+=(y-m.H[c])*w; return True
 def shape(t,o,G):
     """Mud patches, mud holes and pits. The hard ground goes down by as much as there is mud, so the top stays where it was."""
     m=t.m; n=o['level']; R=PL.rng(t.id,o['key'],'dig'); f=G.fix(t,o); s=o['s']; kind=o['kind']; soft=float(np.clip(1.25-o['slope']*2.6,.35,1)); wide=t.half-2; way=t.way(s); mid=t.at(s); line=lambda L: np.array([t.at(q) for q in np.arange(s-L/2,s+L/2+.01,1.0)])
+    def ask(k,L,r):      # what kind of mud the game should put here: mud_kinds in maps/README.md
+        q=line(L); a=[q[0],q[len(q)//2],q[-1]]; e=lambda p: [round(float(v),1) for v in p]; G.kinds+=[dict(kind=k,at=e(a[i]),to=e(a[i+1]),r=round(r,1)) for i in (0,1)]
+    if kind in('mudhole','splash'):
+        L=2*o['half']-(7 if kind=='mudhole' else 4); r=(5.0 if kind=='mudhole' else 5.8)+wide; k='muddy_water' if kind=='splash' else 'puddle' if n<4 else 'puddle_thick'; dp=([0,.2,.25,.3,.34] if kind=='splash' else [0,.3,.4,.48,.56])[n]*R.uniform(.92,1.08)*f
+        if level(m,t,s,L,r,G):      # these bring their own water
+            c,d,q,x,z,ln=cells_near(m,line(L),6.0+wide); G.mud[c]=np.maximum(G.mud[c],dp*sm((3.1+(kind=='splash')*.8+wide-d+cloud(x,z,9,43)*.4)/(1.4-(kind=='splash')*.4))*sm(np.minimum(q,ln-q)/3.0+(.15 if kind=='mudhole' else .5))); o['size']=dict(long=round(L),deep=dp); o['name']=k; ask(k,L,r); t.mud.append([round(s-L/2,1),round(s+L/2,1),round(dp,2)]); return
     if kind=='mud':
-        L=R.uniform(10,15.5); dp=MUDS[n]*R.uniform(.8,1.1)*f*soft; c,d,q,x,z,ln=cells_near(m,line(L),6.0+wide); G.mud[c]=np.maximum(G.mud[c],dp*sm((2.95+wide-d+cloud(x,z,9,41)*.6)/1.5)*sm(np.minimum(q,ln-q)/3.5+.12)); o['size']=dict(long=round(L),deep=dp); t.mud.append([round(s-L/2,1),round(s+L/2,1),round(dp,2)])
-    elif kind in('mudhole','tirepit'):
+        L=R.uniform(10,15.5); dp=MUDS[n]*R.uniform(.8,1.1)*f*soft; dice=R.random()
+        if n>=3 and o['slope']<.12 and (o['note'] or dice<.45): dp=[0,0,0,.49,.58][n]*R.uniform(.93,1.07)*f; o['name']='sticky'; ask('sticky',L,5.0+wide)      # never sticky_hard by itself: a stock truck does not get out
+        c,d,q,x,z,ln=cells_near(m,line(L),6.0+wide); G.mud[c]=np.maximum(G.mud[c],dp*sm((2.95+wide-d+cloud(x,z,9,41)*.6)/1.5)*sm(np.minimum(q,ln-q)/3.5+.12)); o['size']=dict(long=round(L),deep=dp); t.mud.append([round(s-L/2,1),round(s+L/2,1),round(dp,2)])
+    elif kind in('mudhole','splash','tirepit'):
         pit=kind=='tirepit'; L=PT['long'][n] if pit else 2*o['half']-9; drop=(PT['drop'][n] if pit else [0,.22,.36,.5,.62][n]*R.uniform(.9,1.1))*f; ramp=4.4 if pit else 5.; c,d,q,x,z,ln=cells_near(m,np.array([mid+way*e for e in np.arange(-L/2-7,L/2+7.1,1.0)]),6.0+wide); r=np.c_[x,z]-mid; along=r@way; u=np.abs(r@np.array([-way[1],way[0]]))
         tilt=np.clip((t.grade(s,L/2)*along).clip(-.6,.6),-drop*.7,None); G.hole[c]=np.maximum(G.hole[c],(drop+tilt)*sm((along+L/2+ramp)/ramp)*sm((L/2+5.6-along)/5.6)*sm((4.4+wide-u)/2.2)); mud=[0,0,.12,.15,.19][n] if pit else [0,.1,.2,.3,.4][n]*f; G.mud[c]=np.maximum(G.mud[c],mud*sm((3.0+wide-u)/1.2)*sm((L/2+.6-np.abs(along))/1.2)); o['size']=dict(long=round(L),deep=drop+mud); o['pool']=(mid,way,L,PT['water'][n] if pit else [0,.12,.2,.28,.36][n]*(.5+f*.5),pit)
         (t.pits if pit else t.mud).append([kind,round(s,1),L,round(float(drop),3)] if pit else [round(s-L/2,1),round(s+L/2,1),round(float(drop+mud),2)])
@@ -278,6 +295,7 @@ class Build:
             if lay_>2 or abs(u)+T_['radius']>2.2: continue
             stand=R.random()<.2; y=bed+[0,0,.1,.13,.16][n]+lay_*.5+(T_['radius'] if stand else T_['width']/2); M=b.frame(s+q,1.2)@(about([0,0,1],R.uniform(-.2,.2)) if stand else about([0,0,1],np.pi/2+R.uniform(-.15,.15))); x,z=c0+w*q+nrm*u; b.tire(kd,x,y,z,M,True); done.append((q,u,T_['radius']))
     def mud(b,s,k,n,o): pass
+    def splash(b,s,k,n,o): pass
     def mudhole(b,s,k,n,o):
         for _ in range(3): b.wall(s+b.R.uniform(-5,5),b.R.choice([-1,1]),.7,2.3)
     def ford(b,s,k,n,o):      # stones in the water, bigger on the harder ones
@@ -300,7 +318,7 @@ class Build:
         t=b.t
         for q in np.arange(8,t.len-8,3.0):
             b.R=R=PL.rng(t.id,'edge',int(q)); w=R.choice([-1,1]); go,few,a,c=R.random(4); stony=float(np.dot([.7,.6,1.7,.9,.25,.8,.1,1.5,1.4],t.ground(q)))
-            if any(o['kind'] in('tirepit','mudhole','bridge') and abs(q-o['s'])<o['half']+3 for o in t.things) or any(e-3<q<f+3 for e,f,_ in t.wet): continue
+            if any(o['kind'] in('tirepit','mudhole','splash','bridge') and abs(q-o['s'])<o['half']+3 for o in t.things) or any(e-3<q<f+3 for e,f,_ in t.wet): continue
             if go<(.16+.05*t.stars)*stony: b.wall(q,w,.7,1.62)
             x,z=t.spot(q+a*3,-w*(t.half+.35+c*2.2))
             if few<.5*stony and b.G.lines.query((x,z))[0]>t.half+.2 and b.G.roads.query((x,z))[0]>6 and b.m.level(x,z)<b.m.h(x,z): b.stones.append([x,float(b.m.h(x,z)),z,.12+a*.3])
@@ -356,7 +374,7 @@ def build(out,files,fixes):
     for l in sorted((l for l in mine if l['auto']),key=lambda l:(l['id'] not in had,PL.seed(l['id'],'turn'))):
         words=[k for n in notes if n['id']==l['id'] for k,_,_ in n['read']['things']]; is_=lambda g: any(k in g for k in words); sort='climb' if l['kind']=='climb' else 'mud' if is_(('mud','mudhole')) else 'wood' if is_(PL.WOOD) else 'rock' if is_(PL.ROCKY) else 'any'
         l['name']=had[l['id']] if had.get(l['id'],'').lower() not in taken|{''} else PL.make_name(l['id'],region(plain,*T[l['id']].at(T[l['id']].len/2)),sort,taken); taken.add(l['name'].lower())
-    m,did=cut(d,mine,out,plain); G=World(fixes); G.mud=np.zeros_like(m.H); G.hole=np.zeros_like(m.H); G.places=[np.array([p['x'],p['z']]) for p in d['places']]; G.roads=cKDTree(np.vstack([RD.curve(l['points']) for l in d['lines'] if l['kind'] in('highway','dirt')]+[np.array([[1e6,1e6]])]))
+    m,did=cut(d,mine,out,plain); G=World(fixes); G.kinds=[]; G.mud=np.zeros_like(m.H); G.hole=np.zeros_like(m.H); G.places=[np.array([p['x'],p['z']]) for p in d['places']]; G.roads=cKDTree(np.vstack([RD.curve(l['points']) for l in d['lines'] if l['kind'] in('highway','dirt')]+[np.array([[1e6,1e6]])]))
     G.lines=cKDTree(np.vstack([t.P for t in T.values()])); G.who=[t.id for t in T.values() for _ in t.s]; G.along=np.concatenate([t.s for t in T.values()]); T=[Trail(l,m) for l in mine if not l['short']]
     for t in T:
         t.auto=by[t.id]['auto']; t.bridges=[b for b in m.info['bridges'] if b['road']==t.name]; t.damp=nd.gaussian_filter1d(t.y,9,mode='nearest')-t.y; t.wet=[(t.s[a],t.s[b],q) for a,b,q in water(m,t)]; w=np.array([t.way(s) for s in t.s]); kinds=np.stack([plain.surf[plain.cell(*(t.P+np.c_[-w[:,1],w[:,0]]*u).T)][:,0] for u in (-7,0,7)]).clip(0,8); t.share=np.stack([(kinds==k).mean(0) for k in range(9)],1); t.ground=lambda q,t=t: t.share[max(int(q/2)-8,0):int(q/2)+9].mean(0)      # what the ground beside it was before it was cut
@@ -383,14 +401,15 @@ def build(out,files,fixes):
         paths.append(dict(name=t.name,stars=int(t.stars),kind='climb' if t.kind=='climb' else 'loop',to=[],steep=round(float(np.degrees(np.arctan(t.steep)))),mud=t.mud,pits=t.pits,pts=[[round(float(a),2),round(float(b),2),round(float(c),2)] for a,b,c in zip(t.P[:,0],t.y,t.P[:,1])],id=t.id,named='tool' if t.auto else 'owner',region=t.region,things=[[o['kind'],round(o['s'],1),o['half'],o['level'],o['key']] for o in t.things]+[['deck',round((a+b)/2,1),round((b-a)/2,1),1,'b%d'%i] for i,(a,b) in enumerate(t.span)]))
     j,i=np.nonzero(G.mud); blocks=sorted({(int(a),int(b)) for e in (0,1) for f in (0,1) for a,b in zip((i-e).clip(0)//8,(j-f).clip(0)//8)})
     K.save(out,m.info,m.H.astype('f4'),m.surf); open(out+'/mud.bin','wb').write(zlib.compress(np.round(G.mud/FULL*255).astype('u1').tobytes(),9)); np.array(B.stones,'<f4').reshape(-1,4).tofile(out+'/rocks.bin')
-    dump=lambda f,v: open(out+'/'+f,'w').write(json.dumps(v,separators=(',',':'))); dump('world.json',dict(about='Made by tools/bigtrails.py. Do not edit by hand',paths=paths,pools=pools,mud_full=FULL,mud_blocks=[list(b) for b in blocks],trails=[],fords=[])); dump('side.json',dict(about='Side trails of this map, for the game. The same numbers as in data/side.json',pay=SIDE['pay'],marks=SIDE['marks'],near=SIDE['near'])); dump('obstacles.json',dict(about='Made by tools/bigtrails.py. Rocks: shape number, place, turn, size.',rocks=B.rocks,fixed=B.fixed,spots=[],places=[],clear=[],gardens=[],tires=B.tires,loose=B.loose))
+    dump=lambda f,v: open(out+'/'+f,'w').write(json.dumps(v,separators=(',',':'))); dump('world.json',dict(about='Made by tools/bigtrails.py. Do not edit by hand',paths=paths,pools=pools,mud_full=FULL,mud_blocks=[list(b) for b in blocks],mud_kinds=G.kinds,trails=[],fords=[])); dump('side.json',dict(about='Side trails of this map, for the game. The same numbers as in data/side.json',pay=SIDE['pay'],marks=SIDE['marks'],near=SIDE['near'])); dump('obstacles.json',dict(about='Made by tools/bigtrails.py. Rocks: shape number, place, turn, size.',rocks=B.rocks,fixed=B.fixed,spots=[],places=[],clear=[],gardens=[],tires=B.tires,loose=B.loose))
     text=report(T,plain,m,did,notes,lost,[l for l in mine if l['short']],renamed,G); open(out+'/trails_report.txt','w').write(text); print(text); print('%d trails, %.1f km, %d rocks, %d fixed logs, %d soft and %d loose tires, %d squares of mud -> %s'%(len(T),sum(t.len for t in T)/1000,len(B.rocks),len(B.fixed),len(B.tires),len(B.loose),len(blocks),out))
 # ---------- what the owner reads
 def tell(o):
     s=PL.KINDS[o['kind']]['say']; z=o.get('size')
-    if o['kind']=='mud': return '%s, %d m long and %d cm deep'%('deep mud' if z['deep']>=.38 else 'mud',z['long'],round(z['deep']*100))
+    if o.get('name') in('puddle','puddle_thick','muddy_water'): return '%s, %d cm deep'%({'puddle':'thick puddle','puddle_thick':'very thick puddle'}.get(o['name'],'muddy water'),round(z['deep']*100))
+    if o['kind']=='mud': return '%s, %d m long and %d cm deep'%('deep sticky mud' if o.get('name')=='sticky' else 'deep mud' if z['deep']>=.38 else 'mud',z['long'],round(z['deep']*100))
     if o['kind']=='ford': return 'water crossing, %d m wide and %d cm deep'%(z['long'],round(z['deep']*100))
-    if o['kind'] in('mudhole','tirepit','logtrap'): return s+', %d cm deep'%round(z['deep']*100)
+    if o['kind'] in('mudhole','splash','tirepit','logtrap'): return s+', %d cm deep'%round(z['deep']*100)
     big={4:'very big ',3:'big '}.get(o['level'],'') if o['kind'] in('garden','ledge','ledges','jumble','gully','log','logwall') and o['slope']<.3 and not o['small'] else ''; return big+s
 def report(T,plain,m,did,notes,lost,short,renamed,G):
     out=['YOUR TRAILS ON THE BIG MAP','']; todo=[]; roads=Map(MAIN)
