@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.24 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.25 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.24.zip | Full source of 0.24 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.25.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.25 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -48,6 +48,8 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.22: Share in the big map drawing screen (share_plan.gd): sends trails as a GitHub report, copies them as text, adds a friend's trails. The M map is plain again: green, orange, red, no tags (the owner found colors and signs too much to read; keep it simple). Big map row on the Map editor page
 - 0.23: new pause menu (pause_page.gd): 8 buttons in three groups, Settings and Tools one step away, a Main menu button, a card with truck and progress. Garage columns keep their width (controller names are longer and pushed the minus under the trucks), and the truck stands on its wheels while the garage is open. New pause buttons go in Settings or Tools, not on the first page
 - 0.24: draw a trail by driving it on the big map (trail_pen.gd, main.pen): P or D-pad left starts, again for the page to finish or leave a note, R backs up. The owner approved the main roads as they are. Six agents work on branches bigplay, bigtrails, mapkit, qa, polish, looks (rules in SWARM.md on the build machine)
+- 0.25: all menus look like the pause menu (menu_kit.gd, one file per page: title_page, garage_page, trailers_page, settings_pages, saves_page, together_page; approved by the owner). 15 bugs found by playing with two players (qa_test.gd). What a friend's game or file sends is checked, saves are written whole with a .bak (guard_test.gd; `--guard` makes harmful files: never run it on the owner's PC). A third smaller and much faster: map files are packed as pictures (tools/pack_map.py), solid shapes without nodes, sound sets that are not chosen stay out of the exe (exclude_filter in export_presets.cfg goes with data/sounds.json). Trees, buildings and fuel pumps can be placed in the map editor. Pay by stars: easy work pays less, hard trails a lot more, the whole way to owning everything takes about as long as before (tools/econ.py plays it through; the owner asked for a harder start that is not grindy, and wants to feel it)
+- Waiting for the owner's pick: branches sound3 (sound page), plants (25 trees, 25 bushes, off until data/plants.json says use), stones (rocks and logs), worldlook (sky, water, ground), looks (places and trucks), mud3 (four kinds of mud), jobs2 (new objectives), steam (joining by friends list, off)
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
 
 ## Direction
@@ -110,6 +112,7 @@ The owner's brother reports problems with the button in the game. They are issue
 - Bumping, towing and rescues: --crew=host and --crew=ADDRESS
 - Tires and pits: --side --only=pits. A film: --film with --write-movie
 - Side trails: --side. Drive every one: --side --only=drive [--from= --to= --truck= --back --stock]. How steep each truck climbs: --side --only=steep. Pictures: --sidepics=FOLDER
+- Menus: --menus. Bugs: --qa, two players in one program: --qa2=both --real. Costs: --cost=drive|maps|fps (add --big). Freezes: --perf (with graphics)
 - Rocks and logs: --rocks, --logs2=host with --logs2=ADDRESS. Mud and water: --wet (ruts only: --wet=ruts, two players: --mud2=host --port=N, wait for READY, then --mud2=127.0.0.1:N --port=N, freezes: --perf=mud). Objectives and money: --jobs (takes minutes), --jobs2=host with --jobs2=ADDRESS
 - The six trailers and The Tiller: --haul --only=fleet. Two players on The Tiller: --seat2=host with --seat2=ADDRESS
 - The trailer: --haul, and --haul2=host with --haul2=ADDRESS

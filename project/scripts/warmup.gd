@@ -11,7 +11,7 @@ var finished := false
 var _bar: ColorRect
 var _text: Label
 var _stage: Node3D
-var _seen := {}
+static var _seen := {}
 static var kept := []           # materials drawn here stay in memory: when the last one of a kind goes, the card forgets it
 var _show := []                 # what to draw: small nodes, not in the tree yet
 
@@ -64,8 +64,8 @@ func _gather(n: Node) -> void:
 	if n is GeometryInstance3D: _keep(n)
 	for c in n.get_children(): _gather(c)
 func _keep(g: GeometryInstance3D) -> void:
-	if g is Label3D: if _seen.has("label %s %s" % [g.no_depth_test, g.billboard]): return
-	elif not (g is MeshInstance3D or g is MultiMeshInstance3D or g is CPUParticles3D): return
+	if g is Label3D and _seen.has("label %s %s" % [g.no_depth_test, g.billboard]): return
+	if not (g is Label3D or g is MeshInstance3D or g is MultiMeshInstance3D or g is CPUParticles3D): return
 	if g is Label3D: _seen["label %s %s" % [g.no_depth_test, g.billboard]] = true; var l := Label3D.new(); l.text = "A"; l.billboard = g.billboard; l.no_depth_test = g.no_depth_test; l.fixed_size = g.fixed_size; l.pixel_size = g.pixel_size; l.outline_size = g.outline_size; l.shaded = g.shaded; l.double_sided = g.double_sided; _show.append(l); return
 	var mesh: Mesh = g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else g.mesh if not g is MultiMeshInstance3D else null
 	if mesh == null: return
@@ -108,7 +108,9 @@ func _extras() -> Array:
 		func(): return JobArt.ribbon(Color.ORANGE), func(): return JobArt.trunk(3.0, 0.3), func(): return JobArt.mud(main.world, at, 0.0), func(): return JobArt.rack(Vector2.ONE), func(): return JobArt.sacks()])
 	out.append(func():      # packs of others in the map editor are tinted
 		var n := Node3D.new(); var a := MeshInstance3D.new(); a.mesh = BoxMesh.new(); a.material_override = RockModel.mat(); a.material_overlay = MapLayer.tint(); n.add_child(a); var b := MultiMeshInstance3D.new(); b.multimesh = MultiMesh.new(); b.multimesh.transform_format = MultiMesh.TRANSFORM_3D; b.multimesh.mesh = BoxMesh.new(); b.material_override = RockModel.mat(); b.material_overlay = MapLayer.tint(); n.add_child(b); var c := MeshInstance3D.new(); c.mesh = BoxMesh.new(); c.material_override = main.world.tree_mat; n.add_child(c); return n)
+	out.append(func(): return MapProps.sample())      # buildings of map packs
 	out.append(func(): return VehicleGlb.samples()); out.append(func(): return VehicleShare.sample(_stage, main))      # what the vehicle editor can bring in later
+	out.append(func(): var l := Label3D.new(); l.text = "A"; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.no_depth_test = true; l.fixed_size = true; l.pixel_size = 0.0011; l.outline_size = 10; return l)      # the name over a friend's truck
 	for k in ["clods", "chunks", "slop", "spray", "drips", "steam"]: out.append(func(): return WetFx._particles(k))
 	if not main.world.bare: out.append(func(): return PlankSign.build({"planks": [{"text": "A", "arrow": "both", "tag": str(main.world.data.trails[0].name)}]}, main.signs))      # typed signs of map packs
 	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "bare", "leaf", "sign", "murk", "road_line", "road_line_hidden"]: out.append(func():

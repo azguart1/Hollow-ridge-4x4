@@ -184,7 +184,7 @@ func leave() -> void:
 	if on: jobs.alone(_id)
 	on = false; hosting = false; players.clear(); snaps.clear(); lag.clear(); trip.clear(); _count += 1
 	for id in ghosts: ghosts[id].free()
-	ghosts.clear(); run = _empty()
+	ghosts.clear(); run = _empty(); _old = _empty()
 	if was: main.end_trail()
 func _drop(why: String) -> void:
 	report.end(why); var was := on; leave(); note = why
@@ -193,13 +193,23 @@ func _drop(why: String) -> void:
 func _empty() -> Dictionary: return {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
 
 # ---------- who is here
+static func _int(v) -> int: return int(v) if JobLibrary.whole(v) else 0
+## Is this the state of a run, as the host sends it? A trail or checkpoint that is not there would be an error on every frame.
+func good_run(r: Dictionary) -> bool:
+	for k in ["trail", "gate", "by", "helps", "id", "of"]: if not r.get(k) is int or r[k] < 0: return false
+	for k in ["who", "here"]: if not r.get(k) is Array or r[k].size() > MAX or not r[k].all(func(x): return x is int): return false
+	if not r.get("done") is bool or not r.get("assist") is bool or not r.get("twist") is String or not r.get("state") is String or not r.state in ["", "gather", "count", "go"]: return false
+	if not r.get("got") is Dictionary or not r.got.values().all(func(x): return JobLibrary.whole(x)): return false
+	var n: int = main.world.data.trails.size()
+	if r.trail >= maxi(n, 1): return false
+	return r.state == "" and not r.done or n > 0 and r.gate < main.gates_of(r.trail).size() + int(r.state == "")
 static func clean(i: Dictionary) -> Dictionary:
 	var card := str(i.get("card", "")).left(VehicleShare.MAX + 1); var truck_id := VehicleShare.take(str(i.get("truck", "")), card)      # a truck we may not have
 	var up := {}; var theirs = i.get("up", {})
 	if theirs is Dictionary:
-		for k in Truck.UPGRADES: up[k] = clampi(int(theirs.get(k, 0)), 0, Truck.UPGRADES[k].costs.size())
-	var nm := str(i.get("name", "")).strip_edges().replace("\n", " ").left(16)
-	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": int(i.get("paint", 0)), "tag": str(i.get("tag", "")).left(16), "card": card if truck_id.begins_with("guest_") else ""}
+		for k in Truck.UPGRADES: up[k] = clampi(_int(theirs.get(k)), 0, Truck.UPGRADES[k].costs.size())
+	var nm := MapPacks.text(str(i.get("name", "")), 16)
+	return {"name": nm if nm != "" else "Driver", "truck": truck_id, "up": up, "paint": _int(i.get("paint")), "tag": str(i.get("tag", "")).left(16), "card": card if truck_id.begins_with("guest_") else ""}
 @rpc("any_peer", "call_remote", "reliable")
 func _hello(v: String, info: Dictionary) -> void:
 	if not hosting: return
@@ -224,7 +234,10 @@ func _hello(v: String, info: Dictionary) -> void:
 func _refused(why: String) -> void: if not on: _drop.call_deferred(why.left(120))
 func _share_players() -> void: _apply_players(players); _players.rpc(players)
 @rpc("authority", "call_remote", "reliable")
-func _players(p: Dictionary) -> void: _apply_players(p)
+func _players(p: Dictionary) -> void:
+	if p.size() > MAX or not p.keys().all(func(id): return id is int and p[id] is Dictionary): return
+	for id in p: p[id] = clean(p[id])
+	_apply_players(p)
 func _apply_players(p: Dictionary) -> void:
 	var first := not on
 	if first and not hosting: jobs.joining()
@@ -282,12 +295,15 @@ func _send() -> void:
 	f.append(crew.pull); f.append(t.fuel)
 	_state.rpc(Time.get_ticks_msec(), f, int(t.lights_on) | int(t.winch_on) << 1 | int(t.winch_on and t.winching) << 2 | int(t.flooded) << 3 | int(t.roped) << 4, t.hook)
 	haul.send()
+## Numbers from another PC that we can work with.
+static func sound(f: PackedFloat32Array) -> bool:
+	for x in f: if not is_finite(x) or absf(x) > 100000.0: return false
+	return true
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func _state(ms: int, f: PackedFloat32Array, flags: int, hook: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not on or not ghosts.has(id) or f.size() != 35: return
-	for x in f:
-		if not is_finite(x): return
+	if not sound(f) or Quaternion(f[3], f[4], f[5], f[6]).length() < 0.5: return      # a turn of nothing would make the whole truck not a number
 	var now := Time.get_ticks_msec(); var d := float(now - ms)
 	lag[id] = d if not lag.has(id) else minf(lag[id] + 0.05, d)      # the quickest message seen; creeps up so it can follow a slower route
 	if not snaps.has(id): snaps[id] = []
@@ -352,7 +368,7 @@ func _physics_process(dt: float) -> void:
 func _process(dt: float) -> void:
 	if on: _dress_ghosts()
 @rpc("authority", "call_remote", "reliable")
-func _clock(h: float, uses_fuel: bool) -> void: main.hour = fmod(absf(h), 24.0); fuel_on = uses_fuel
+func _clock(h: float, uses_fuel: bool) -> void: main.hour = fmod(absf(h), 24.0) if is_finite(h) else main.hour; fuel_on = uses_fuel
 func set_hour(h: float) -> void:
 	main.hour = h
 	if hosting: _clock.rpc(h, main.settings.fuel)
@@ -443,7 +459,7 @@ func _check() -> void:
 	if run.state == "go" and run.here.size() >= run.who.size():
 		run.gate += 1; run.here = []
 		for id in run.who: var tag: String = jobs.tag_of(id); run.got[tag] = int(run.got.get(tag, 0)) + 1
-		if run.gate >= main.gates_of(run.trail).size(): run.state = ""; run.done = true; jobs.trail_receipt(run)
+		if run.gate >= main.gates_of(run.trail).size(): run.state = ""; run.done = true; jobs.trail_receipt(run); if run.twist != "no_winch" or not run.who.has(1): jobs.twist_done(run.trail, run.twist)      # the host may not have been in it
 	_share_run()
 ## Somebody lost the connection in the middle of a run and is back: they carry on with the group, and the checkpoints they missed still count.
 func _back_again(id: int) -> void:
@@ -458,13 +474,14 @@ func _lent_hand() -> void:
 	if hosting and run.state == "go" and run.who.has(_sender()): run.assist = true
 func _share_run() -> void: _run.rpc(run); _apply_run(run)
 @rpc("authority", "call_remote", "reliable")
-func _run(r: Dictionary) -> void: _apply_run(r)
+func _run(r: Dictionary) -> void: if good_run(r): _apply_run(r)
 var _old := _empty()
 func _apply_run(r: Dictionary) -> void:
 	var old := _old; _old = r.duplicate(true); run = r if hosting else r.duplicate(true)
 	if not on: return
 	var was: bool = old.state != "" and old.who.has(me()); var now: bool = r.state != "" and r.who.has(me())
 	if r.state == "count" and old.state != "count": go_at = Time.get_ticks_msec() + 3000; if now: main.snd.click.play()
+	if now and not was and main.trail >= 0: main.end_trail()      # we were on a trail by ourselves: the group's one takes its place
 	if now and r.state in ["gather", "count"] and not was: main.line_up(r.trail, r.who.find(me()), r.twist)
 	if now and r.state == "go" and main.trail < 0:
 		main.begin_trail(r.trail, r.twist)
@@ -477,9 +494,10 @@ func _apply_run(r: Dictionary) -> void:
 	if r.state == "gather" and old.state != "gather" and not now: main.snd.chime.play()
 
 var test_step := 0              # only the test driver uses this, to keep two copies in step
+static func testing() -> bool: return not OS.get_cmdline_user_args().is_empty()      # nobody can fill our memory through these in a real game
 @rpc("any_peer", "call_remote", "reliable")
-func _test_step(n: int) -> void: test_step = maxi(test_step, n)
+func _test_step(n: int) -> void: if testing(): test_step = maxi(test_step, n)
 @rpc("any_peer", "call_remote", "reliable")
-func _test_spot(a: Vector3, b: Vector3) -> void: set_meta("spot", [a, b])
+func _test_spot(a: Vector3, b: Vector3) -> void: if testing(): set_meta("spot", [a, b])
 @rpc("any_peer", "call_remote", "reliable")
-func _test_list(l: PackedFloat32Array) -> void: set_meta("list", l)
+func _test_list(l: PackedFloat32Array) -> void: if testing(): set_meta("list", l)

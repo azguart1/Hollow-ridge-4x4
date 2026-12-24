@@ -4,7 +4,13 @@ class_name SharePlan
 const HEAD := "HRT1:"
 const TAIL := ":END"
 const MOST := 2000000
+# what one message may hold. Far more than anybody draws; without it a small text could keep the game busy for hours
+const MOST_LINES := 2000
+const MOST_POINTS := 50000
+const MOST_LONG := 1000000.0      # metres of all lines together
+const MOST_MARKS := 1000        # of each kind
 const LINK_MOST := 6000          # a longer web address is refused by some browsers and by GitHub
+const PAGE_MOST := 65000         # GitHub takes no longer report than 65,536 letters
 const ME := "user://roads_me.txt"
 const REPO := "https://github.com/azguart1/Hollow-ridge-4x4/issues/new"
 
@@ -61,12 +67,24 @@ static func unpack(s: String) -> Dictionary:
 		var pts := []; var x := 0.0; var y := 0.0
 		for k in range(0, l[5].size() - 1, 2):
 			if not RoadPlan._num(l[5][k]) or not RoadPlan._num(l[5][k + 1]): break
-			x += l[5][k]; y += l[5][k + 1]; pts.append([x / 10.0, y / 10.0])
+			x = clampf(x + l[5][k], -1e5, 1e5); y = clampf(y + l[5][k + 1], -1e5, 1e5); pts.append([x / 10.0, y / 10.0])
 		L.append({"id": l[0], "kind": kinds[clampi(int(l[1]), 0, kinds.size() - 1)], "name": str(l[2]), "who": str(l[3]), "by": str(l[4]), "points": pts})
+	if too_much(L, [d.get("crossings"), d.get("places"), d.get("notes")]): return {}
 	return {"map": d.map, "who": d.who.left(12), "by": RoadPlan._str(d.get("by"), 24), "drawing": JSON.stringify({"format": "hollow_ridge_roads", "lines": L, "crossings": d.get("crossings"), "places": d.get("places"), "notes": d.get("notes")})}
+## More than the map screen can work with? Lines as in RoadPlan, and the lists of marks.
+static func too_much(L: Array, marks: Array) -> bool:
+	if L.size() > MOST_LINES or marks.any(func(m): return m is Array and m.size() > MOST_MARKS): return true
+	var many := 0; var far := 0.0
+	for l in L:
+		many += l.points.size()
+		if many > MOST_POINTS: return true
+		for i in range(1, l.points.size()): far += Vector2(l.points[i][0] - l.points[i - 1][0], l.points[i][1] - l.points[i - 1][1]).length()
+	return far > MOST_LONG
 ## Puts a friend's trails into this drawing. What he sent before is replaced, what we drew stays as it is.
 static func add(plan: RoadPlan, d: Dictionary, who: String) -> Dictionary:
-	var other := RoadPlan.new(plan.world); other.take(d.drawing); var b := base(plan.world); var n := {"new": 0, "changed": 0, "gone": 0, "marks": 0}; var sent := {}
+	var other := RoadPlan.new(plan.world)
+	if not other.take(d.drawing): return {"new": 0, "changed": 0, "gone": 0, "marks": 0}      # not a drawing: his older trails stay
+	var b := base(plan.world); var n := {"new": 0, "changed": 0, "gone": 0, "marks": 0}; var sent := {}
 	for l in other.lines:
 		sent[l.id] = true; var o = _find(plan.lines, l.id)
 		if is_main(l):

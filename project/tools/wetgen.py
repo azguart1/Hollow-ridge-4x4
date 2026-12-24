@@ -3,6 +3,7 @@ Run:  python3 tools/wetgen.py [folder with the untouched map files]     (worldge
 Only the ground, the ground colours, the creek, the grass and the map picture change. Trees, rocks, landmarks, crates and
 where trails run stay exactly as they were; the check at the end proves it."""
 import numpy as np, json, sys, os
+from pack_map import heights
 from scipy import ndimage as nd
 from PIL import Image
 N=1024; S=2.0; HALF=(N-1)*S/2
@@ -10,7 +11,7 @@ src=sys.argv[1] if len(sys.argv)>1 else 'data'
 W=json.load(open(src+'/world.json'))
 if 'fords' in W: sys.exit('These map files already have their mud and fords. Point this at untouched ones from worldgen.py.')
 M=json.load(open('data/wet.json'))['map']; LAKE=W['water']; FULL=M['mud_full']
-H0=np.fromfile(src+'/height.bin','<f4').reshape(N,N).astype(float); H=H0.copy()
+H0=heights(src+'/height.bin').astype(float); H=H0.copy()
 SP=np.array(Image.open(src+'/splat.png')).astype(float)/255
 ax=np.arange(N)*S-HALF; Z,X=np.meshgrid(ax,ax,indexing='ij')
 def hat(A,x,z): return nd.map_coordinates(A,[np.atleast_1d((np.asarray(z,float)+HALF)/S),np.atleast_1d((np.asarray(x,float)+HALF)/S)],order=1,mode='nearest')

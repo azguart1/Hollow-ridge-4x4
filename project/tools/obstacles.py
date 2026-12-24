@@ -3,6 +3,7 @@ Run from the project folder: python3 tools/obstacles.py      (add --shapes to on
 Reads data/obstacle_types.json, height.bin and world.json. Writes data/rock_shapes.json and data/obstacles.json.
 It never changes the terrain, so run it again whenever the terrain changed."""
 import numpy as np, json, sys
+from pack_map import heights
 from scipy.spatial import ConvexHull
 T=json.load(open('data/obstacle_types.json'))
 
@@ -45,7 +46,7 @@ for s in SH: print('%-10s %d hull points, top %.2f'%(s['id'],len(s['hull']),s['v
 if '--shapes' in sys.argv: sys.exit()
 
 # ---------- the map
-N=1024; S=2.0; HALF=(N-1)*S/2; W=json.load(open('data/world.json')); HM=np.fromfile('data/height.bin','<f4').reshape(N,N); WATER=W['water']
+N=1024; S=2.0; HALF=(N-1)*S/2; W=json.load(open('data/world.json')); HM=heights('data/height.bin'); WATER=W['water']
 from PIL import Image
 MUD=np.asarray(Image.open('data/splat.png').convert('RGB'))[...,1]/255.
 def H(x,z):

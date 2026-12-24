@@ -87,6 +87,17 @@ func penned() -> void:
 		var x: float = pen._at.x + 4.0; var z: float = pen._at.y; main.truck.global_position = Vector3(x, main.world.height(x, z) + 1.0, z); main.truck.freeze = true; await get_tree().physics_frame; await get_tree().physics_frame
 	main.truck.freeze = false; main.look.jump(0, 0); await get_tree().physics_frame; await get_tree().physics_frame; ok("teleporting ends it", not pen.on() and P.lines.size() == n + 2); pen.start(); await ed.open(); ok("so does the drawing screen", not pen.on() and ed.on); ed.undo(); ok("Undo there takes the last trail out", P.lines.size() <= n + 1, "%d" % (P.lines.size() - n)); ed.to_menu()
 	# the controller
+	# an evening's worth of trails, and a long one being driven: drawing it may not make the game stutter
+	m._go(); for k in 40: P.lines.append({"id": "eve%d" % k, "kind": "trail", "name": "", "points": range(60).map(func(q): return [k * 60.0 - 1200.0 + 9.0 * sin(q * 0.7), q * 18.0 - 500.0])})
+	for q in P.lines: ed._facts_of(q)
+	pen.start(); for q in 330: pen.line.points.append([-1500.0 + q * 2.8, 800.0 + 40.0 * sin(q * 0.05)])
+	ed._changed(pen.line); var worst_ := [1e9, 1e9]
+	for q in 9:      # the best of nine: other programs may be busy
+		pen.line.points.append([-560.0 + q * 3.0, 800.0]); var t0 := Time.get_ticks_usec(); ed._changed(pen.line); worst_[0] = minf(worst_[0], (Time.get_ticks_usec() - t0) / 1000.0); t0 = Time.get_ticks_usec(); pen.save_bit(); worst_[1] = minf(worst_[1], (Time.get_ticks_usec() - t0) / 1000.0)
+	ok("drawing a long trail costs little on each step", worst_[0] < 8.0 and worst_[1] < 8.0, "%.1f ms for the line, %.1f ms to keep it" % worst_)
+	pen._written(); pen.save_bit(); pen._written(); var gone_ := RoadPlan.new(main.world); gone_.take(ed.plan.text()); gone_.lines.pop_back(); ok("after a crash the trail comes back", TrailPen.bring_back(gone_) and gone_.lines[-1].id == pen.line.id and gone_.lines[-1].points.size() == pen.line.points.size())
+	pen.finish(); ok("and only then", not FileAccess.file_exists(TrailPen.BIT)); pen.start(); for q in 12: pen.line.points.append([q * 3.0, 40.0 + q * 3.0])
+	main._notification(NOTIFICATION_WM_CLOSE_REQUEST); var kept_ := RoadPlan.new(main.world); kept_.take(FileAccess.get_file_as_string(RoadEditor.AUTO)); ok("closing the window finishes the trail and keeps all of it", not pen.on() and Vector2(kept_.lines[-1].points[-1][0], kept_.lines[-1].points[-1][1]).distance_to(Vector2(33, 73)) < 15.0, str(kept_.lines[-1].points[-1])); P.lines = P.lines.filter(func(q): return not str(q.id).begins_with("eve")); m._open("title")
 	m._go(); main.using_pad = true; var e_ := InputEventJoypadButton.new(); e_.button_index = JOY_BUTTON_DPAD_LEFT; e_.pressed = true; main._unhandled_input(e_); ok("D-pad left starts one", pen.on()); main._unhandled_input(e_); ok("and opens the page", m.page == "pen"); m.pad_button(JOY_BUTTON_B); ok("B goes on driving", not m.is_open() and pen.on()); main.to_title(); ok("the title ends it", not pen.on() and m.page == "title")
 	print("ROADS PEN DONE %d bad" % bad); get_tree().quit(int(bad > 0))
 ## Two people draw, send, and end up with the same trails.
@@ -116,6 +127,8 @@ func sharing() -> void:
 		for q in 40: pts.append([k * 40.0 - 1200.0 + randf() * 20.0, q * 25.0 - 500.0 + randf() * 9.0])
 		big.lines.append({"id": "b%d" % k, "kind": "trail", "name": "Trail %d" % k, "points": pts})
 	var c2 := SharePlan.pack(big, "aaaaaaaaaa", "Ben"); var u2 := SharePlan.link(c2, "Ben", 60); ok("60 long trails fit in one report, by pasting", c2.length() < 60000 and u2.length() < 1000 and u2.contains("Ctrl%2BV") and not SharePlan.fits(c2, "Ben", 60), "%d letters" % c2.length()); var B2 := RoadPlan.new(w); B2.take(FileAccess.get_file_as_string(w.folder + "/main_roads.json")); ok("and come back whole", SharePlan.add(B2, SharePlan.unpack(c2), me_).new == 60)
+	for k in 60: P.lines.append({"id": "long%d" % k, "kind": "trail", "name": "Long \"%d\" <b> & \\ 山" % k, "points": range(400).map(func(q): return [snappedf(k * 60.0 - 1800.0 + randf() * 9.0, 0.1), snappedf(q * 9.0 - 1800.0 + randf() * 6.0, 0.1)])})
+	await press("Share"); ed.sent_to = ""; await press("Send on GitHub (needs a free account)"); ok("far too long for GitHub is said, not sent", ed.sent_to == "" and "too much" in ed._asking.note.text, "%d letters" % ed.sent.length()); await press("Copy as text, to paste in Discord or a message"); var c3 := SharePlan.unpack(ed.sent); ok("as text it is whole, odd names too", not c3.is_empty() and "山" in c3.drawing and ed._asking.note.text.begins_with("Copied")); await press("Close"); for k in 60: P.lines.pop_back()
 	ok("the pack list leaves whole maps out", MapPacks.list().all(func(p): return not str(p.id).begins_with("bigcountry")) and MapPacks.list().any(func(p): return p.id == "penny_loop")); ok("everything started from the main roads", n0 >= 30 and gone_id.begins_with("main"))
 	print("ROADS SHARE DONE %d bad" % bad); get_tree().quit(int(bad > 0))
 ## A truck drives every road that is cut in: --bigroads=drive --from=A --to=B

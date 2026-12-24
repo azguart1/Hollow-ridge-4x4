@@ -49,13 +49,15 @@ static func read_root(root: String, into: Dictionary) -> void:
 		else: into[t.id] = t
 
 ## The model as a scene, or null. Models that came with the game are imported; others are read straight from the .glb.
+## Never load() anything outside the game: a .import file beside somebody's model can make that open a scene with a script in it.
 static func open_model(file: String) -> Node:
-	if ResourceLoader.exists(file, "PackedScene"):
+	if ours(file):
 		var p := load(file) as PackedScene
 		return p.instantiate() if p else null
 	var st := GLTFState.new(); var doc := GLTFDocument.new()
 	if not lone_glb(file) or doc.append_from_file(file, st) != OK: print("Truck model %s cannot be read" % file); return null
 	return doc.generate_scene(st)
+static func ours(file: String) -> bool: return file.begins_with("res://") and ResourceLoader.exists(file, "PackedScene")
 ## A .glb may point at other files. Ours must carry everything inside.
 static func lone_glb(file: String) -> bool:
 	var f := FileAccess.open(file, FileAccess.READ)
@@ -129,7 +131,7 @@ class Reader:
 		if d.has("kit"): t.kind = "kit"; t.kit = VehicleKit.read(self, group(d, "kit")); auto = VehicleKit.places(t) if wrong == "" else {}
 		elif file.begins_with("game:"): VehicleFiles.borrow(self, t, file.trim_prefix("game:"))      # the body of one of our own trucks
 		elif file != file.get_file() or not file.ends_with(".glb") or not file.is_valid_filename(): no("\"model\" must be the name of a .glb in the same folder")
-		elif not (ResourceLoader.exists(dir.path_join(file), "PackedScene") or FileAccess.file_exists(dir.path_join(file))): no("the model %s is not there" % file)
+		elif not (TruckLibrary.ours(dir.path_join(file)) or FileAccess.file_exists(dir.path_join(file))): no("the model %s is not there" % file)
 		if t.kind == "model" and not t.has("model"): t.model = dir.path_join(file); VehicleGlb.read(self, d, t, dir)
 		t.comes = {}; var fitted := group(d, "comes_with")      # upgrades it leaves the shop with
 		for k in fitted: if UPGRADES.has(k) and k != "hook": t.comes[k] = int(num(fitted, k, 0, UPGRADES[k]))

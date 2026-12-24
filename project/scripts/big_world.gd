@@ -49,8 +49,17 @@ var _grass_mat: ShaderMaterial
 var _look := 0
 
 static func exists(f: String) -> bool: return FileAccess.file_exists(f + "/map.json") and FileAccess.file_exists(f + "/height.bin")
+var _read := {}                  # files that were unpacked ahead of time
 func _bytes(f: String, size: int) -> PackedByteArray:
-	var b := FileAccess.get_file_as_bytes(folder + "/" + f); return b.decompress(size, FileAccess.COMPRESSION_DEFLATE)
+	if _read.has(f) and _read[f] is PackedByteArray: var b: PackedByteArray = _read[f]; _read.erase(f); return b
+	return unpack(FileAccess.get_file_as_bytes(folder + "/" + f), size)
+## zlib, or the same bytes as a lossless picture (tools/pack_map.py): less than half the size.
+static func unpack(b: PackedByteArray, size: int) -> PackedByteArray:
+	if b.slice(0, 4) != PackedByteArray([82, 73, 70, 70]): return b.decompress(size, FileAccess.COMPRESSION_DEFLATE)
+	var i := Image.new()
+	if i.load_webp_from_buffer(b) != OK: return PackedByteArray()
+	if i.get_data_size() != size and i.get_format() == Image.FORMAT_RGB8 and i.get_width() * i.get_height() * 4 == size: i.convert(Image.FORMAT_RGBA8)      # nothing see-through in it: that part is left out
+	return i.get_data()
 func _picture(b: PackedByteArray, w: int, f: Image.Format, mips := false) -> ImageTexture:
 	var i := Image.create_from_data(w, w, false, f, b)
 	if mips: i.generate_mipmaps()
@@ -87,6 +96,8 @@ func load_map(f: String) -> bool:
 	info = d; n = int(d.cells); wn = int(d.water_cells); half = (n - 1) * S * 0.5; return true
 func build() -> void:
 	bare = true; fog = 0.00022; var t0 := [Time.get_ticks_usec()]; var lap := func(what: String): took[what] = (Time.get_ticks_usec() - t0[0]) / 1000.0; t0[0] = Time.get_ticks_usec()
+	var files := [["height.bin", n * n * 4], ["surface.bin", n * n * 3], ["look_a.bin", wn * wn * 4], ["look_b.bin", wn * wn * 4], ["level.bin", wn * wn * 4], ["flow.bin", wn * wn * 4], ["water.bin", wn * wn * 4]]
+	var got := []; got.resize(files.size()); WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(i): got[i] = _bytes(files[i][0], files[i][1]), files.size(), -1, true)); for i in files.size(): _read[files[i][0]] = got[i]
 	var raw := _bytes("height.bin", n * n * 4); h = raw.to_float32_array(); surf = _bytes("surface.bin", n * n * 3); levels = _bytes("water.bin", wn * wn * 4).to_float32_array(); flow = _bytes("flow.bin", wn * wn * 4); lap.call("read")
 	if h.size() != n * n or surf.size() != n * n * 3 or levels.size() != wn * wn or flow.size() != wn * wn * 4: push_error("The map in %s is damaged" % folder); return
 	height_tex = _picture(raw, n, Image.FORMAT_RF); splat = Image.create_empty(N, N, false, Image.FORMAT_RGB8); paths = Image.create_empty(4, 4, false, Image.FORMAT_R8); lap.call("height picture")
@@ -112,8 +123,7 @@ func _sheet(cells: int, step: int, skirt: float) -> ArrayMesh:
 	var k := cells / step; var v := PackedVector3Array(); var ix := PackedInt32Array(); var nr := PackedVector3Array(); var w := k + 3
 	for z in range(-1, k + 2):
 		for x in range(-1, k + 2): v.append(Vector3(clampi(x, 0, k) * step * S, -skirt if x < 0 or z < 0 or x > k or z > k else 0.0, clampi(z, 0, k) * step * S)); nr.append(Vector3.UP)
-	for z in w - 1:
-		for x in w - 1: var a := z * w + x; ix.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+	ix = World.weave(w)
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_INDEX] = ix
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return m
 
@@ -122,13 +132,39 @@ func _wet() -> void:
 	weather = Weather.new(); weather.setup(self, r.rain); river = BigRiver.new(); add_child(river); river.setup(self, r.water); mud = Mud.new(); add_child(mud); mud.setup(self, r.mud); add_child(weather)
 	water_mat = ShaderMaterial.new(); water_mat.shader = load("res://shaders/water_big.gdshader"); water_mat.set_shader_parameter("heights", height_tex); water_mat.set_shader_parameter("cells", float(n)); river.mats = [water_mat]
 	water_mat.set_shader_parameter("level", _picture(_bytes("level.bin", wn * wn * 4), wn, Image.FORMAT_RF)); var ft := _picture(flow, wn, Image.FORMAT_RGBA8); water_mat.set_shader_parameter("flow", ft); mats[0].set_shader_parameter("flow", ft)
-	var sheet := _sheet(BIG, 2, 0.0)
-	for t in info.get("water_tiles", []):
-		var i := MeshInstance3D.new(); i.mesh = sheet; i.material_override = water_mat; var c := Vector3(t[0] * BIG * S - half, 0, t[1] * BIG * S - half); var lo := 1e9; var hi := -1e9
+	var list: Array = info.get("water_tiles", []); var wetness := Image.create_from_data(wn, wn, false, Image.FORMAT_RGBA8, flow); wetness.generate_mipmaps(); _damp = wetness.get_data().slice(wetness.get_mipmap_offset(1), wetness.get_mipmap_offset(2)); _made.resize(list.size())
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_water_sheet.bind(list), list.size(), -1, true)); _damp = PackedByteArray()
+	for at in list.size():
+		var t: Array = list[at]; var sheet := ArrayMesh.new()
+		if _made[at].is_empty(): continue
+		sheet.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _made[at]); var i := MeshInstance3D.new(); i.mesh = sheet; i.material_override = water_mat; var c := Vector3(t[0] * BIG * S - half, 0, t[1] * BIG * S - half); var lo := 1e9; var hi := -1e9
 		for z in range(int(t[1]) * 64, mini(int(t[1]) * 64 + 64, wn), 2):
 			for x in range(int(t[0]) * 64, mini(int(t[0]) * 64 + 64, wn), 2): var l := levels[z * wn + x]; if l > -900.0: lo = minf(lo, l); hi = maxf(hi, l)
 		if hi < lo: lo = 0.0; hi = 500.0
 		i.position = c; i.custom_aabb = AABB(Vector3(0, lo - 3, 0), Vector3(BIG * S, hi - lo + 6, BIG * S)); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i)
+	_made = []
+
+var _damp: PackedByteArray       # squares of 8 m: is there water in it
+var _made := []
+## The water of one tile, only where there is some. The shader throws away what is further than 3 m from it, so a whole sheet was two thirds for nothing.
+func _water_sheet(at: int, list: Array) -> void:
+	var m := wn / 2; var q := BIG / 4; var ox := int(list[at][0]) * q; var oz := int(list[at][1]) * q; var v := PackedVector3Array(); var nr := PackedVector3Array(); var ix := PackedInt32Array(); var side := 2.0 * S
+	for z in q:
+		var from := -1
+		for x in q + 1:
+			var yes := false
+			if x < q:
+				for dz in range(maxi(oz + z - 1, 0), mini(oz + z + 2, m)):
+					for dx in range(maxi(ox + x - 1, 0), mini(ox + x + 2, m)): if _damp[(dz * m + dx) * 4 + 3] > 0: yes = true; break
+					if yes: break
+			if yes and from < 0: from = x
+			if not yes and from >= 0:      # one strip: two rows of squares
+				var b := v.size(); var w := (x - from) * 2 + 1
+				for r in 3: for k in w: v.append(Vector3((from * 2 + k) * side, 0.0, (z * 2 + r) * side)); nr.append(Vector3.UP)
+				for r in 2: for k in w - 1: var a := b + r * w + k; ix.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+				from = -1
+	if ix.is_empty(): _made[at] = []; return
+	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_INDEX] = ix; _made[at] = arr
 
 # ---------- what follows the camera and the trucks
 func _process(_dt: float) -> void:
@@ -197,7 +233,7 @@ func _solid_trees(k: Vector2i) -> StaticBody3D:
 	for t in all:
 		var s := snappedf(t[3], 0.1)
 		if not _rounds.has(s): var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0; _rounds[s] = cy
-		var c := CollisionShape3D.new(); c.shape = _rounds[s]; c.position = Vector3(t[0], t[1] + 1.6, t[2]) - b.position; b.add_child(c)
+		solid(b, _rounds[s], Transform3D(Basis.IDENTITY, Vector3(t[0], t[1] + 1.6, t[2]) - b.position))
 	add_child(b); return b
 
 # ---------- trees and grass
@@ -233,15 +269,16 @@ func show_woods(yes: bool) -> void:
 	for k in _grass_at: if _grass_at[k]: _grass_at[k].visible = yes
 func _woods_want(p: Vector3) -> void:
 	if not _woods_on or p.y > 1900.0: return
-	if _tasks.size() > 5: return
+	if _tasks.size() >= _most: return
 	if _list_task >= 0:
 		if not WorkerThreadPool.is_task_completed(_list_task): return
 		WorkerThreadPool.wait_for_task_completion(_list_task); _list_task = -1; _queue = _listed
 	elif _asked.distance_to(p) > (24.0 if _queue.is_empty() else 70.0): _asked = p; _list_task = WorkerThreadPool.add_task(_list_woods.bind(p, _how.duplicate())); return
-	while _tasks.size() < 6 and not _queue.is_empty():
+	while _tasks.size() < _most and not _queue.is_empty():
 		var q: Array = _queue.pop_front()
 		if not _tasks.has(q[1]): _tasks[q[1]] = WorkerThreadPool.add_task(_grow.bind(q[1], q[2]))
 var _list_task := -1
+var _most := 6                   # squares made at the same time in the background
 var _listed := []
 ## In the background too: which squares of forest are missing, or are too coarse or too fine for how far away they are.
 func _list_woods(p: Vector3, had: Dictionary) -> void:
@@ -281,8 +318,9 @@ func _grow_grass(k: Vector2i) -> void:
 		if _level(x, z) > y - 0.05 and s != 6: continue
 		var w := 0.6 + (_mix(q, k.x, k.y) & 255) / 255.0 * 0.75; _put(b, x - ox, y - 0.03, z - oz, x * 5.0, w * 1.3, w)
 	_lock.lock(); _done.append(["grass", k, 0, [b]]); _lock.unlock()
-func _grass_want(p: Vector3) -> void:
-	if not _woods_on or _tasks.size() > 8 or p.y > height(p.x, p.z) + 70.0: return
+func _grass_want(p: Vector3) -> bool:      # true: nothing is missing
+	if not _woods_on or p.y > height(p.x, p.z) + 70.0: return true
+	if _tasks.size() > _most + 2: return false
 	var c := Vector2i(floori(p.x / GRASS), floori(p.z / GRASS)); var made := 0
 	for r in 4:
 		for z in range(-r, r + 1):
@@ -290,11 +328,12 @@ func _grass_want(p: Vector3) -> void:
 				var k := c + Vector2i(x, z)
 				if maxi(absi(x), absi(z)) != r or _grass_at.has(k): continue
 				_grass_at[k] = null; _tasks[["g", k]] = WorkerThreadPool.add_task(_grow_grass.bind(k)); made += 1
-				if made > 5: return
+				if made > 5: return false
 	for k in _grass_at.keys():
 		if maxi(absi(k.x - c.x), absi(k.y - c.y)) > 5 and not _tasks.has(["g", k]):
 			if _grass_at[k]: _grass_at[k].queue_free()
 			_grass_at.erase(k)
+	return made == 0
 func _many(mesh: Mesh, b: PackedFloat32Array, m: Material, at: Vector3, shadow: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = b.size() / 12; mm.buffer = b; var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.material_override = m; i.position = at; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; i.visible = _woods_on; add_child(i); return i
 func _show_done(most := 3) -> void:
@@ -326,9 +365,13 @@ func settle(p: Vector3) -> void:
 	solid_near(true)
 	if _list_task >= 0: WorkerThreadPool.wait_for_task_completion(_list_task); _list_task = -1
 	_asked = Vector3(1e9, 0, 0); _queue = []
-	for r in 900:
-		follow(p, _tiles.size()); _show_done(60); OS.delay_msec(2)
-		if r > 24 and _list_task < 0 and (_asked == p or not _woods_on or p.y > 1900.0) and _queue.is_empty() and _tasks.is_empty() and _done.is_empty(): break
+	follow(p, _tiles.size()); _dropped = Vector3(1e9, 0, 0); _woods_drop(p); _most = 48      # nobody is watching: let every core work
+	for r in 5000:
+		_woods_want(p); var grown := _grass_want(p); _show_done(200)
+		if _list_task < 0 and (_asked == p or not _woods_on or p.y > 1900.0) and _queue.is_empty() and grown and _tasks.is_empty() and _done.is_empty(): break
+		if _list_task >= 0: WorkerThreadPool.wait_for_task_completion(_list_task); _list_task = -1; _queue = _listed
+		elif not _tasks.is_empty() and _done.is_empty(): _wait(_tasks.keys()[0])
+	_most = 6
 func _exit_tree() -> void:
 	if _list_task >= 0: WorkerThreadPool.wait_for_task_completion(_list_task); _list_task = -1
 	for k in _tasks.keys(): _wait(k)

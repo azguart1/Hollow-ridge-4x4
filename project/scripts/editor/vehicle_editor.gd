@@ -82,7 +82,6 @@ func leave(quiet := false) -> void:
 	if _alone: main.hour = _keep.hour; w.weather._want = _keep.rain[0]; w.weather.falling = _keep.rain[1]; w.weather.wetness = _keep.rain[2]; w.weather._show(); main._daylight(); w.weather.dim(main.sun, main.sky, main.env)
 	VehicleFiles.settle(main)      # the truck being driven may have been changed or deleted
 	if quiet: pass
-	elif _from == "title": menu.show_title()
 	else: PausePage.tools(menu)
 ## Esc, B and the Back buttons.
 func back() -> void:

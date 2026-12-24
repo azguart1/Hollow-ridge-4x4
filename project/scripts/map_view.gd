@@ -18,7 +18,7 @@ func _process(dt: float) -> void:
 	queue_redraw()
 var jumping := false            # opened from the dev tools: a click takes us there
 func mark(at: Vector2) -> void:
-	if jumping: var g_: Vector2 = at * main.world.half * 2 - Vector2.ONE * main.world.half; DevTools.jump(main, Vector3(g_.x, main.world.height(g_.x, g_.y), g_.y), main.truck.global_rotation.y); main.snd.click.play(); main.menu.back(); return
+	if jumping: var g_: Vector2 = at * main.world.half * 2 - Vector2.ONE * main.world.half; DevTools.jump(main, Vector3(g_.x, main.world.height(g_.x, g_.y), g_.y), main.truck.global_rotation.y); main.snd.click.play(); main.menu.shut(); return
 	var best := {}; var near := 19.0      # on or next to an objective: follow that one
 	for j in main.jobs.open(): var d := (to(main.jobs.of(j).spot(j)) - (_r().position + at * _r().size)).length(); if d < near: near = d; best = j
 	if not best.is_empty(): main.waypoint = null; main.signs.guide.follow(-1); main.jobs.track(0 if main.jobs.tracked == best.id else best.id); main.snd.click.play(); return

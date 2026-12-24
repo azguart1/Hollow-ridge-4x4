@@ -333,8 +333,11 @@ func duo() -> void:
 	var meet := func(n: int) -> bool: net._test_step.rpc(n); return await bot.until(func(): return net.test_step >= n, 90.0)
 	var near_ := trail(2, 58, 82); var far_ := trail(2, 183, 211); bot.active = true; main.settings.fuel = false; var t: Truck
 	if host: main.menu._go(); bot.active = true; fit({}); t = main.truck; t.mode = 1; await at(near_[0][0], near_[0][1], near_[1][0], near_[1][1]); await drive(near_, 5.0, 45.0); main.menu.show_together(); await pause.call(0.3); main.menu._host(); print("Sam: READY")
-	else: main.menu.show_together(); await pause.call(0.3); net.join(bot.arg("mud2"))
-	tell.call("connects", await bot.until(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 120.0)); bot.active = true
+	else:
+		main.menu.show_together()
+		for k in 60:      # Sam drives his ruts first, and hosts after that
+			await pause.call(2.0); net.join(bot.arg("mud2")); if await bot.until(func(): return net.on or net.joining <= 0.0, 20.0) and net.on: break
+	tell.call("connects", await bot.until(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 300.0)); bot.active = true
 	if not net.on: get_tree().quit(); return
 	t = main.truck; await meet.call(1)
 	if host:      # the ruts from before Ben came

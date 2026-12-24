@@ -29,9 +29,12 @@ static func words(r: TruckLibrary.Reader, d: Dictionary, k: String, most := 160)
 
 static func money() -> Dictionary:
 	var d := read(ROOTS[0] + "/money.json"); var r := TruckLibrary.Reader.new(); var o := {}
-	for k in [["multiplier", 0.0, 100.0, 1.0], ["round", 1, 1000, 50], ["condition_cap", 0.0, 5.0, 0.5], ["fresh", 0.1, 5.0, 1.25], ["repeat", 0.0, 1.0, 0.5], ["first_finish", 0, 100000, 300], ["first_gold", 0, 100000, 200], ["first_of_type", 0, 100000, 200], ["help_share", 0.0, 1.0, 0.1], ["help_most", 0, 100000, 150], ["give_back", 0, 10, 2]]: o[k[0]] = r.num(d, k[0], k[1], k[2], k[3])
+	for k in [["multiplier", 0.0, 100.0, 1.0], ["round", 1, 1000, 50], ["condition_cap", 0.0, 5.0, 0.5], ["fresh", 0.1, 5.0, 1.25], ["repeat", 0.0, 1.0, 0.5], ["first_of_type", 0, 100000, 100], ["start", 0, 100000, 200], ["place", 0, 100000, 200], ["crate", 0, 100000, 100], ["help_share", 0.0, 1.0, 0.1], ["help_most", 0, 100000, 150], ["give_back", 0, 10, 2]]: o[k[0]] = r.num(d, k[0], k[1], k[2], k[3])
 	o.rate = d.get("rate", []); o.grades = d.get("grades", [])
-	if not (o.rate is Array and o.rate.size() == 4 and o.rate.all(func(x): return x is float and x >= 0.0)): r.no("\"rate\" needs four numbers"); o.rate = [120.0, 135.0, 150.0, 170.0]
+	if not (o.rate is Array and o.rate.size() == 4 and o.rate.all(func(x): return x is float and x >= 0.0)): r.no("\"rate\" needs four numbers"); o.rate = [70.0, 110.0, 175.0, 260.0]
+	for k in [["first_finish", [150.0, 450.0, 1100.0, 2000.0]], ["first_gold", [100.0, 250.0, 600.0, 1000.0]]]:      # by stars: easy trails pay little, hard ones a lot
+		o[k[0]] = d.get(k[0], [])
+		if not (o[k[0]] is Array and o[k[0]].size() == 4 and o[k[0]].all(func(x): return x is float and x >= 0.0)): r.no("\"%s\" needs four numbers" % k[0]); o[k[0]] = k[1]
 	if not (o.grades is Array and o.grades.size() == 3 and o.grades.all(func(x): return x is float and x >= 0.0)): r.no("\"grades\" needs three numbers"); o.grades = [0.6, 0.8, 1.0]
 	o.conditions = {}; var c := r.group(d, "conditions")
 	for k in c: o.conditions[k] = r.num(c, k, 0.0, 5.0)

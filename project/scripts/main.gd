@@ -104,23 +104,46 @@ func _ready() -> void:
 
 # ---------- saving
 func fresh() -> Dictionary:
-	return {"money": 400, "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "have": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "ways": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
+	return {"money": int(Pay.D.start), "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "have": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "ways": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
 		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
 func path(n: int) -> String: return "user://save%d.json" % n
-func used(n: int) -> bool: return FileAccess.file_exists(path(n))
-func peek(n: int) -> Dictionary:
-	var d = JSON.parse_string(FileAccess.get_file_as_string(path(n))) if used(n) else null
+const SPARE := ".bak"           # the save as it was one save earlier, for when the PC goes off in the middle of writing
+func used(n: int) -> bool: return FileAccess.file_exists(path(n)) or FileAccess.file_exists(path(n) + SPARE)
+func peek(n: int) -> Dictionary: return _read(n)
+## A save as it is on the disk, on top of a new game. A damaged file gives the one before it, and anything in it that cannot be is left out.
+func _read(n: int) -> Dictionary:
 	var s := fresh()
-	if d is Dictionary: s.merge(d, true)
+	for end in ["", SPARE]:
+		var d = VehicleFiles.json(FileAccess.get_file_as_string(path(n) + end)) if FileAccess.file_exists(path(n) + end) else null
+		if d is Dictionary: s.merge(_sound(d), true); break
 	s.truck = Truck.known(s.truck); return s
+func _sound(d: Dictionary) -> Dictionary:
+	var plain := fresh(); var out := {}; var num := func(v) -> bool: return JobLibrary.whole(v)
+	for k in d: if not plain.has(k) or typeof(d[k]) == typeof(plain[k]) or num.call(d[k]) and num.call(plain[k]): out[k] = d[k]
+	var keep := func(k: String, good: Callable) -> void:      # only the entries that are what they should be
+		if out.get(k) is Array: out[k] = out[k].filter(good)
+		elif out.get(k) is Dictionary: for q in out[k].keys(): if not good.call(out[k][q]): out[k].erase(q)
+	for k in ["paint", "fuel", "jobs", "mastery", "sides", "crates", "paid"]: keep.call(k, num)
+	for k in ["trails", "ways"]: keep.call(k, func(v): return v is Dictionary)
+	for k in ["up", "have"]: keep.call(k, func(v): return v is Dictionary and v.values().all(num))
+	for k in ["owned", "trailers", "found", "flags"]: keep.call(k, func(v): return v is String)
+	keep.call("recent", func(v): return v is Array and v.size() == 2); return out
 func keep_settings() -> void:
 	settings.slot = slot
 	if slot == 0: return
 	var f := FileAccess.open(SETTINGS, FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(settings))
+## A save that was whole beside the old one when the game stopped, just before it took its place.
+func _rescue() -> void:
+	for n in range(1, SLOTS + 1):
+		var f := path(n) + ".new"
+		if FileAccess.file_exists(f) and not FileAccess.file_exists(path(n)) and VehicleFiles.json(FileAccess.get_file_as_string(f)) is Dictionary: DirAccess.rename_absolute(f, path(n))
 ## First start: read the settings, or bring the one old save over as Save 1.
 func _startup() -> void:
-	if OS.get_cmdline_user_args().size() > 0: slot = 0; DirAccess.remove_absolute(path(0)); return      # tests start clean, whatever the last one left behind
+	if OS.get_cmdline_user_args().size() > 0:
+		slot = 0; for end in ["", SPARE]: DirAccess.remove_absolute(path(0) + end)
+		return      # tests start clean, whatever the last one left behind
+	_rescue()
 	if FileAccess.file_exists(SETTINGS):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
 		if d is Dictionary: settings.merge(d, true)
@@ -139,24 +162,22 @@ func open_slot(n: int) -> void:
 	else: new_game()
 	keep_settings()
 func delete_slot(n: int) -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(path(n)))
+	for end in ["", SPARE, ".new"]: if FileAccess.file_exists(path(n) + end): DirAccess.remove_absolute(ProjectSettings.globalize_path(path(n) + end))
 	if n != slot: return
 	for k in range(1, SLOTS + 1):
 		if used(k): open_slot(k); return
 func _load() -> void:
-	save = fresh()
-	if used(slot):
-		var d = JSON.parse_string(FileAccess.get_file_as_string(path(slot)))
-		if d is Dictionary:
-			var plain := fresh()
-			for k in d: if not (plain.get(k) is Array or plain.get(k) is Dictionary) or typeof(d[k]) == typeof(plain[k]): save[k] = d[k]
-	save.truck = Truck.known(save.truck); Shop.tidy(save)
+	if FileAccess.file_exists(path(slot)) and not VehicleFiles.json(FileAccess.get_file_as_string(path(slot))) is Dictionary: DirAccess.copy_absolute(path(slot), path(slot) + ".damaged")      # the next save would write over it
+	save = _read(slot); Shop.tidy(save)
 	hour = save.hour
 func store() -> void:
 	if bot and bot.active or editor or world.bare: return      # looking at a bare map changes nothing in the save
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
-	var f := FileAccess.open(path(slot), FileAccess.WRITE)
-	if f: f.store_string(JSON.stringify(save))
+	var p := path(slot); var text := JSON.stringify(save); var f := FileAccess.open(p + ".new", FileAccess.WRITE)      # whole or not at all: the old one stays until the new one is there
+	if f: f.store_string(text); f.close()
+	if FileAccess.get_file_as_string(p + ".new") != text: push_warning("The game could not be saved"); return
+	if FileAccess.file_exists(p): DirAccess.rename_absolute(p, p + SPARE)
+	DirAccess.rename_absolute(p + ".new", p)
 func new_game() -> void:
 	save = fresh()
 	hour = 9.0; truck.damage = 0.0; _tank(); end_trail(); waypoint = null
@@ -372,12 +393,12 @@ func _discover() -> void:
 	for i in world.data.landmarks.size():
 		var l: Dictionary = world.data.landmarks[i]
 		if not save.found.has(l.name) and Vector2(l.pos[0] - p.x, l.pos[2] - p.z).length() < 24.0:
-			save.found.append(l.name); save.money += 400; snd.fanfare.play(); hud.toast("Discovered: " + l.name, "+$400   %d of %d places found" % [save.found.size(), world.data.landmarks.size()], 5.0); store()
+			save.found.append(l.name); save.money += int(Pay.D.place); snd.fanfare.play(); hud.toast("Discovered: " + l.name, "+$%d   %d of %d places found" % [int(Pay.D.place), save.found.size(), world.data.landmarks.size()], 5.0); store()
 	for i in world.crate_nodes.size():
 		var c: Node3D = world.crate_nodes[i]
 		if c.visible and save.crates.has(float(i)) or save.crates.has(i): c.visible = false
 		elif c.visible and c.position.distance_to(p) < 4.5:
-			c.visible = false; save.crates.append(i); save.money += 150; snd.chime.play(); hud.toast("Supply crate", "+$150   %d of %d crates" % [save.crates.size(), world.crate_nodes.size()]); store()
+			c.visible = false; save.crates.append(i); save.money += int(Pay.D.crate); snd.chime.play(); hud.toast("Supply crate", "+$%d   %d of %d crates" % [int(Pay.D.crate), save.crates.size(), world.crate_nodes.size()]); store()
 
 func target():
 	if trail >= 0: return rp(trail, gates[gate])
@@ -610,10 +631,13 @@ func change_map(folder: String, to_roads := false, to_wheel := false) -> void:
 ## From driving to the title screen. Everything is saved, and friends go on without us.
 func to_title() -> void:
 	if pen: pen.finish()
-	quit_trail(); store(); net.leave(); waypoint = null; truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; menu.show_title()
+	quit_trail(); store(); var stop := Time.get_ticks_msec() + 700
+	while net.in_run() and not net.hosting and Time.get_ticks_msec() < stop: await get_tree().process_frame      # until the host knows that we left the trail, or it would put us back on it when we join again
+	net.leave(); waypoint = null; truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; menu.show_title()
 func play() -> void:
 	state = "play"; get_tree().paused = false; Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	cam_pos = truck.global_position + truck.global_basis.z * 8 + Vector3.UP * 3; cam_look = truck.global_position
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and pen: pen.finish()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and truck and state == "play": store(); net.leave()

@@ -53,7 +53,7 @@ func kit() -> void:
 		for k in 1300: t.throttle = clampf((1.6 - t.speed()) * 0.9 + 0.25, 0.0, 1.0); t.steer_in = clampf(t.global_basis.z.signed_angle_to(Vector3(0, 0, 1), Vector3.UP) * 1.5, -1, 1); await get_tree().physics_frame
 	ok("it gets over the logs", z0_of(5) - t.global_position.z > 9.0, "%.1f m" % (z0_of(5) - t.global_position.z)); main.hud.queue_redraw(); await frames(2); main.store(); bot.active = false
 	ed.end_test(); await frames(3); ok("after it everything is as it was", main.truck == mine and mine.global_transform.is_equal_approx(at) and main.save.money == m0 and main.state == st and ed.mode == "edit" and ed.d.id == id and not FileAccess.file_exists(main.path(0)))
-	ed.leave(); ok("closing brings the title back", main.menu.page == "title" and main.state == "title" and main.cam.current and not Truck.TRUCKS.has(VehicleFiles.DRAFT) and mine.process_mode == Node.PROCESS_MODE_PAUSABLE)
+	ed.leave(); ok("closing goes back to Tools on the title screen", main.menu.page == "tools" and main.state == "title" and main.cam.current and not Truck.TRUCKS.has(VehicleFiles.DRAFT) and mine.process_mode == Node.PROCESS_MODE_PAUSABLE)
 func z0_of(i: int) -> float: return ed.yard.start(i)[0].z if ed.yard else 0.0
 ## Each line of each page, at both ends and in the middle.
 func every() -> void:
@@ -199,8 +199,8 @@ func zip() -> void:
 	DirAccess.copy_absolute(ProjectSettings.globalize_path(r[0]), ProjectSettings.globalize_path(VehicleFiles.IN + "/present.zip")); VehicleFiles.remove(d.id); ed.enter(); ok("the import folder is noticed", VehicleFiles.waiting() == ["present.zip"]); ed._take_waiting(); ok("and taken in with one button", Truck.TRUCKS.has(d.id) and VehicleFiles.waiting().is_empty(), ed.note); ed.leave(); clean()
 ## Deleting a truck somebody owns, drives and has parked outside.
 func gone() -> void:
-	main.new_game(); main.save.money = 30000; var d := VehiclePresets.make(2); VehicleFiles.save(d); var e := VehiclePresets.make(3); VehicleFiles.save(e); var m: Menu = main.menu; main.play(); m.page = ""; m.show_garage(); ok("the garage leads to your own trucks", m._buttons().any(func(b): return b.text.begins_with("Your own and Workshop trucks"))); VehicleGarage.show(m)
-	var mine := m._buttons().filter(func(b): return "[Own build]" in b.text); ok("they are marked, with a price", mine.size() == 2 and "$" in mine[0].text, str(mine.map(func(b): return b.text)))
+	main.new_game(); main.save.money = 30000; var d := VehiclePresets.make(2); VehicleFiles.save(d); var e := VehiclePresets.make(3); VehicleFiles.save(e); var m: Menu = main.menu; main.play(); m.page = ""; m.show_garage(); GaragePage.part = 1; m.show_garage(); ok("the garage leads to your own trucks", m._buttons().any(func(b): return b.text.begins_with("Your own and Workshop trucks"))); VehicleGarage.show(m)
+	var mine := m._buttons().filter(func(b): return "[Own build]" in MenuKit.words(b)); ok("they are marked, with a price", mine.size() == 2 and "$" in MenuKit.words(mine[0]), str(mine.map(MenuKit.words)))
 	for b in mine: if b.text.begins_with(d.name): b.pressed.emit(); break
 	ok("one can be bought and driven", main.save.truck == d.id and main.truck.id == d.id and int(main.save.money) == 30000 - int(d.price) and main.save.owned.has(d.id)); main.save.owned.append(e.id); main.net.haul.leave_it = true; main.net.haul.pick(e.id); main.save.truck = e.id; main.respawn_truck(true); ok("and another one parked outside", main.net.haul.parked != null and main.net.haul.parked.id == d.id); m.show_garage(); m.show_log(); Logbook.show(m); main.store(); var text := FileAccess.get_file_as_string(main.path(0))
 	m.show_pause(); ed.enter(); VehicleFiles.remove(d.id); VehicleFiles.remove(e.id); ed.leave(); ok("deleting both leaves you in the first truck", main.save.truck == "ridgeback" and main.truck.id == "ridgeback" and main.net.haul.parked == null and m.page == "tools"); await frames(10)
@@ -220,7 +220,9 @@ func pad() -> void:
 	var m: Menu = main.menu; var tap := func(b: int) -> void:
 		for down in [true, false]: var e := InputEventJoypadButton.new(); e.button_index = b; e.pressed = down; e.pressure = float(down); Input.parse_input_event(e); await frames(3)
 	var focus := func() -> Control: return get_viewport().gui_get_focus_owner()
-	m.show_title(); await frames(4); await tap.call(JOY_BUTTON_DPAD_DOWN)
+	m.show_title(); await frames(4)
+	for i in 9: if not (focus.call() is Button and focus.call().text == "Tools"): await tap.call(JOY_BUTTON_DPAD_DOWN)
+	await tap.call(JOY_BUTTON_A)
 	for i in 12: if not (focus.call() is Button and focus.call().text == "Vehicle editor"): await tap.call(JOY_BUTTON_DPAD_DOWN)
 	await tap.call(JOY_BUTTON_A); ok("from the title into the vehicle editor", ed.mode == "list" and m.page == "vehicles"); await tap.call(JOY_BUTTON_A); ok("A opens New truck", ed.mode == "new"); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_A); ok("down and A starts the second kit", ed.mode == "edit" and ed.d.name == "My crew hauler", str(ed.d.get("name"))); ok("the first line has the focus", focus.call() is VehicleRow)
 	for i in 2: await tap.call(JOY_BUTTON_DPAD_DOWN)
@@ -234,7 +236,7 @@ func pad() -> void:
 		var miss := all.filter(func(c): return not seen.has(c)); ok("everything on %s can be reached" % page, miss.is_empty(), "%d  %s" % [all.size(), str(miss.map(func(c): return c.get("text")))])
 	ed.page = "Shape"; ed.show_edit(); var yaw := ed.yaw; var mo := InputEventJoypadMotion.new(); mo.axis = JOY_AXIS_RIGHT_X; mo.axis_value = 1.0; Input.parse_input_event(mo); await frames(20); mo = mo.duplicate(); mo.axis_value = 0.0; Input.parse_input_event(mo); await frames(2); ok("the right stick looks around", absf(ed.yaw - yaw) > 0.2)
 	await tap.call(JOY_BUTTON_START); ok("Start begins the test drive", ed.mode == "test" and main.state == "test"); await steps(60); var gas := InputEventJoypadMotion.new(); gas.axis = JOY_AXIS_TRIGGER_RIGHT; gas.axis_value = 0.8; Input.parse_input_event(gas); var p: Vector3 = main.truck.global_position; await steps(240); gas = gas.duplicate(); gas.axis_value = 0.0; Input.parse_input_event(gas); ok("the trigger drives", main.truck.global_position.distance_to(p) > 3.0, "%.1f m" % main.truck.global_position.distance_to(p)); await tap.call(JOY_BUTTON_DPAD_RIGHT); ok("D-pad right goes to the hill", ed.lane == 1); await tap.call(JOY_BUTTON_DPAD_LEFT); ok("and left goes back", ed.lane == 0 and ed.mode == "test"); await tap.call(JOY_BUTTON_START); ok("Start brings the editor back", ed.mode == "edit" and main.state == "title" and m.page == "vehicles")
-	await tap.call(JOY_BUTTON_B); ok("B asks about saving", ed.mode == "ask"); await tap.call(JOY_BUTTON_A); ok("A saves it", ed.mode == "list" and VehicleFiles.folders().size() == 1, str(VehicleFiles.folders())); await tap.call(JOY_BUTTON_B); ok("B goes back to the title", m.page == "title" and ed.mode == ""); clean()
+	await tap.call(JOY_BUTTON_B); ok("B asks about saving", ed.mode == "ask"); await tap.call(JOY_BUTTON_A); ok("A saves it", ed.mode == "list" and VehicleFiles.folders().size() == 1, str(VehicleFiles.folders())); await tap.call(JOY_BUTTON_B); ok("B goes back to Tools", m.page == "tools" and ed.mode == ""); await tap.call(JOY_BUTTON_B); ok("and to the title", m.page == "title"); clean()
 ## A kit truck and a truck with its own model, each with a trailer behind it and a load in the back.
 func tow() -> void:
 	main.new_game(); var h: Haul = main.net.haul; ed.enter(); model("user://t.glb"); ed.new_from_model("user://t.glb"); ed.save(); var a: String = ed.d.id; ed.leave(); var e := VehiclePresets.make(1); VehicleFiles.save(e); DirAccess.remove_absolute("user://t.glb"); main.menu._go(); bot.active = true; main.save.trailers = ["car_hauler"]

@@ -24,8 +24,11 @@ void fragment() {
 	c = mix(c, vec3(0.86, 0.89, 0.93), smoothstep(235.0, 262.0, wp.y + w * 20.0) * smoothstep(0.55, 0.85, n.y + (f - 0.4) * 0.5));
 	c *= mix(0.7, 1.0, low);
 	// small bumps from the same picture, so near rocks do not look like plastic
-	float e = 0.02; vec3 t = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))); vec3 b = cross(n, t); float near = clamp(1.0 - length(VERTEX) / 45.0, 0.0, 1.0);
-	float dx = dot(tri(wp + t * e, a, 0.55), vec3(0.34)) - f; float dy = dot(tri(wp + b * e, a, 0.55), vec3(0.34)) - f;
-	n = normalize(n - (t * dx + b * dy) * 2.6 * near * (1.0 - moss * 0.6));
+	float near = clamp(1.0 - length(VERTEX) / 45.0, 0.0, 1.0);
+	if (near > 0.0) {      // further away there is nothing to see of them
+		float e = 0.02; vec3 t = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0))); vec3 b = cross(n, t);
+		float dx = dot(tri(wp + t * e, a, 0.55), vec3(0.34)) - f; float dy = dot(tri(wp + b * e, a, 0.55), vec3(0.34)) - f;
+		n = normalize(n - (t * dx + b * dy) * 2.6 * near * (1.0 - moss * 0.6));
+	}
 	ALBEDO = c; ROUGHNESS = 0.93; SPECULAR = 0.25; NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

@@ -108,7 +108,7 @@ func drive() -> void:
 		ok("the guide stays with a driven truck on %s" % S.trails[u].name, r.done and from >= 0 and log_.slice(from + 1).all(func(q): return q[1] > S.trails[u].pts.size() - 8 or q[0] == u), "%.0f s, %d crossings  %s" % [r.time, S.stops[u].size(), str(log_.map(func(q): return "%s from %d" % [S.trails[q[0]].name if q[0] >= 0 else "none", q[1]]))])
 	get_tree().physics_frame.disconnect(watch)
 func options() -> void:
-	main.menu.show_help(); await wait(2); var b: Array = main.menu._buttons().filter(func(b): return b.text.begins_with("Trail guide")); ok("a switch on the Controls page", b.size() == 1 and b[0].text == "Trail guide: on"); b[0].pressed.emit(); await get_tree().process_frame; ok("it turns the guide off", not main.signs.guide.on() and main.signs.guide.draw(main.hud, 0, 0, 0) == 0.0); main.menu._flip_guide(); ok("and on", main.signs.guide.on()); main.menu.back()
+	main.menu.show_options(); await wait(2); var b: Array = main.menu._buttons().filter(func(b): return b.text.begins_with("Trail guide")); ok("a switch on the Options page", b.size() == 1 and b[0].text == "Trail guide: on"); b[0].pressed.emit(); await get_tree().process_frame; ok("it turns the guide off", not main.signs.guide.on() and main.signs.guide.draw(main.hud, 0, 0, 0) == 0.0); main.menu._buttons().filter(func(q): return q.text.begins_with("Trail guide"))[0].pressed.emit(); ok("and on", main.signs.guide.on()); main.menu.back()
 	for p in [0, 4]: main.menu.log_page = p; main.menu.show_log(); await wait(2); ok("the Logbook shows the tags", main.menu.holder.find_children("*", "Control", true, false).filter(func(c): return c is TrailSigns.Icon).size() == [main.world.data.trails.size(), main.side.list.size()][int(p == 4)])
 	main.menu.back(); main.menu.back()
 

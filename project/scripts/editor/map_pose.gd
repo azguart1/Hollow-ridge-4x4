@@ -27,6 +27,10 @@ func points(o: Dictionary) -> PackedVector3Array:
 			return out
 		"tree": var r: float = 0.24 * o.s[0]; return PackedVector3Array([Vector3(-r, 0, 0), Vector3(r, 0, 0), Vector3(0, 0, -r), Vector3(0, 0, r), Vector3(0, 10.0 * o.s[0], 0)])
 		"board": return PackedVector3Array([Vector3.ZERO, Vector3.UP * 2.3])
+		"prop":
+			var b: Array = ed.box(o)
+			for i in 8: out.append(b[1] + b[0] * Vector3(1 if i & 1 else -1, 1 if i & 2 else -1, 1 if i & 4 else -1))
+			return out
 		"sign": var h := PlankSign.high(o) - 0.02; var w := 0.08 if o.has("planks") else 1.35; return PackedVector3Array([Vector3(-w, 0, 0), Vector3(w, 0, 0), Vector3(-1.35, h, 0), Vector3(1.35, h, 0)])
 	var b: Vector3 = ed.box(o)[0]; var tire: bool = b.y == b.z      # a tire has its axle along x, a log lies along z
 	for i in 12:
@@ -46,6 +50,12 @@ func put_share(o: Dictionary, s: float) -> void: var g := gaps(o); o.at[1] += -m
 func keep_out(o: Dictionary) -> void:
 	var g := gaps(o); var deep := LOOSE if o.k == "loose" else most(o) * (g.y - g.x)
 	if -g.x > deep: o.at[1] += -g.x - deep
+## Put a building down so that all of its foot touches the ground: on a slope it goes in on the high side. `more` pushes it further in, or below zero lifts it.
+func rest(o: Dictionary, more := 0.0) -> void:
+	var b: Array = ed.box(o); var turn := basis_of(o); var L := ed.layer; var y: float = L.top(o.at[0], o.at[2]) + o.at[1]; var hi := -1e9
+	if turn.y.y < 0.7: put_share(o, maxf(more, 0.0)); return      # lying on its side
+	for x in [-1.0, 1.0]: for z in [-1.0, 1.0]: var w: Vector3 = turn * (b[1] + b[0] * Vector3(x, -1, z)); hi = maxf(hi, y + w.y - L.top(o.at[0] + w.x, o.at[2] + w.z))
+	o.at[1] -= hi + more * b[0].y * 2.0; keep_out(o)
 func words(o: Dictionary) -> String:
 	var g := gaps(o); var s := -g.x / maxf(g.y - g.x, 0.01)
 	return "%d%% in, %d cm" % [roundi(s * 100.0), roundi(-g.x * 100.0)] if s > 0.004 else "raised %d cm" % roundi(g.x * 100.0) if g.x > 0.005 else "on the ground"
@@ -80,13 +90,17 @@ static func level(o: Dictionary) -> void:
 func level_all() -> void:
 	ed._each("level", func(o):
 		var s := share(o); level(o); put_share(o, minf(s, 0.0) if o.k == "loose" else s))
-func drop() -> void: ed._each("put on the ground", func(o): put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.025 if o.k == "tree" else 0.05))
+func drop() -> void:
+	ed._each("put on the ground", func(o):
+		if o.k == "prop": rest(o)
+		else: put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.025 if o.k == "tree" else 0.05))
 ## As nature leaves it: turned any way and partly in the ground.
 func wild(o: Dictionary, r: RandomNumberGenerator) -> void:
 	var yaw := Basis(Vector3.UP, r.randf() * TAU); var b := basis_of(o)
 	match o.k:
 		"rock": o.q = MapEditor.quat(Basis(Quaternion(r.randfn(), r.randfn(), r.randfn(), r.randfn() + 0.001).normalized()))
 		"tree": o.q = MapEditor.quat(yaw * Basis(Vector3.RIGHT, r.randfn(0.0, 0.07)))
+		"prop": o.q = MapEditor.quat(yaw * b); rest(o); return
 		"sign": o.q = MapEditor.quat(Basis(Vector3.UP, r.randf_range(-0.3, 0.3)) * b * Basis(Vector3.BACK, r.randf_range(-0.14, 0.14)) * Basis(Vector3.RIGHT, r.randf_range(-0.1, 0.1)))
 		_: level(o); b = basis_of(o); o.q = MapEditor.quat(yaw * Basis(Vector3.RIGHT, r.randf_range(-0.16, 0.16)) * Basis(Vector3.BACK, r.randf_range(-0.16, 0.16)) * b * (Basis(Vector3.BACK, r.randf() * TAU) if o.k == "log" else Basis()))
 	put_share(o, 0.0 if o.k in ["sign", "loose"] else 0.03 if o.k == "tree" else r.randf_range(0.12, 0.5) if o.k == "rock" else r.randf_range(0.05, 0.35))

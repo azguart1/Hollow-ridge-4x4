@@ -36,7 +36,7 @@ static func newer(a: String, b: String) -> bool:
 		if p != q: return p > q
 	return false
 func check() -> void:
-	var h := HTTPRequest.new(); h.timeout = 12.0; add_child(h); h.request_completed.connect(_checked.bind(h))
+	var h := HTTPRequest.new(); h.timeout = 12.0; h.body_size_limit = 4000000; add_child(h); h.request_completed.connect(_checked.bind(h))
 	if h.request(_test if _test != "" else LATEST, ["Accept: application/vnd.github+json", "User-Agent: HollowRidge4x4"]) != OK: h.queue_free()
 func _checked(result: int, code: int, _head: PackedStringArray, body: PackedByteArray, h: HTTPRequest) -> void:
 	h.queue_free()
@@ -51,22 +51,35 @@ func _checked(result: int, code: int, _head: PackedStringArray, body: PackedByte
 func progress() -> float: return clampf(float(_http.get_downloaded_bytes()) / maxf(_size, 1), 0, 1) if state == "loading" and _http else 0.0
 func start() -> void:
 	if not state in ["found", "failed"] or _url == "": return
-	state = "loading"; note = ""; _http = HTTPRequest.new(); _http.use_threads = true; _http.download_file = "user://update.zip"; add_child(_http); _http.request_completed.connect(_loaded)
-	if _http.request(_url, ["User-Agent: HollowRidge4x4"]) != OK: _fail("The download could not start.")
+	state = "loading"; note = ""; _http = HTTPRequest.new(); _http.use_threads = true; _http.download_file = "user://update.zip"; if _size > 0: _http.body_size_limit = _size
+	add_child(_http); _http.request_completed.connect(_loaded)
+	if _http.request(_url, ["User-Agent: HollowRidge4x4"]) != OK: _fail("The download could not start."); return
+	_watch(_http)
+## A download that stands still never ends by itself. After a minute without a byte it is called off, and can be tried again.
+var patience := 60.0            # tests are quicker
+func _watch(h: HTTPRequest) -> void:
+	var had := -1
+	while is_instance_valid(h) and h == _http and state == "loading":
+		if h.get_downloaded_bytes() == had: h.cancel_request(); _fail("The download stopped. Check the internet and try again."); return
+		had = h.get_downloaded_bytes(); await get_tree().create_timer(patience, true, false, true).timeout
 func _fail(why: String) -> void:
 	state = "failed"; note = why
 	if _http: _http.queue_free(); _http = null
+	if FileAccess.file_exists("user://update.zip"): DirAccess.remove_absolute(ProjectSettings.globalize_path("user://update.zip"))
 	main.menu.net_changed()
 func _loaded(result: int, code: int, _head: PackedStringArray, _body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200: _fail("The download stopped. Check the internet and try again."); return
 	if FileAccess.get_sha256("user://update.zip") != _sum: _fail("The download was damaged. Try again."); return
 	var z := ZIPReader.new()
 	if z.open("user://update.zip") != OK or not z.file_exists(EXE): _fail("The update file is not right. Tell whoever makes the game."); return
-	var data := z.read_file(EXE); z.close(); DirAccess.remove_absolute(ProjectSettings.globalize_path("user://update.zip"))
+	var data := z.read_file(EXE); z.close()
+	if data.size() < 1000 or data[0] != 0x4D or data[1] != 0x5A: _fail("The update file is not right. Tell whoever makes the game."); return      # every Windows program starts with MZ
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://update.zip"))
 	var fresh := game_file() + ".new"; var f := FileAccess.open(fresh, FileAccess.WRITE)
 	if f == null: _fail("Windows would not let the game write to its own folder. Move the game to the Desktop and try again."); return
 	f.store_buffer(data); var good := f.get_error() == OK; f.close()
-	if not good or data.size() < 1000: DirAccess.remove_absolute(fresh); _fail("The disk may be full."); return
+	f = FileAccess.open(fresh, FileAccess.READ); good = good and f != null and f.get_length() == data.size(); f = null      # the last piece is only written when the file closes
+	if not good: DirAccess.remove_absolute(fresh); _fail("The disk may be full."); return
 	_http.queue_free(); _http = null; state = "ready"; _swap(fresh)
 ## Put the new file where the old one was, then start it. The old one is kept until the new one has run.
 func _swap(fresh: String) -> void:

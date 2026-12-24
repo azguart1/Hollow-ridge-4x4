@@ -62,14 +62,20 @@ var _stamp := 0
 var kept := false               # it came from the file
 func _build(mine: int) -> void:
 	var t0 := Time.get_ticks_usec(); _stamp = stamp(); var d = FileAccess.open(KEPT, FileAccess.READ).get_var() if FileAccess.file_exists(KEPT) and OS.get_cmdline_user_args().find("--signs=bake") < 0 else null; kept = d is Dictionary and d.get("stamp") == _stamp; took.read = (Time.get_ticks_usec() - t0) / 1000.0
-	var job := WorkerThreadPool.add_task(_think)      # sums only, away from the picture
-	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(job); took.think = (Time.get_ticks_usec() - t0) / 1000.0
+	var job := WorkerThreadPool.add_task(_think); _jobs.append(job)      # sums only, away from the picture
+	while not WorkerThreadPool.is_task_completed(job):
+		await get_tree().process_frame
+		if not job in _jobs: return      # already on another map
+	WorkerThreadPool.wait_for_task_completion(job); _jobs.erase(job); took.think = (Time.get_ticks_usec() - t0) / 1000.0
 	if mine != _round: return
 	if kept: crossings = d.crossings; shared = d.shared; stops = d.stops; for u in trails.size(): trails[u].color = d.tags[u][0]; trails[u].shape = d.tags[u][1]; trails[u].ends = d.tags[u][2]
 	known = true; _paint()
 	if mine == _round: ready_ = true; built.emit()
 signal built
+var _jobs := []
+func _exit_tree() -> void:      # going to another map while the sums still run: without waiting the game crashed
+	for j in _jobs: WorkerThreadPool.wait_for_task_completion(j)
+	_jobs.clear()
 # ---------- sums: where trails meet, and who gets which tag
 func _think() -> void:
 	for u in trails.size():

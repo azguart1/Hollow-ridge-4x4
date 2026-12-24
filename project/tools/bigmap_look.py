@@ -4,7 +4,8 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw, ImageFont
 S=2.0
 COL=np.array([(122,128,80),(74,92,58),(146,142,134),(150,126,94),(212,190,142),(240,243,248),(88,100,68),(182,108,76),(164,158,146)],'f4')
-def _get(folder,f,t,shape): return np.frombuffer(zlib.decompress(open(folder+'/'+f,'rb').read()),t).reshape(shape)
+from pack_map import raw
+def _get(folder,f,t,shape): return np.frombuffer(raw(open(folder+'/'+f,'rb').read(),shape[2] if len(shape)>2 else 4),t).reshape(shape)
 def _put(folder,f,a,t): open(folder+'/'+f,'wb').write(zlib.compress(np.ascontiguousarray(a).astype(t).tobytes(),9))
 def load(folder):
     """The map's numbers, its heights (2 m cells), water level (4 m cells, -999 = none) and surface (kind, trees, road)."""

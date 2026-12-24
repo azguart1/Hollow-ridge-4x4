@@ -11,7 +11,6 @@ static func back(m: Menu) -> bool:
 	if not m.page in ["maps", "map_in"]: return false
 	said = ""
 	if m.page == "map_in": show(m)
-	elif m.main.state == "title": m.show_title()
 	else: PausePage.tools(m)
 	return true
 static func _small(b: Button, w: int) -> Button: b.custom_minimum_size.x = w; b.add_theme_font_size_override("font_size", 18); b.alignment = HORIZONTAL_ALIGNMENT_CENTER; return b
@@ -19,7 +18,7 @@ static func show(m: Menu) -> void:
 	var was := m._open("maps"); m._shade(0.86); var v := m._col(90, 46, 1000); m._label(v, "Map editor", 44, TITLE); var alone: bool = not m.main.net.on
 	m._label(v, "Build your own rocks, trails, mud and hills. What you build is a map pack: switch it on to play with it, or share it.", 20)
 	var top := HBoxContainer.new(); top.add_theme_constant_override("separation", 10); v.add_child(top); var list := MapPacks.list()
-	var first := m._btn(top, "New map pack", func(): said = ""; edit(m, MapPacks.fresh("My map pack %d" % (list.size() + 1))), alone); m._btn(top, "Import", func(): said = ""; show_import(m)); m._btn(top, "Combine packs", func(): said = ""; CombinePage.show(m)); m._btn(top, "Open folder", func(): DirAccess.make_dir_recursive_absolute(MapPacks.OWN); OS.shell_open(ProjectSettings.globalize_path(MapPacks.OWN))); m._btn(top, "Back", m.back)
+	var first := m._btn(top, "New map pack", func(): said = ""; edit(m, MapPacks.fresh("My map pack %d" % (list.size() + 1))), alone); m._btn(top, "Import", func(): said = ""; show_import(m), alone); m._btn(top, "Combine packs", func(): said = ""; CombinePage.show(m)); m._btn(top, "Open folder", func(): DirAccess.make_dir_recursive_absolute(MapPacks.OWN); OS.shell_open(ProjectSettings.globalize_path(MapPacks.OWN))); m._btn(top, "Back", m.back)
 	var note := m._label(v, said if said != "" else ("Opening the editor saves your game and puts your truck back at camp." if m.main.state == "play" else "") if alone else "You are playing with friends. Leave that game first to change map packs.", 19, AMB); note.custom_minimum_size.y = 26; note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for p in MapPacks.unsaved():      # the game stopped before these were ever saved
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); v.add_child(row); var l := m._label(row, "%s   was never saved" % p.name, 21, AMB); l.custom_minimum_size.x = 640; _small(m._btn(row, "Go on with it", func(): edit(m, MapPacks.read("%s/%s" % [MapPacks.AUTO, p.id]).pack, true), alone), 150); _small(m._btn(row, "Throw away", func(): MapPacks.erase(p.id, MapPacks.AUTO); show(m)), 150)
@@ -74,6 +73,7 @@ static func show_import(m: Menu) -> void:
 	(first if first else b).grab_focus(); _drops(m)
 static var _sure := ""
 static func bring(m: Menu, path: String) -> void:
+	if m.main.net.on: return      # a file dropped on the window: the map stays as it is while friends are on it
 	var got := MapPacks.import(path, _sure == path); _sure = ""
 	if got.wrong != "": said = "This cannot be used: " + got.wrong; show_import(m)
 	elif got.have: _sure = path; said = "You already have another version of this pack. Press its name again to put this one in its place."; show_import(m)

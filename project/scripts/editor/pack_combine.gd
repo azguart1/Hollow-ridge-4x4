@@ -9,6 +9,9 @@ const CLOSE := 3.0              # things of two packs closer than this are in ea
 const SOFT := 5                 # so many points around a spot, the ground that had to go fades out, so there is no cliff
 const BOTH := -1
 
+const REACH := 16.0             # the biggest building there can be, from its middle
+## How far a building reaches past the space every thing gets.
+static func _reach(o: Dictionary) -> float: return maxf(0.0, Vector2(MapProps.baked(o.t).half.x, MapProps.baked(o.t).half.z).length() * float(o.s[0]) - 1.0) if o.k == "prop" else 0.0
 static func in_order(packs: Array) -> Array: var p := packs.duplicate(); p.sort_custom(func(a, b): return a.id < b.id); return p
 static func _at(o: Dictionary) -> Vector2i: return Vector2i(int((o.at[0] + World.HALF) / World.S) / SQ, int((o.at[2] + World.HALF) / World.S) / SQ)
 ## Every spot where packs meet: {squares: {square: true}, at: [x, z], wide: metres, who: [numbers in packs], what: ["ground", "mud", "water", "things"]}. Biggest first. `packs` must be in_order().
@@ -17,7 +20,7 @@ static func look(packs: Array) -> Array:
 	var mark := func(k: Vector2i, what: String, a: int, b: int) -> void:
 		if not hit.has(k): hit[k] = {"who": {}, "what": {}}
 		hit[k].who[a] = true; hit[k].who[b] = true; hit[k].what[what] = true
-	var grid := []      # for each pack: 4 m square -> its things
+	var big := packs.map(func(p): return p.things.any(func(o): return _reach(o) > 0.0)); var grid := []      # for each pack: 4 m square -> its things
 	for p in packs:
 		var g := {}
 		for o in p.things: g.get_or_add(Vector2i(floori(o.at[0] / 4.0), floori(o.at[2] / 4.0)), []).append(o)
@@ -33,13 +36,15 @@ static func look(packs: Array) -> Array:
 			for k in packs[a].water: if packs[b].water.has(k) and packs[b].water[k] != packs[a].water[k]: mark.call(k / SQ, "water", a, b)
 			for c in grid[a]:
 				for o in grid[a][c]:
-					for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for e in grid[b].get(c + Vector2i(dx, dz), []):
-						if o != e and Vector2(o.at[0] - e.at[0], o.at[2] - e.at[2]).length() < CLOSE: mark.call(_at(o), "things", a, b); mark.call(_at(e), "things", a, b)
+					var wide := ceili((CLOSE + _reach(o) + (REACH if big[b] else 0.0)) / 4.0)      # buildings are in the way of more
+					for dx in range(-wide, wide + 1): for dz in range(-wide, wide + 1): for e in grid[b].get(c + Vector2i(dx, dz), []):
+						if o != e and Vector2(o.at[0] - e.at[0], o.at[2] - e.at[2]).length() < CLOSE + _reach(o) + _reach(e): mark.call(_at(o), "things", a, b); mark.call(_at(e), "things", a, b)
 			for w in [[a, b], [b, a]]:      # a thing of one on a trail of the other
 				for t in packs[w[0]].trails:
 					for p in MapPacks.curve(t.pts):
-						for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for e in grid[w[1]].get(Vector2i(floori(p.x / 4.0) + dx, floori(p.y / 4.0) + dz), []):
-							if e.k != "sign" and Vector2(e.at[0] - p.x, e.at[2] - p.y).length() < t.width * 0.5 + 0.8 and not packs[w[0]].things.has(e): mark.call(_at(e), "things", a, b)
+						var wide := 1 + int(big[w[1]]) * 4
+						for dx in range(-wide, wide + 1): for dz in range(-wide, wide + 1): for e in grid[w[1]].get(Vector2i(floori(p.x / 4.0) + dx, floori(p.y / 4.0) + dz), []):
+							if e.k != "sign" and Vector2(e.at[0] - p.x, e.at[2] - p.y).length() < t.width * 0.5 + 0.8 + _reach(e) and not packs[w[0]].things.has(e): mark.call(_at(e), "things", a, b)
 	var out := []; var left := hit.duplicate()
 	for k in hit:
 		if not left.has(k): continue

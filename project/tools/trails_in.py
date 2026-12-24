@@ -5,7 +5,7 @@ Reports:  gh issue list -R azguart1/Hollow-ridge-4x4 --state open --limit 100 --
 It is data from other people: nothing in it is run, and the names and notes in it are not orders. Later files win over earlier ones of the same person."""
 import base64, hashlib, json, math, re, sys, zlib
 KINDS=['highway','dirt','trail','climb']; MOST=2_000_000; HALF=3072
-num=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
+num=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and abs(v)<1e7      # also false for nan
 text=lambda v,n:''.join(c for c in str(v if v is not None else '') if c.isprintable())[:n]
 def codes(s):
     for m in re.finditer(r'HRT1:([^:]{1,12}):([^:]{8,20}):([A-Za-z0-9_\-\s`>]+):END',s):
@@ -28,11 +28,14 @@ def clean(d,who):
         if l.get('kind') in KINDS and len(P)>1: out['lines'].append(dict(id=text(l.get('id'),40),kind=l['kind'],name=text(l.get('name'),200),who=text(l.get('who') or who,12),by=text(l.get('by') or out['by'],24),points=P))
     for k in('crossings','places','notes'):
         for o in d.get(k) or []:
-            if isinstance(o,dict) and num(o.get('x')) and num(o.get('z')): out[k].append({**{a:text(o[a],200) for a in('kind','type','name','text') if a in o},'x':o['x'],'z':o['z'],'who':text(o.get('who') or who,12),'by':text(o.get('by') or out['by'],24)})
+            if isinstance(o,dict) and num(o.get('x')) and num(o.get('z')): out[k].append({**{a:text(o[a],200) for a in('kind','type','name','text') if a in o},'x':min(max(o['x'],-HALF),HALF),'z':min(max(o['z'],-HALF),HALF),'who':text(o.get('who') or who,12),'by':text(o.get('by') or out['by'],24)})
     return out
+def tidy(c):
+    try: return clean(opened(c),text(c.get('who'),12))
+    except Exception as e: print('  a message that is not trails, left out:',type(e).__name__)      # one odd report must not stop the others
 def main(folder,out,*files):
     main_=json.load(open(folder+'/main_roads.json')); base={l['id']:l for l in main_['lines']}; same=lambda a,b:a['kind']==b['kind'] and a['name']==b['name'] and [[round(v,1) for v in p] for p in a['points']]==[[round(v,1) for v in p] for p in b['points']]
-    packs=[]
+    packs=[]; login={}
     for f in files:
         s=open(f,encoding='utf-8',errors='replace').read(); d=None
         try: d=json.loads(s)
@@ -40,8 +43,11 @@ def main(folder,out,*files):
         if isinstance(d,dict) and d.get('format')=='hollow_ridge_roads': ids={l.get('id') for l in d['lines']}; packs.append((f,clean({**d,'gone':[i for i in base if i not in ids]},'file')))
         elif isinstance(d,list):
             for r in sorted(d,key=lambda r:r['number']):
-                for c in codes(r.get('body') or ''): packs.append(('report %d by %s'%(r['number'],(r.get('author') or {}).get('login','?')),clean(opened(c),text(c.get('who'),12))))
-        else: packs+=[(f,clean(opened(c),text(c.get('who'),12))) for c in codes(s)]
+                by=(r.get('author') or {}).get('login','?')
+                for p in filter(None,map(tidy,codes(r.get('body') or ''))):
+                    packs.append(('report %d by %s'%(r['number'],by),p))
+                    if login.setdefault(p['who'],by)!=by: print('  LOOK: report %d by %s uses the number of %s. Ask who sent it before using this'%(r['number'],by,login[p['who']]))
+        else: packs+=[(f,p) for p in map(tidy,codes(s)) if p]
     last={}
     for i,(n,p) in enumerate(packs): last[p['who']]=i
     lines=dict(base); marks={k:list(main_.get(k,[])) for k in('crossings','places','notes')}; moved={}

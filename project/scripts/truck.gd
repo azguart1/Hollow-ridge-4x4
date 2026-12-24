@@ -8,7 +8,7 @@ const UPGRADES := {
 	"engine": {"name": "Engine", "costs": [600, 1400, 3000], "about": "More power for hills"},
 	"tires": {"name": "Tires", "costs": [500, 1200, 2600], "about": "More grip in dirt, mud and snow"},
 	"lift": {"name": "Suspension lift", "costs": [700, 1500, 2800], "about": "More clearance and wheel travel"},
-	"lockers": {"name": "Diff lockers", "costs": [1600], "about": "Press L: wheels turn together in high range too"},
+	"lockers": {"name": "Diff lockers", "costs": [1600], "about": "Press L: wheels lock in high range too"},
 	"winch": {"name": "Winch", "costs": [1200], "about": "Hold F to pull yourself out"},
 	"armor": {"name": "Bumpers and skids", "costs": [500, 1300], "about": "Takes less damage"},
 	"snorkel": {"name": "Snorkel", "costs": [900], "about": "Drive through deeper water"},

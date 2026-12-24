@@ -15,7 +15,7 @@ func run() -> void:
 
 func files() -> void:
 	var bad := []; var n := 0
-	for id in SoundBank.sets.get("engines", {}):
+	for id in SoundBank.engines_here():
 		var k: String = id.get_slice("_", 0); var l: String = id.get_slice("_", 1); var turn := int(SoundBank.engine_info(k, l).unit)
 		for i in 12:
 			var s := SoundBank.engine_loop(k, l, "%s_%d" % ["off" if i < 6 else "on", i % 6 + 1]); n += 1
@@ -39,7 +39,7 @@ func files() -> void:
 
 ## Turn the engine up slowly at every load and look at the loudness of the mix, using how alike the loops were measured to be.
 func fades() -> void:
-	for id in SoundBank.sets.get("engines", {}):
+	for id in SoundBank.engines_here():
 		var e := EngineSound.new(id.get_slice("_", 0), id.get_slice("_", 1)); var low := 9.0; var high := 0.0; var jump := 0.0; var most := 0; var sum := 0.0
 		for q in 6:
 			var was := PackedFloat32Array(); var rpm := 600.0
@@ -63,12 +63,16 @@ func fades() -> void:
 func choices() -> void:
 	print("(the next lines complain on purpose)")
 	var c := SoundBank.check({"engine_v8": "Z", "mud": 7, "water": null, "wood": "C", "trucks": {"xj": "rocket", "yj": "i4", "k": 3}})
-	ok("bad choices fall back", c.engine_v8 == "A" and c.mud == "A" and c.water == "A" and c.wood == "C" and c.trucks == {"yj": "i4"}, str(c))
+	ok("bad choices fall back", c.engine_v8 == SoundBank.letters("v8")[0] and c.mud == "A" and c.water == "A" and c.wood == ("C" if "C" in SoundBank.letters("wood") else "A") and c.trucks == {"yj": "i4"}, str(c))
 	c = SoundBank.check({}); ok("no choices at all still works", c.engine_i4 == "A" and c.tires == "A" and c.trucks.is_empty()); ok("trucks that is not a list", SoundBank.check({"trucks": 5}).trucks.is_empty())
 	ok("unreadable file", SoundBank._json("res://data/nothing_here.json").is_empty())
 	var file := SoundBank._json(SoundBank.FILE); var same := true
 	for k in file: same = same and SoundBank.choice[k] == file[k]
 	ok("data/sounds.json is all valid", file.size() >= 12 and same, str(file))
+	var x := ConfigFile.new(); var gone := []      # only where the source is: a finished game has no such file
+	if x.load("res://export_presets.cfg") == OK:
+		for k in SoundBank.choice: if SoundBank.choice[k] is String and str(x.get_value("preset.0", "exclude_filter", "")).split(",").has("sfx/%s/%s/*" % [k.replace("engine_", "engine/"), SoundBank.choice[k]]): gone.append(k)
+	ok("the chosen sounds go into the finished game", gone.is_empty(), str(gone))
 	ok("engine names", SoundBank.engine_named("diesel") == "diesel" and SoundBank.engine_named("../../x") == "v8" and SoundBank.engine_named(4) == "v8" and SoundBank.engine_named(null) == "v8")
 
 func trucks_() -> void:
@@ -156,7 +160,7 @@ func grounds() -> void:
 		good = good and most < 14.0 and up < (-9.0 if k[0] == "wood" else -18.0) and i > 3; says.append("%s note %.1f, above 1000 Hz %.0f dB" % [k[1], most, up])
 	ok("rubber, drops and creaks are dull and do not squeak", good, ", ".join(says)); ok("no squeak files are left", not ResourceLoader.exists("res://sfx/tires/A/squeak_1.ogg"))
 	says = []; good = true
-	for id in SoundBank.sets.engines:
+	for id in SoundBank.engines_here():
 		for n in ["off_1", "on_4"]:
 			var s := SoundBank.engine_loop(id.get_slice("_", 0), id.get_slice("_", 1), n); var rate := s.mix_rate; s.mix_rate = 47250; var x := hear(s, 1.7); s.mix_rate = rate; var p := spectrum(x); var a := band(p, 24, 160); var b := band(p, 2000, 16000)
 			good = good and a > -11.0 and b > -24.0; says.append("%s %s %.0f/%.0f" % [id, n, a, b])

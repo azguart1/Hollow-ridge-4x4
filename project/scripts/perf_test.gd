@@ -19,8 +19,18 @@ func fresh(what: String) -> void:
 	var now := {}; _files("user://shader_cache", now); var n := 0
 	for f in now:
 		if _cache.get(f, "") != now[f]: n += 1; what += " " + ("again " if _cache.has(f) else "new ") + f.get_slice("/", 3).left(8) + f.get_file().left(6)
+	if n > 0: _new_kinds(main)
 	if n > 0: late.append("%s: %d" % [what, n]); print("   prepared late, %s: %d" % [what, n])
 	_cache = now
+## Things in the world of a kind that the loading screen never drew: one of these is what had to be prepared.
+func _new_kinds(n: Node) -> void:
+	if n is Label3D and not Warmup._seen.has("label %s %s" % [n.no_depth_test, n.billboard]): print("      not warm: label ", n.get_path())
+	elif n is MeshInstance3D or n is MultiMeshInstance3D or n is CPUParticles3D:
+		var mesh: Mesh = n.multimesh.mesh if n is MultiMeshInstance3D and n.multimesh else n.mesh if not n is MultiMeshInstance3D else null
+		for i in mesh.get_surface_count() if mesh else 0:
+			var m: Material = n.material_override if n.material_override else (n.get_surface_override_material(i) if n is MeshInstance3D and n.get_surface_override_material(i) else mesh.surface_get_material(i)); var key := "%s %s %s" % [Warmup.look(m) if m else "none", n.get_class(), n.cast_shadow]
+			if not Warmup._seen.has(key): Warmup._seen[key] = true; print("      not warm: ", n.get_path(), "  shown ", n.is_visible_in_tree(), "  ", key)
+	for c in n.get_children(): _new_kinds(c)
 func clock(what: String, f: Callable) -> void:
 	var t := Time.get_ticks_usec(); f.call(); var ms := (Time.get_ticks_usec() - t) / 1000.0
 	if ms > 4.0: slow.append([ms, what]); print("   %.1f ms  %s" % [ms, what])
@@ -62,7 +72,12 @@ func run() -> void:
 	for f in main.world.data.creek.slice(0, 200, 40): await visit(Vector3(f[0], f[1], f[2])); fresh("creek")
 	main.world.weather.rain(1.0, true); await frames(10); fresh("rain"); main.world.weather.rain(0.0, true)
 	main.to_camp(); await drive(); fresh("driving")
-	for p in ["show_pause", "show_garage", "show_trailers", "show_title"]:
+	# a friend beside us, a group's trail, the winch, the other cameras, night
+	var net: Net = main.net; net.PORT = 7999; net.host(); net.players[77] = {"name": "Ben", "truck": "yj", "up": {"winch": 1, "lights": 1}, "paint": 2, "tag": "x", "card": ""}; clock("a friend joins", func(): net._make_ghost(77)); var pal: Truck = net.ghosts[77]; pal.visible = true; pal.lights_on = true; await visit(main.pt(1, 20)); pal.global_position = main.truck.global_position + Vector3(4, 0, -4); await frames(10); fresh("a friend")
+	main.begin_trail(1); main.truck.winch_on = true; main.truck.winch_point = main.truck.global_position + Vector3(0, 2, -12); pal.winch_on = true; pal.winch_point = main.truck.global_position; await frames(10); fresh("trail gates and winch cables"); main.quit_trail(); main.truck.winch_on = false
+	for c in 3: main.cam_mode = c; await frames(4); fresh("camera %d" % c)
+	main.cam_mode = 0; net.leave()
+	for p in ["show_pause", "show_garage", "show_trailers", "show_dev", "show_map", "show_help", "show_sound", "show_triggers", "show_credits", "show_together", "show_saves", "show_maps", "show_big", "show_log", "show_title"]:
 		if main.menu.has_method(p): clock(p, Callable(main.menu, p)); await frames(3); fresh(p)
 	slow.sort(); slow.reverse(); print("slowest: ", slow.slice(0, 12).map(func(s): return "%.0f ms %s" % s))
 	ok("nothing is prepared while playing", late.size() <= 1, str(late)); ok("no single piece of work over 50 ms", DisplayServer.get_name() != "headless" or slow.filter(func(s): return not s[1].begins_with("build ")).all(func(s): return s[0] < 50.0), str(slow[0]) if slow.size() else "")

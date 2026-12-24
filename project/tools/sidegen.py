@@ -3,13 +3,14 @@ Run:  python3 tools/sidegen.py FOLDER     FOLDER holds the map files from before
 Then: python3 tools/obstacles.py          (always, it puts the rocks and logs on them)
 Main trails, creek, fords, lake, camp, landmarks and playgrounds keep their ground. The check at the end proves it."""
 import numpy as np, json, sys, heapq, numba as nb
+from pack_map import heights
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 from PIL import Image
 N=1024; S=2.0; HALF=(N-1)*S/2; src=sys.argv[1] if len(sys.argv)>1 else 'data'
 W=json.load(open(src+'/world.json')); A=json.load(open('data/side.json'))['map']; OB=json.load(open(src+'/obstacles.json'))
 if 'paths' in W: sys.exit('These map files already have side trails. Point this at the ones from before.')
-H0=np.fromfile(src+'/height.bin','<f4').reshape(N,N).astype(float); H=H0.copy(); SP=np.array(Image.open(src+'/splat.png').convert('RGB')).astype(float)/255; LAKE=W['water']; FULL=W['mud_full']; TREAD=A['tread']; GR=A['grade']
+H0=heights(src+'/height.bin').astype(float); H=H0.copy(); SP=np.array(Image.open(src+'/splat.png').convert('RGB')).astype(float)/255; LAKE=W['water']; FULL=W['mud_full']; TREAD=A['tread']; GR=A['grade']
 R=np.random.default_rng(A['seed']); ax=np.arange(N)*S-HALF; Z,X=np.meshgrid(ax,ax,indexing='ij')
 def hat(F,x,z): return nd.map_coordinates(F,[np.atleast_1d((np.asarray(z,float)+HALF)/S),np.atleast_1d((np.asarray(x,float)+HALF)/S)],order=1,mode='nearest')
 sm=lambda t: np.clip(t,0,1)**2*(3-2*np.clip(t,0,1))

@@ -315,7 +315,8 @@ func give(r: Dictionary) -> void:
 func _receipt(r: Dictionary) -> void:
 	for k in ["id", "par", "stars", "grade", "of", "helps", "trail"]: if not JobLibrary.whole(r.get(k)): return
 	for k in ["type", "kind", "dest"]: if not (r.get(k) is String) or r[k].length() > 40: return
-	if not (r.get("got") is Dictionary and r.get("assist") is bool): return
+	if not (r.get("got") is Dictionary and r.get("assist") is bool) or not r.got.values().all(func(x): return JobLibrary.whole(x)): return
+	r.grade = clampi(int(r.grade), 0, 2)
 	r.who = JobLibrary.tags(r.get("who")); r.conds = JobLibrary.tags(r.get("conds")); r.par = clampf(r.par, 0.0, 240.0); _pay_soon.append(r)
 ## Conditions that count because of when it is done.
 func weather(j: Dictionary) -> Array:
@@ -403,7 +404,7 @@ func _board(b: Array) -> void:
 	board = []
 	for d in b:
 		var j := JobLibrary.clean(d)
-		if not j.is_empty(): j.age = 0.0; board.append(j)
+		if not j.is_empty() and (of(j).def.logic == "supply" or of(j).fits(j)): j.age = 0.0; board.append(j)      # supply asks for places, and we may still be working those out
 	net.report.reach("jobs", ": %d" % board.size()); _dress(); var new := board.filter(func(j): return not had.has(j.id) and not j.done)
 	if had.size() > 0 and new.size() > 0: _call(new[-1])
 ## Make the world match the board: build what is new, take away what is gone.
@@ -468,7 +469,7 @@ func _send_victims() -> void:
 @rpc("authority", "call_remote", "unreliable", 1)
 func _vics(ms: int, f: PackedFloat32Array) -> void:
 	if is_host() or f.size() % Victim.SIZE != 0 or f.size() > Victim.SIZE * 12: return
-	for x in f: if not is_finite(x): return
+	if not Net.sound(f): return
 	for i in range(0, f.size(), Victim.SIZE):
 		var id := int(f[i])
 		if victims.has(id) and ms > _moves.get(id, {"ms": -1}).ms: _moves[id] = {"ms": ms, "f": f.slice(i, i + Victim.SIZE)}

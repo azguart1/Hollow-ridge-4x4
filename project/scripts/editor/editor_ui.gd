@@ -48,6 +48,8 @@ class Icon extends Control:      # a little picture of each tool
 			"log": draw_line(o + Vector2(-9, 5), o + Vector2(9, -5), Color(0.62, 0.42, 0.25), 9.0, true); draw_circle(o + Vector2(9, -5), 4.6, Color(0.88, 0.7, 0.46)); draw_arc(o + Vector2(9, -5), 2.2, 0, TAU, 12, Color(0.6, 0.42, 0.25), 1.2, true)
 			"tire": draw_arc(o, 8.5, 0, TAU, 28, Color(0.23, 0.24, 0.23), 7.0, true); draw_arc(o, 12, 0, TAU, 28, c, 1.3, true); draw_arc(o, 4.6, 0, TAU, 20, c, 1.3, true)
 			"sign": draw_line(o + Vector2(0, -2), o + Vector2(0, 12), Color(0.62, 0.42, 0.25), 3.0); draw_rect(Rect2(o + Vector2(-12, -10), Vector2(24, 12)), Color(0.62, 0.42, 0.25)); draw_line(o + Vector2(-8, -6), o + Vector2(8, -6), c, 1.6); draw_line(o + Vector2(-8, -2), o + Vector2(4, -2), c, 1.6)
+			"tree": draw_line(o + Vector2(0, 6), o + Vector2(0, 13), Color(0.62, 0.42, 0.25), 3.0); for k in 3: draw_colored_polygon(PackedVector2Array([o + Vector2(-9 + k * 2, 8 - k * 6), o + Vector2(0, -2 - k * 5.5), o + Vector2(9 - k * 2, 8 - k * 6)]), Color(0.4, 0.6, 0.36))
+			"build": draw_rect(Rect2(o + Vector2(-9, -1), Vector2(18, 12)), Color(0.62, 0.42, 0.25)); draw_colored_polygon(PackedVector2Array([o + Vector2(-13, 0), o + Vector2(0, -11), o + Vector2(13, 0)]), c); draw_rect(Rect2(o + Vector2(-2, 4), Vector2(5, 7)), Color(0.15, 0.12, 0.1))
 			"stamp": for p in [[-7, 5, 4.5], [1, -5, 5.0], [8, 6, 4.0], [-9, -6, 3.0], [1, 7, 2.6]]: draw_circle(o + Vector2(p[0], p[1]), p[2], Color(0.66, 0.65, 0.6))
 			"ground": draw_colored_polygon(PackedVector2Array([o + Vector2(-14, 9), o + Vector2(-5, -6), o + Vector2(0, 0), o + Vector2(5, -10), o + Vector2(14, 9)]), Color(0.48, 0.62, 0.36))
 			"mud": draw_circle(o + Vector2(-3, 2), 8.0, Color(0.42, 0.28, 0.16)); draw_circle(o + Vector2(6, 4), 5.5, Color(0.42, 0.28, 0.16)); draw_circle(o + Vector2(8, -7), 2.4, Color(0.42, 0.28, 0.16)); draw_circle(o + Vector2(-9, -8), 1.8, Color(0.42, 0.28, 0.16))
@@ -65,8 +67,8 @@ func _ready() -> void:
 	_btns.check = _btn(h, "Check", check); _btns.save = _btn(h, "Save", func(): ed.save()); _btns.drive = _btn(h, "Test drive", func(): ed.drive()); _btns.drive.add_theme_stylebox_override("normal", _box(Color(0.2, 0.42, 0.2))); _btns.help = _btn(h, "Help", func(): guide(0))
 	_left = _panel(); _left.position = Vector2(14, 84); var l := VBoxContainer.new(); l.add_theme_constant_override("separation", 5); _left.add_child(l)
 	for i in MapEditor.TOOLS.size():
-		var t: String = MapEditor.TOOLS[i]; var b := _btn(l, "        " + MapEditor.NAMES[t], func(): ed.use(t)); b.custom_minimum_size = Vector2(166, 50); _tools[t] = b; var ic := Icon.new(); ic.id = t; ic.position = Vector2(12, 8); ic.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(ic)
-		var n := Label.new(); n.text = str((i + 1) % 10); n.add_theme_font_size_override("font_size", 15); n.modulate = Color(1, 1, 1, 0.45); n.position = Vector2(146, 13); b.add_child(n)
+		var t: String = MapEditor.TOOLS[i]; var b := _btn(l, "        " + MapEditor.NAMES[t], func(): ed.use(t)); b.custom_minimum_size = Vector2(166, 41); for q in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(q, _slim(theme.get_stylebox(q, "Button"))); _tools[t] = b; var ic := Icon.new(); ic.id = t; ic.position = Vector2(12, 3); ic.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(ic)
+		var n := Label.new(); n.text = OS.get_keycode_string(MapEditor.KEYS[t]); n.add_theme_font_size_override("font_size", 15); n.modulate = Color(1, 1, 1, 0.45); n.position = Vector2(146, 9); b.add_child(n)
 	_right = _panel(); _right.anchor_left = 1.0; _right.anchor_right = 1.0; _right.offset_left = -364; _right.offset_right = -14; _right.offset_top = 84
 	_low = _panel(); _low.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE); _low.offset_top = -48; _keys = _label(_low, "", 18); _keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _keys.clip_text = true
 	_card = _panel(); _card.visible = false; _card.anchor_left = 0.5; _card.anchor_right = 0.5; _card.offset_left = -400; _card.offset_right = 340; _card.offset_top = 88
@@ -79,6 +81,7 @@ func _ready() -> void:
 	if not main.settings.get("map_guide", false): guide(0)
 	fresh()
 func _box(c: Color, pad := 11) -> StyleBoxFlat: var b := StyleBoxFlat.new(); b.bg_color = c; b.set_corner_radius_all(5); b.set_content_margin_all(pad); return b
+func _slim(b: StyleBox) -> StyleBox: var s := b.duplicate() as StyleBox; s.content_margin_top = 3; s.content_margin_bottom = 3; return s      # twelve tools have to fit
 func _panel() -> PanelContainer: var p := PanelContainer.new(); p.add_theme_stylebox_override("panel", _box(DARK, 9)); p.mouse_filter = MOUSE_FILTER_STOP; add_child(p); return p
 func _label(p: Node, s: String, sz := 20, c := INK) -> Label: var l := Label.new(); l.text = s; l.add_theme_font_size_override("font_size", sz); l.add_theme_color_override("font_color", c); p.add_child(l); return l
 ## Buttons of the editor never keep the focus: the keyboard belongs to the camera.
@@ -108,7 +111,7 @@ func fresh() -> void:
 	_btns.undo.disabled = ed.undo.is_empty(); _btns.redo.disabled = ed.redo.is_empty(); _btns.grid.text = "Grid off" if ed.snap == 0 else "Grid %s m" % str(MapEditor.SNAPS[ed.snap]).trim_suffix(".0")
 	_btns.trees.text = "Show trees" if ed.layer.no_trees else "Hide trees"
 	_btns.depth.add_theme_stylebox_override("normal", _box(Color(0.55, 0.33, 0.1)) if ed.depth_on() else theme.get_stylebox("normal", "Button")); _legend.visible = ed.depth_on() and page == ""
-	for t in _tools: _tools[t].add_theme_stylebox_override("normal", _box(Color(0.55, 0.33, 0.1)) if t == ed.tool else theme.get_stylebox("normal", "Button"))
+	for t in _tools: _tools[t].add_theme_stylebox_override("normal", _slim(_box(Color(0.55, 0.33, 0.1)) if t == ed.tool else theme.get_stylebox("normal", "Button")))
 	var f: Array = ed.full(); _meter.v = f[0]; _meter.queue_redraw(); _btns.room.text = "Room used %d%%" % ceili(f[0] * 100.0); _check_in = 0.6
 	for r in rows: _show_row(r)
 	_guide_look()
@@ -132,14 +135,15 @@ func _mark_row() -> void:
 func _hint() -> String:
 	var look := "Right mouse: look     W A S D: fly     Space / C: up, down     Shift: fast"
 	if main.using_pad:
-		var act: String = {"pick": "%s: choose, hold to drag" % say("", "A"), "trail": "%s: next point" % say("", "A")}.get(ed.tool, "%s: %s" % [say("", "A"), "hold to paint" if ed.tool in MapEditor.BRUSHES else "put down"])
+		var act: String = {"pick": "%s: choose, hold to drag" % say("", "A"), "trail": "%s: next point" % say("", "A")}.get(ed.tool, "%s: %s" % [say("", "A"), "hold to paint" if ed.tool in MapEditor.BRUSHES or ed.sowing() else "hold to delete" if ed.wiping() else "put down"])
 		return "%s     LB / RB: tool     D-pad: settings, %s: press     Triggers: down, up     %s: undo     %s: %s     Start: menu" % [act, say("", "X"), say("", "Y"), say("", "Back"), "delete"]
 	match ed.tool:
 		"pick": return "Drag a ring: turn     Arrow: up, down     Ctrl: in steps     Q E, Z X, N M: turn     R / F: up, down     K: drop     Ctrl+D: copy     Shift+click: more" if ed.sel.size() > 0 else "Click a thing, yours or the map's: choose it     Delete: away     U: show deleted     Shift+click: more     " + look.left(38)
 		"ground", "mud", "water": return "Hold left mouse: paint     Wheel: size     B: mud depth     " + look
 		"trail": return "Click: next point     Drag a point: move it     Delete: last point away     Enter: done     " + look.left(38)
 		"stamp": return ("Hold left mouse: delete what is red     Wheel: size     " if ed.opt.stamp == "erase" else "Click: stamp     Wheel: size     ") + look
-	return "Click: put down     %sQ E, Z X, N M: turn     R / F: up, down     " % ("Wheel: size     " if ed.tool in ["rock", "log"] else "") + "Right mouse: look     W A S D: fly     Space / C: up, down"
+	if ed.sowing() or ed.wiping(): return "Hold left mouse: %s     Wheel: size     " % ("plant" if ed.sowing() else "delete what is red") + look
+	return "Click: put down     %sQ E, Z X, N M: turn     R / F: up, down     " % ("Wheel: size     " if ed.tool in ["rock", "log", "tree", "build"] else "") + "Right mouse: look     W A S D: fly     Space / C: up, down"
 
 # ---------- the panel on the right
 func _pick_row(n: String, k: String, list: Array) -> void: rows.append({"name": n, "kind": "pick", "get": func(): return ed.opt[k], "set": func(v): ed.opt[k] = v; build(), "list": list})
@@ -163,6 +167,19 @@ func build() -> void:
 			if o.planked: _plank_rows(func(): return o.planks, func(f: Callable, _key): f.call(o.planks))
 			else: rows.append({"name": "Text", "kind": "text", "get": func(): return o.text, "set": func(v): o.text = v, "list": MapEditor.SIGNS, "most": 60})
 			_pose_rows()
+		"tree":
+			_pick_row("How", "plant", [["one", "One at a time"], ["paint", "Paint a patch"], ["erase", "Delete trees"]])
+			if o.plant != "erase": _pick_row("Kind", "tree", [["pine", "Pine"], ["birch", "Birch"], ["both", "Both"]])
+			if o.plant != "one": _slide_row("Brush size", "tree_brush", 2.0, 25.0, 0.5)
+			if o.plant == "paint": _slide_row("Space between", "gap", 2.0, 10.0, 0.5); _slide_row("How many", "full", 0.05, 1.0, 0.05, "%", 100.0)
+			if o.plant == "erase": _pick_row("Takes", "tree_all", [[false, "Only trees I put down"], [true, "All trees"]])
+			else: _slide_row("Tree size", "tree_size", 0.4, 2.0, 0.05, "%", 100.0)
+			if o.plant == "one": _pose_rows()
+		"build":
+			rows.append({"name": "Group", "kind": "pick", "get": func(): return o.group, "set": func(v): o.group = v; o.prop = MapProps.of_group(v)[0]; build(), "list": MapProps.GROUPS})
+			_pick_row("What", "prop", MapProps.of_group(o.group).map(func(k): return [k, MapProps.named(k)])); _slide_row("Size", "prop_size", MapProps.SMALL, MapProps.BIG, 0.05, "%", 100.0)
+			if ed.on_rail(): _pick_row("Next to another", "join", [[true, "Joins its end"], [false, "Stands alone"]])
+			_pose_rows()
 		"stamp":
 			_pick_row("Stamp", "stamp", [["rocks", "Rock garden"], ["boulders", "Boulders"], ["tires", "Pile of soft tires"], ["loose", "Pile of loose tires"], ["clear", "Clearing without trees"], ["erase", "Delete brush"]]); 
 			if o.stamp == "erase":
@@ -179,8 +196,9 @@ func build() -> void:
 	row = clampi(row, 0, maxi(rows.size() - 1, 0))
 	for c in _right.get_children(): _right.remove_child(c); c.queue_free()
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 7); _right.add_child(v); var head := MapEditor.NAMES[ed.tool] as String; var about: String = MapEditor.ABOUT[ed.tool]
-	if ed.tool == "pick" and ed.sel.size() > 0: head = "%d chosen" % ed.sel.size() if ed.sel.size() > 1 else "Chosen: %s" % {"rock": "rock", "log": "fixed log", "loose": "loose thing", "tire": "soft tire", "sign": "sign", "tree": "tree", "board": "ford markers"}[ed.thing(ed.sel[0]).k] if not ed.loan.has(ed.sel[0]) else "On the map: " + MapOwn.words(ed.loan[ed.sel[0]].e.id); about = "Drag it to move it. Rings turn it, the arrow lifts it or pushes it in." if ed.sel.size() > 1 or not ed.thing(ed.sel[0]).has("planks") else ""
+	if ed.tool == "pick" and ed.sel.size() > 0: head = "%d chosen" % ed.sel.size() if ed.sel.size() > 1 else "Chosen: %s" % {"rock": "rock", "log": "fixed log", "loose": "loose thing", "tire": "soft tire", "sign": "sign", "tree": "tree", "prop": MapProps.named(ed.thing(ed.sel[0]).get("t")).to_lower(), "board": "ford markers"}[ed.thing(ed.sel[0]).k] if not ed.loan.has(ed.sel[0]) else "On the map: " + MapOwn.words(ed.loan[ed.sel[0]].e.id); about = "Drag it to move it. Rings turn it, the arrow lifts it or pushes it in." if ed.sel.size() > 1 or not ed.thing(ed.sel[0]).has("planks") else ""
 	if ed.tool == "trail" and ed.trail != 0: head = ed.layer.trails[ed.trail].name; about = "Click to make it longer. Drag a white point to move it. Click on the line to add a point."
+	if ed.tool == "tree" and ed.opt.plant != "one": about = "Hold the button and wipe. Trees keep off trails, water and camp." if ed.sowing() else "Hold the button and wipe over the trees that have to go."
 	if main.using_pad: about = about.replace("Click", "Press " + say("", "A")).replace("click", "press " + say("", "A")).replace("the button", say("", "A"))
 	_label(v, head, 26, TITLE); var a := _label(v, about, 18, INK); a.visible = about != ""; a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; a.custom_minimum_size.x = 330
 	for r in rows: _make_row(v, r)
@@ -204,10 +222,10 @@ func _build_soon() -> void: build.call_deferred()
 ## How the next thing will stand: for every tool that puts things down.
 func _pose_rows() -> void:
 	var t: String = ed.tool; var loose: bool = t == "log" and not ed.opt.fixed or t == "tire" and not ed.opt.soft
-	rows.append({"name": "Turned", "kind": "pick", "get": func(): return int(ed.opt.wild), "set": func(v): ed.opt.wild = v; build(), "list": [[0, "Exactly as set here"], [1, "A little"], [2, "Random, each another way"]] if t == "rock" else [[1, "As set here"], [2, "Random, each another way"]]})
+	if not ed.on_rail(): rows.append({"name": "Turned", "kind": "pick", "get": func(): return int(ed.opt.wild), "set": func(v): ed.opt.wild = v; build(), "list": [[0, "Exactly as set here"], [1, "A little"], [2, "Random, each another way"]] if t == "rock" else [[1, "As set here"], [2, "Random, each another way"]]})
 	if ed.opt.wild == 0 and t != "rock": ed.opt.wild = 1
-	if ed.opt.wild == 2: return
-	if not loose: rows.append({"name": "In the ground", "kind": "slide", "get": func(): return float(ed.opt.under[t]) * 100.0, "set": func(v): ed.opt.under[t] = _to(v, 10.0) * 0.01, "show": func(): var u := roundi(float(ed.opt.under[t]) * 100.0); return "%d%% in the ground" % u if u > 0 else "on the ground" if u == 0 else "raised", "from": -100.0, "to": 100.0 * (MapPose.MOST_SIGN if t == "sign" else MapPose.MOST), "step": 1.0, "pad": 5.0, "unit": "", "times": 1.0})
+	if ed.opt.wild == 2 and not ed.on_rail(): return
+	if not loose: rows.append({"name": "In the ground", "kind": "slide", "get": func(): return float(ed.opt.under[t]) * 100.0, "set": func(v): ed.opt.under[t] = _to(v, 10.0) * 0.01, "show": func(): var u := roundi(float(ed.opt.under[t]) * 100.0); return "%d%% in the ground" % u if u > 0 else "on the ground" if u == 0 else "raised", "from": -100.0, "to": 100.0 * (MapPose.MOST_SIGN if t in ["sign", "tree"] else MapPose.MOST), "step": 1.0 if t != "tree" else 0.5, "pad": 5.0, "unit": "", "times": 1.0})
 	for q in [["Turn, Y", "turn", 1], ["Tip, X", "tip", 0], ["Roll, Z", "roll", 2]]: rows.append({"name": q[0], "color": MapPose.COLORS[q[2]], "kind": "slide", "get": func(): return float(ed.opt[q[1]]), "set": func(v): ed.opt[q[1]] = _to(v, 15.0), "from": 0.0 if q[2] == 1 else -180.0, "to": 359.0 if q[2] == 1 else 180.0, "step": 1.0, "pad": 15.0, "unit": "°", "times": 1.0})
 func fresh_rows() -> void: for r in rows: _show_row(r)
 func _rows_for_chosen() -> void:
@@ -224,7 +242,7 @@ func _rows_for_chosen() -> void:
 	var first := func() -> Dictionary: return ed.thing(ed.sel[0]) if ed.sel.size() > 0 and (ed.loan.has(ed.sel[0]) or ed.layer.things.has(ed.sel[0])) else {}
 	rows.append({"name": "In the ground", "kind": "slide", "get": func(): var o: Dictionary = first.call(); return ed.pose.share(o) * 100.0 if not o.is_empty() else 0.0, "set": func(v): ed._each("raise or lower", func(o): ed.pose.put_share(o, _to(v, 10.0) * 0.01), "share"), "show": func(): var o: Dictionary = first.call(); return ed.pose.words(o) if not o.is_empty() else "", "from": -100.0, "to": 100.0 * MapPose.MOST, "step": 1.0, "unit": "", "times": 1.0})
 	for i in [1, 0, 2]: rows.append({"name": ["Tip, X", "Turn, Y", "Roll, Z"][i], "color": MapPose.COLORS[i], "kind": "slide", "get": func(): return ed.pose.angles(ed.sel[0])[i] if ed.sel.size() > 0 and (ed.loan.has(ed.sel[0]) or ed.layer.things.has(ed.sel[0])) else 0.0, "set": func(v): ed.pose.put_angle(i, _to(v, 15.0)), "from": -180.0, "to": 180.0, "step": 1.0, "pad": 15.0, "unit": "°", "times": 1.0})
-	if ed.sel.any(func(k): return ed.thing(k).k in ["rock", "log", "tree"]): rows.append({"name": "Size", "kind": "nudge", "set": func(d): ed.grow(1.1 if d > 0 else 1.0 / 1.1)})
+	if ed.sel.any(func(k): return ed.thing(k).k in ["rock", "log", "tree", "prop"]): rows.append({"name": "Size", "kind": "nudge", "set": func(d): ed.grow(1.1 if d > 0 else 1.0 / 1.1)})
 	_do_row("Level", func(): ed.level()); _do_row("Drop to ground", func(): ed.drop())
 	if not one.has("planks"): _do_row("Random", func(): ed.random_turn()); _do_row("Put it back", func(): ed.pose.put_back())      # a sign needs the room
 	else: for r in planks_: rows.append(r)
@@ -335,7 +353,7 @@ func check() -> void:
 	for k in MapPacks.LIMITS: _label(g, MapPacks.WORDS[k].left(1).to_upper() + MapPacks.WORDS[k].substr(1), 19); var f: float = float(ed.used(k)) / MapPacks.LIMITS[k]; _label(g, "%d of %d" % [ed.used(k), MapPacks.LIMITS[k]] if not k in ["water", "mud", "ground"] else "%d%%" % ceili(f * 100.0), 19, SOFT if f < 0.85 else Color(1, 0.6, 0.45))
 func keys() -> void:
 	var v := _open("keys", "Keys and buttons"); var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 44); g.add_theme_constant_override("v_separation", 5); v.add_child(g)
-	for r in [["", "Keyboard and mouse", "Controller"], ["Look around", "Hold right mouse", "Right stick"], ["Fly", "W A S D", "Left stick"], ["Up / down", "Space / C", "Right / left trigger"], ["Fast", "Hold Shift", "Right stick click"], ["Use the tool", "Left mouse", "A"], ["Pick a tool", "1 to 0", "LB / RB"], ["Settings of the tool", "Panel on the right", "D-pad, X presses"], ["Size", "Mouse wheel", "D-pad"], ["Turn Y / tip X / roll Z", "Q E / Z X / N M, or the rings", "D-pad, or A on a ring"], ["Out of / into the ground", "R / F, or the arrow", "D-pad, or A on the arrow"], ["Level / drop / random", "L / K / J", "D-pad, X"], ["In steps: 15°, 10 cm", "Hold Ctrl", "D-pad"], ["Undo / redo", "Ctrl+Z / Ctrl+Y", "Y / left stick click"], ["Copy / delete", "Ctrl+D / Delete", "D-pad / Back"], ["Show what was deleted", "U", "D-pad, Move tool"], ["Choose several", "Shift+click, Ctrl+A", ""], ["Grid / hide trees", "G / T", "Menu"], ["Mud depth colours", "B", "Menu, or Mud tool"], ["Show other packs", "O", "Menu"], ["Test drive", "P", "Menu"], ["Save", "Ctrl+S", "Menu"], ["Menu, or let go", "Esc", "Start / B"]]:
+	for r in [["", "Keyboard and mouse", "Controller"], ["Look around", "Hold right mouse", "Right stick"], ["Fly", "W A S D", "Left stick"], ["Up / down", "Space / C", "Right / left trigger"], ["Fast", "Hold Shift", "Right stick click"], ["Use the tool", "Left mouse", "A"], ["Pick a tool", "1 to 0, V, Y", "LB / RB"], ["Settings of the tool", "Panel on the right", "D-pad, X presses"], ["Size", "Mouse wheel", "D-pad"], ["Turn Y / tip X / roll Z", "Q E / Z X / N M, or the rings", "D-pad, or A on a ring"], ["Out of / into the ground", "R / F, or the arrow", "D-pad, or A on the arrow"], ["Level / drop / random", "L / K / J", "D-pad, X"], ["In steps: 15°, 10 cm", "Hold Ctrl", "D-pad"], ["Undo / redo", "Ctrl+Z / Ctrl+Y", "Y / left stick click"], ["Copy / delete", "Ctrl+D / Delete", "D-pad / Back"], ["Show what was deleted", "U", "D-pad, Move tool"], ["Choose several", "Shift+click, Ctrl+A", ""], ["Grid / hide trees", "G / T", "Menu"], ["Mud depth colours", "B", "Menu, or Mud tool"], ["Show other packs", "O", "Menu"], ["Test drive", "P", "Menu"], ["Save", "Ctrl+S", "Menu"], ["Menu, or let go", "Esc", "Start / B"]]:
 		for i in 3: _label(g, r[i], 19, AMB if r[0] == "" else INK)
 	_btn(v, "Back", shut, true, true).grab_focus()
 
@@ -411,7 +429,8 @@ class Marks extends Control:
 			if ed.tool == "ground" and ed.opt.ground in ["down", "back"] or ed.tool != "ground" and not ed.opt[ed.tool]: col = Color(1, 0.6, 0.45)
 			ring(ed.aim.pos, r, col); ring(ed.aim.pos, r * 0.45, Color(col, 0.5), 1.5)
 		if ed.tool == "stamp" and ed.aim.ok and ed.opt.stamp != "erase": ring(ed.aim.pos, ed.opt.stamp_size, amb)
-		elif ed.tool == "stamp" and ed.aim.ok: ring(ed.aim.pos, ed.opt.rub_size, Color(1, 0.3, 0.22), 3.0); _marked(ed.aim.ground if ed.aim.has("ground") else ed.aim.pos)
+		elif ed.sowing() and ed.aim.ok: ring(ed.aim.pos, ed.opt.tree_brush, Color(0.6, 0.95, 0.5))
+		elif ed.wiping() and ed.aim.ok: ring(ed.aim.pos, ed.rub_r(), Color(1, 0.3, 0.22), 3.0); _marked(ed.aim.ground if ed.aim.has("ground") else ed.aim.pos)
 		if ed.tool == "trail":
 			for k in L.trails:
 				var t: Dictionary = L.trails[k]; var mine: bool = k == ed.trail; var col: Color = SideTrails.COLOR[int(t.stars)].lightened(0.15)
@@ -437,8 +456,9 @@ class Marks extends Control:
 		if ui.main.using_pad: var c := size * 0.5; for d in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]: draw_line(c + d * 6, c + d * 18, Color(0, 0, 0, 0.6), 5.0); draw_line(c + d * 6, c + d * 18, Color.WHITE, 2.0)
 	## What the delete brush would take, in red.
 	func _marked(p: Vector3) -> void:
-		var ed := ui.ed; var r: float = ed.opt.rub_size; var kinds := []; var n := 0
-		for g in MapOwn.GROUPS: if ed.opt.rub[g]: kinds += MapOwn.GROUPS[g]
+		var ed := ui.ed; var r := ed.rub_r(); var kinds := ed.rub_kinds(); var n := 0
+		if ed.tool == "tree":
+			for k in ed.layer.things: var o: Dictionary = ed.layer.things[k]; if n < 60 and o.k == "tree" and Vector2(o.at[0] - p.x, o.at[2] - p.z).length() < r: n += 1; cage(o, Color(1, 0.35, 0.28), 2.0)
 		for x in range(floori((p.x - r) / 64.0), floori((p.x + r) / 64.0) + 1): for z in range(floori((p.z - r) / 64.0), floori((p.z + r) / 64.0) + 1):
 			for e in ed.layer.own.here(Vector2i(x, z)):
 				if n > 60 or not e.id[0] in kinds or Vector2(e.id[2] - p.x, e.id[3] - p.z).length() > r or not ed.layer.own.there(e): continue

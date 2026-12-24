@@ -50,7 +50,7 @@ func add(id: String, at: Transform3D) -> Tire:
 	for k in 2:
 		var b := StaticBody3D.new(); b.collision_layer = OUTER if k == 0 else 1; b.collision_mask = 0; b.set_meta("kind", "tire"); b.set_meta("soft", t); b.transform = at
 		var pm := PhysicsMaterial.new(); pm.friction = 0.4; b.physics_material_override = pm
-		for p in s[k]: var c := CollisionShape3D.new(); c.shape = p; b.add_child(c)
+		for p in s[k]: World.solid(b, p)
 		add_child(b); t.solid.append(b)
 	t.node = MeshInstance3D.new(); t.node.mesh = s[2]; t.node.material_override = s[3]; t.node.transform = at; t.node.visibility_range_end = 260.0; add_child(t.node)
 	o.mark(at.origin, t.kind.radius + 2.2); var c := _cell(at.origin)

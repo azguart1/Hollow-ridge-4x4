@@ -4,7 +4,7 @@ Everything there is to do in the open world is read from this folder at start an
 
 | File | What it holds |
 |---|---|
-| money.json | Every pay number. `multiplier` is the one knob for the whole economy |
+| money.json | Every pay number. `multiplier` is the one knob for the whole economy. Four numbers in a row are for 1, 2, 3 and 4 stars: easy work pays little, hard work a lot. Side trail bonuses are in ../side.json |
 | board.json | How many objectives are going on at once, how close, how long they stay |
 | cargo.json | Things to haul: looks, size in metres, pieces, kg per piece, how fragile, stars |
 | places.json | Words for the landmarks, and our own places ("posts") that get a sign and take deliveries |

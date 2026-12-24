@@ -133,20 +133,20 @@ func generate(n: int) -> void:
 
 ## Money sums, saves and the odd things a message could hold.
 func rules() -> void:
-	var s: Dictionary = main.fresh(); ok("something new pays 25% more, the same place half", Pay.freshness(s, "supply", "a") == 1.25 and is_equal_approx(Pay.sum(10, 1, [], 2, 1.0), 1200))
+	var s: Dictionary = main.fresh(); ok("something new pays 25% more, the same place half", Pay.freshness(s, "supply", "a") == 1.25 and is_equal_approx(Pay.sum(10, 1, [], 2, 1.0), 700))
 	Pay.book(s, 5, "supply", "a", 100); ok("then the ordinary rate", Pay.freshness(s, "supply", "b") == 1.0 and Pay.freshness(s, "rescue", "b") == 1.25 and Pay.freshness(s, "rescue", "a") == 0.5)
 	Pay.book(s, 6, "rescue", "c", 100); Pay.book(s, 7, "reach", "d", 100); ok("two other things make it fresh again", Pay.freshness(s, "supply", "a") == 1.25)
-	ok("conditions add up and stop at 50%", is_equal_approx(Pay.extra(["night", "no_winch"]), 0.35) and is_equal_approx(Pay.extra(["night", "no_winch", "trailer"]), 0.5)); ok("bronze pays 60%", Pay.sum(10, 1, [], 0, 1.0) == 700 or Pay.sum(10, 1, [], 0, 1.0) == 750)
+	ok("conditions add up and stop at 50%", is_equal_approx(Pay.extra(["night", "no_winch"]), 0.35) and is_equal_approx(Pay.extra(["night", "no_winch", "trailer"]), 0.5)); ok("bronze pays 60%", Pay.sum(10, 1, [], 0, 1.0) in [400, 450])
 	for k in 30: Pay.book(s, 100 + k, "supply", "x%d" % k, 0)
 	ok("the last 20 paid jobs are remembered", s.paid.size() == 20 and Pay.was_paid(s, 129) and not Pay.was_paid(s, 5)); ok("helping adds 10%, at most $150", Pay.help(1000) == 100 and Pay.help(5000) == 150)
 	# pay per par minute, best case against best case
 	var per := []; for k in 4: per.append(Pay.rate(k + 1))
-	ok("no work pays over 1.5 times another per par minute", per[3] / per[0] < 1.5, "%d to %d $ a minute" % [per[0], per[3]])
+	ok("harder work always pays more per par minute, up to four times", per[0] < per[1] and per[1] < per[2] and per[2] < per[3] and per[3] / per[0] < 4.0, "%d to %d $ a minute" % [per[0], per[3]])
 	print("PAY TABLE, trails: gold, nothing special"); for t in main.world.data.trails.size(): var i: Dictionary = main.world.data.trails[t]; var pm := Pay.trail_par(main.world, t); print("   %-15s %s  par %4.1f min   normal $%d   first gold $%d   again right away $%d" % [i.name, "*".repeat(int(i.stars)), pm, Pay.sum(pm, int(i.stars), [], 2, 1.0), Pay.trail(main.world, main.fresh(), t, 3), Pay.sum(pm, int(i.stars), [], 2, 0.5)])
 	# a save from before all this
 	var old := {"money": 5400, "truck": "xj", "owned": ["ridgeback", "xj"], "up": {"xj": {"tires": 2}}, "paint": {"xj": 3}, "found": ["Fire Lookout"], "crates": [3, 7], "trails": {"Timber Run": {"medal": 3, "time": 131.0}, "Muddy Creek": {"medal": 1, "time": 200.0}}, "damage": 0.2, "hour": 14.0, "kits": 2, "cans": 0, "fuel": {"xj": 0.5}, "trailer": {}, "parked": {}}
 	FileAccess.open(main.path(0), FileAccess.WRITE).store_string(JSON.stringify(old)); main._load(); var n: Dictionary = main.save; ok("an old save keeps everything", int(n.money) == 5400 and n.truck == "xj" and n.owned.size() == 2 and int(n.up.xj.tires) == 1 and int(n.have.xj.tires) == 2 and n.found.size() == 1 and n.crates.size() == 2 and int(n.trails["Timber Run"].medal) == 3 and int(n.kits) == 2 and n.board == [] and n.paid == [])
-	ok("medals it already has count as claimed", Pay.trail_first(n, "Timber Run", 2, 3) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 2) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 3) == 400 and Pay.trail_first(n, "Ridge Line", 3, 3) == 1500)
+	ok("medals it already has count as claimed", Pay.trail_first(n, "Timber Run", 2, 3) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 2) == 0 and Pay.trail_first(n, "Muddy Creek", 2, 3) == 250 and Pay.trail_first(n, "Ridge Line", 3, 3) == 1700)
 	bot.active = false; main.respawn_truck(true); jobs.load_board(); main.store(); main._load(); bot.active = true; ok("and it saves and loads again", int(main.save.money) == 5400 and main.save.found.size() == 1)
 	FileAccess.open(main.path(0), FileAccess.WRITE).store_string(JSON.stringify({"money": 10, "recent": "junk", "paid": 4, "board": {"a": 1}, "jobs": []})); main._load(); ok("damaged new keys are ignored", main.save.recent == [] and main.save.paid == [] and main.save.board == [] and int(main.save.money) == 10)
 	# junk from the network
@@ -267,13 +267,13 @@ func play_twist() -> void:
 ## A big trail is done when both ways are driven. From its far end it starts the other way by itself.
 func both_ways() -> void:
 	var W: World = main.world; var t := 1; var i: Dictionary = W.data.trails[t]; var n: int = i.pts.size(); var name_: String = i.name; main.save.trails = {}; main.save.recent = []; var clean: Dictionary = main.save.duplicate(true)
-	var plain := Pay.sum(Pay.trail_par(W, t), int(i.stars), [], 2, 1.25, 1000); var on := Pay.trail(W, clean, t, 3); var back := Pay.trail(W, clean, t, 3, ["reverse"]); ok("the right way pays 70% of before, the other 50%", absf(on - plain * 0.7) <= 50 and absf(back - plain * 0.5) <= 50, "$%d before, $%d and $%d" % [plain, on, back])
+	var plain := Pay.sum(Pay.trail_par(W, t), int(i.stars), [], 2, 1.25, 700); var on := Pay.trail(W, clean, t, 3); var back := Pay.trail(W, clean, t, 3, ["reverse"]); ok("the right way pays 70% of before, the other 50%", absf(on - plain * 0.7) <= 50 and absf(back - plain * 0.5) <= 50, "$%d before, $%d and $%d" % [plain, on, back])
 	put(main.pt(t, n - 5), 0.0); await secs(0.5); ok("at its far end the trail is offered the other way", main.near_start() == t and main.how_here(t) == "reverse" and "other way" in jobs.start_line(t) and "$%d" % Pay.trail(W, main.save, t, 3, ["reverse"] + jobs.sky_conds()) in jobs.start_line(t), jobs.start_line(t)); put(main.starts[t], 0.0); await secs(0.3); ok("at its board as always", main.near_start() == t and main.how_here(t) == "", jobs.start_line(t))
 	for back_ in [false, true]:
 		var m := int(main.save.money); var say := Pay.trail(W, main.save, t, 3, (["reverse"] if back_ else []) + jobs.sky_conds()); main.begin_trail(t, "reverse" if back_ else ""); var first_: Vector3 = main.rp(t, main.gates[0]); ok("the gates run %s" % ("back" if back_ else "on"), first_.distance_to(main.pt(t, n - 1 if back_ else 0)) < first_.distance_to(main.pt(t, 0 if back_ else n - 1)))
 		for g in main.gates.duplicate(): main.truck.place(main.rp(t, g) + Vector3.UP, 0.0); await secs(0.1)
 		await secs(0.3); ok("it pays what it said", main.trail < 0 and int(main.save.money) - m == say, "$%d of $%d" % [int(main.save.money) - m, say]); ok("done both ways only after the second", Pay.both_done(main.save, name_) == back_ and Pay.medal_of(main.save, name_, back_) > 0)
-	var old := {"trails": {name_: {"medal": 3, "time": 100.0}}}; ok("a medal from before counts for the way from the board", Pay.medal_of(old, name_, false) == 3 and Pay.medal_of(old, name_, true) == 0 and Pay.trail_first(old, name_, 2, 3, true) == 1000)
+	var old := {"trails": {name_: {"medal": 3, "time": 100.0}}}; ok("a medal from before counts for the way from the board", Pay.medal_of(old, name_, false) == 3 and Pay.medal_of(old, name_, true) == 0 and Pay.trail_first(old, name_, 2, 3, true) == 700)
 	print("BOTH WAYS, big trails"); for q in W.data.trails.size(): var a: Dictionary = W.data.trails[q]; print("   %-15s stars %d  climbs %3d / %3d m   %d%% and %d%%   $%d + $%d" % [a.name, int(a.stars), Pay.climb(a.pts).x, Pay.climb(a.pts).y, Pay.trail_way(W, q, false) * 100, Pay.trail_way(W, q, true) * 100, Pay.trail(W, clean, q, 3), Pay.trail(W, clean, q, 3, ["reverse"])])
 	main.save.sides = {}; main.save.ways = {}; print("BOTH WAYS, side trails"); var S: SideTrails = main.side; for q in S.list.size(): var c := Pay.climb(S.list[q].pts); print("   %-18s stars %d  climbs %3d / %3d m   %d%% and %d%%   $%d + $%d" % [S.list[q].name, int(S.list[q].stars), c.x, c.y, S.part(q, 1) * 100, S.part(q, -1) * 100, S.worth(q, 1), S.worth(q, -1)])
 func table() -> void:
@@ -392,7 +392,7 @@ func duo() -> void:
 	else: await bot.until(func(): return net.run.state == "go" and net.run.gate >= from, 90.0); put(main.starts[1]); await wait.call(0.8); net.press(1); await bot.until(func(): return main.trail == 1, 15.0)
 	if host_: await bot.until(func(): return net.run.who.size() == 2, 30.0)
 	for g in range(from, last): await hop.call(g); await bot.until(func(): return main.trail < 0 or main.gate > g, 60.0)
-	await bot.until(func(): return int(main.save.money) > m0, 15.0); var part := int(main.save.money) - m0; ok("late joiner is paid for a share" if not host_ else "the one who did it all gets it all", part > 0 and (part <= 100 if not host_ else part >= 150), "+$%d for %d of %d checkpoints" % [part, 2 if not host_ else last, last]); await sync.call(8)
+	await bot.until(func(): return int(main.save.money) > m0, 15.0); var part := int(main.save.money) - m0; ok("late joiner is paid for a share" if not host_ else "the one who did it all gets it all", part > 0 and (part <= 100 if not host_ else part >= 100), "+$%d for %d of %d checkpoints" % [part, 2 if not host_ else last, last]); await sync.call(8)
 	# 6: the host stops. Ben keeps what was going on.
 	var left_ := jobs.open().size(); if host_: await wait.call(1.0); net.leave(); ok("host carries on alone", jobs.open().size() == left_)
 	else: ok("the list stays when the host leaves", await bot.until(func(): return not net.on, 25.0) and jobs.open().size() == left_ and left_ >= 1, "%d" % left_); ok("and works on its own", jobs.is_host())

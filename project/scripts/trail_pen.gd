@@ -53,7 +53,21 @@ func _physics_process(_dt: float) -> void:
 		if gone > 9.0 and _v(a[i - 1]).distance_to(p) < STEP: a.resize(i); break
 	if _v(a[-1]).distance_to(p) > 0.5: a.append(_raw(p))
 	ed._changed(line)
-	if a.size() - _kept > 15: _kept = a.size(); ed.keep()      # a crash loses only the last bit
+	if a.size() - _kept > 15: _kept = a.size(); save_bit()      # a crash loses only the last bit
+## Only the trail being driven, in a small file of its own: writing the whole drawing takes long enough to feel while driving.
+const BIT := "user://roads_pen.json"
+var _writing := -1              # it is written beside the game: some PCs look through every new file first
+func save_bit() -> void:
+	if _writing >= 0 and not WorkerThreadPool.is_task_completed(_writing): return
+	_written(); var s := JSON.stringify({"format": "hollow_ridge_roads", "lines": [line]}); _writing = WorkerThreadPool.add_task(func(): RoadPlan.write(BIT, s))
+func _written() -> void: if _writing >= 0: WorkerThreadPool.wait_for_task_completion(_writing); _writing = -1
+func _exit_tree() -> void: _written()
+static func forget_bit() -> void: if FileAccess.file_exists(BIT): DirAccess.remove_absolute(BIT)
+## The game stopped in the middle of a trail: what was driven of it comes back. True when there was one.
+static func bring_back(plan: RoadPlan) -> bool:
+	if not FileAccess.file_exists(BIT): return false
+	var p := RoadPlan.new(plan.world); if not p.take(FileAccess.get_file_as_string(BIT)) or p.lines.is_empty(): forget_bit(); return false
+	var l: Dictionary = p.lines[0]; plan.lines = plan.lines.filter(func(o): return o.id != l.id); plan.lines.append(l); return true
 ## Back along the line, and that part is rubbed out.
 func back_up() -> void:
 	var a: Array = line.points; var gone := 0.0
@@ -71,11 +85,11 @@ func finish() -> void:
 	l.points = ed.plan.tidy(p, 0.6); var f: Dictionary = ed.plan.facts(l); var hard := 0      # mostly steeper than a trail should be: then it is a hill climb
 	for g in f.g: hard += int(g > RoadPlan.KIND.trail.ok)
 	if f.g.size() > 0 and hard > f.g.size() * 0.35: l.kind = "climb"
-	ed._changed(l); ed.keep(); main.snd.chime.play(); var n := SharePlan.count(ed.plan)
+	ed._changed(l); ed.keep(); _written(); forget_bit(); main.snd.chime.play(); var n := SharePlan.count(ed.plan)
 	main.hud.toast("%s kept: %s" % [RoadPlan.KIND[l.kind].long, RoadPlan.metres(f.long)], "Steepest %d°. You have %d now. %s starts the next one" % [roundi(rad_to_deg(atan(f.top))), n, main.say("P", "D-pad left")], 6.0)
 func throw() -> void:
 	if not on(): return
-	var id: String = line.id; line = {}; ed._back_to(ed.undo_.pop_back() if not ed.undo_.is_empty() else ed.plan.state()); ed._drop_node(id); ed.redo_.clear()
+	var id: String = line.id; line = {}; ed._back_to(ed.undo_.pop_back() if not ed.undo_.is_empty() else ed.plan.state()); ed._drop_node(id); ed.redo_.clear(); _written(); forget_bit()
 func wish(s: String) -> void:
 	if s.strip_edges() == "": return
 	var p := _here(); ed.plan.notes.append({"text": s.strip_edges().left(60), "x": ed.plan.inside(p.x), "z": ed.plan.inside(p.y)}); _notes += 1; ed.keep(); main.hud.toast("Noted", s.strip_edges().left(60), 2.5)

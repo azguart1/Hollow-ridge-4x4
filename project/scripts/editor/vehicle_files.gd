@@ -204,6 +204,8 @@ static func import_folder(dir: String) -> String:
 	if f.get_length() > TruckLibrary.MAX_JSON: return "its truck.json is too big"
 	var d = json(f.get_as_text())
 	if not d is Dictionary: return "its truck.json cannot be read"
+	var m = d.get("model"); var g := FileAccess.open(dir.path_join(m), FileAccess.READ) if m is String and m == m.get_file() and m.ends_with(".glb") else null
+	if g and g.get_length() > VehicleGlb.MAX_FILE: return VehicleGlb.BIG
 	return _take_in(d, _glb_of(d, dir), true)
 ## Checks a truck from somewhere else and gives it a folder of its own. A truck that is already here is kept, the new one gets a new id.
 static func _take_in(d: Dictionary, glb: PackedByteArray, got: bool) -> String:
@@ -232,7 +234,7 @@ static func zip_list(file: String) -> Dictionary:
 	while i >= 0 and b.decode_u32(i) != 0x06054b50: i -= 1
 	if i < 0: return {}
 	var count := b.decode_u16(i + 10); var size := b.decode_u32(i + 12); var at := b.decode_u32(i + 16); var out := {}; var sum := 0
-	if count == 0 or count > 64 or size > 65536 or at + size > f.get_length(): return {}
+	if count == 0 or count > 64 or size > 65536 or at + size > f.get_length() or not MapPacks.one_list(b, i, f.get_length() - n): return {}
 	f.seek(at); b = f.get_buffer(size); var p := 0
 	for k in count:
 		if p + 46 > b.size() or b.decode_u32(p) != 0x02014b50: return {}

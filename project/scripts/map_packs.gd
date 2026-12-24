@@ -1,13 +1,13 @@
 class_name MapPacks
 ## Map packs: things players add to the map with the map editor. A pack is one folder with three files and nothing else is ever read from it:
 ##   pack.json    format number, id, name, author, about
-##   things.json  rocks, logs, tires, signs, trails, water and places without trees
+##   things.json  rocks, logs, tires, signs, trees, buildings, trails, water and places without trees
 ##   ground.bin   how much higher or lower the ground is, and where there is mud, only where it changed
 ## They are data, never scripts or resources. Everything in them is untrusted: read() checks and limits all of it, and a bad pack is refused with a reason in plain words.
 ##
 ## Playing together: everybody needs the same packs. MapPacks.list_hash() is what to send when joining, MapPacks.missing(theirs) says in plain words what is different ("" when nothing is).
 
-const FORMAT := 3                            # 3: has signposts with planks. 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
+const FORMAT := 4                            # 4: has buildings and props, or more trees or things than older games allow. 3: has signposts with planks. 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
 const OWN := "user://maps"                   # what the player made or imported
 const ROOTS := ["user://maps", "res://maps"]      # the Workshop folder can be added here
 const AUTO := "user://maps_auto"             # work that was not saved yet
@@ -23,8 +23,11 @@ const TILE := 16                             # ground.bin is made of squares of 
 const HIGH := 2000                           # most the ground may go up or down, centimetres
 const EDGE := 985.0
 ## How many of each a pack may have.
-const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "ground": 1500}
-const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "tree": "moved or new trees", "gone": "deleted things of the map", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "ground": "changed ground"}
+const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 1500, "prop": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "ground": 1500}
+const OLD_TREES := 300                       # what games before format 4 allow
+const OLD_THINGS := 2200
+const MOST_THINGS := 4200
+const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "tree": "moved or new trees", "prop": "buildings and props", "gone": "deleted things of the map", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "ground": "changed ground"}
 static var _types := {}
 static var _shapes := {}                     # rock name -> its number
 
@@ -165,7 +168,7 @@ class Check extends TruckLibrary.Reader:
 		p.name = line(d, "name", 32); p.author = line(d, "author", 60); p.about = line(d, "about", 200)
 		if p.name == "": no("it has no name")
 		var count := {}
-		for x in things(t, "things", 2200):
+		for x in things(t, "things", MapPacks.MOST_THINGS):
 			if wrong != "": return p
 			var k = x.get("k"); count[k] = count.get(k, 0) + 1; var o := thing(x)
 			if wrong == "" and count[k] > MapPacks.LIMITS[k]: no("it has more than %d %s" % [MapPacks.LIMITS[k], MapPacks.WORDS[k]])
@@ -193,7 +196,7 @@ class Check extends TruckLibrary.Reader:
 		return p
 	func thing(x: Dictionary) -> Dictionary:
 		var k = x.get("k"); var T := MapPacks.types()
-		if not k is String or not k in ["rock", "log", "loose", "tire", "sign", "tree"]: no("there is no kind of thing called \"%s\"" % str(k).left(20)); return {}
+		if not k is String or not k in ["rock", "log", "loose", "tire", "sign", "tree", "prop"]: no("there is no kind of thing called \"%s\"" % str(k).left(20)); return {}
 		var at := nums(x.get("at"), 3, -MapPacks.EDGE, MapPacks.EDGE, "\"at\""); var q := nums(x.get("q"), 4, -1.01, 1.01, "\"q\"")
 		if wrong != "": return {}
 		if at[1] < -8.0 or at[1] > 30.0: no("a %s is too high above or below the ground" % k)
@@ -205,7 +208,7 @@ class Check extends TruckLibrary.Reader:
 			if x.has("planks"): o.planks = PlankSign.clean(x.planks, line); if o.planks.is_empty(): no("a sign has planks that cannot be")
 			return o
 		o.t = x.get("t") if x.get("t") is String else ""
-		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES}[k]
+		var known: bool = {"rock": MapPacks.shapes().has(o.t), "log": T.looks.has(o.t), "loose": T.logs.has(o.t) or T.tires.has(o.t), "tire": T.tires.has(o.t), "tree": o.t in MapOwn.TREES, "prop": MapProps.KINDS.has(o.t)}[k]
 		if not known: no("there is no %s called \"%s\"" % [k, str(o.t).left(20)]); return {}
 		if k == "rock": o.s = nums(x.get("s"), 3, 0.02, 6.6, "the size of a rock").map(func(v): return snappedf(v, 0.001))
 		elif k == "log":
@@ -214,6 +217,7 @@ class Check extends TruckLibrary.Reader:
 			if x.has("x"): o.x = extra(group(x, "x"), o.s)
 			o.root = x.get("root") == true; o.seed = float(int(num(x, "seed", 0, 9999, 1.0)))
 		elif k == "tree": o.s = nums(x.get("s"), 1, 0.3, 2.5, "the size of a tree").map(func(v): return snappedf(v, 0.001))
+		elif k == "prop": o.s = nums(x.get("s"), 1, MapProps.SMALL, MapProps.BIG, "the size of a building").map(func(v): return snappedf(v, 0.001))
 		return o
 	## The finer looks of a log that came from the map: only these, each within reason.
 	func extra(d: Dictionary, s: Array) -> Dictionary:
@@ -262,7 +266,9 @@ static func mud_squares(p: Dictionary) -> int:      # of 16 m, the size mud.gd w
 
 # ---------- writing
 static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}.merged({"gone": p.gone} if p.get("gone", []).size() > 0 else {}), "", true)
-static func format_of(p: Dictionary) -> int: return 3 if p.things.any(func(o): return o.has("planks")) else 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
+static func format_of(p: Dictionary) -> int:
+	if p.things.size() > OLD_THINGS or p.things.any(func(o): return o.k == "prop") or p.things.size() > OLD_TREES and p.things.reduce(func(n, o): return n + int(o.k == "tree"), 0) > OLD_TREES: return 4
+	return 3 if p.things.any(func(o): return o.has("planks")) else 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
 ## Water squares joined into as few blocks as possible: [x, z, wide, long, height].
 static func rects(water: Dictionary) -> Array:
 	var left := water.duplicate(); var out := []; var keys := water.keys(); keys.sort_custom(func(a, b): return a.y < b.y or a.y == b.y and a.x < b.x)
@@ -344,6 +350,14 @@ static func peek(path: String) -> Dictionary:
 	var files := {}
 	for k in inside.names: files[k] = z.read_file(inside.names[k])      # the names inside are only used to read, never to write
 	z.close(); return parse(files)
+## The list we check must be the one that gets opened: right in front of the end mark `e`, and no second end mark for giant files (PK 6 7), or the sizes in it could be a lie.
+static func one_list(b: PackedByteArray, e: int, before := 0) -> bool:
+	if before + e != b.decode_u32(e + 12) + b.decode_u32(e + 16): return false
+	var i := b.find(0x50, maxi(0, e - 65557))
+	while i >= 0 and i + 4 <= b.size():
+		if b.decode_u32(i) == 0x07064b50: return false
+		i = b.find(0x50, i + 1)
+	return true
 ## Checks the table of contents of a .zip before anything is unpacked, so a small file cannot fill the memory.
 static func zip_list(path: String) -> Dictionary:
 	var out := {"names": {}, "wrong": ""}; var f := FileAccess.open(path, FileAccess.READ)
@@ -354,6 +368,7 @@ static func zip_list(path: String) -> Dictionary:
 	if e < 0 or b.size() - e >= 65600: out.wrong = "it is not a .zip"; return out
 	var n := b.decode_u16(e + 10); var at := b.decode_u32(e + 16)
 	if n > 40: out.wrong = "there are too many files in it"; return out
+	if not one_list(b, e): out.wrong = "the .zip is broken"; return out
 	for i in n:
 		if at < 0 or at + 46 > b.size() or b.decode_u32(at) != 0x02014b50: out.wrong = "the .zip is broken"; return out
 		var big := b.decode_u32(at + 24); var ln := b.decode_u16(at + 28)

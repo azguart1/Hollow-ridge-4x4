@@ -30,7 +30,7 @@ func run(dir: String) -> void:
 		for k in 40:
 			var x := p.x + randf_range(-60, 60); var z := p.z + randf_range(-60, 60); var q := PhysicsRayQueryParameters3D.create(Vector3(x, 1500, z), Vector3(x, -200, z), 1); var hit := space.intersect_ray(q)
 			if hit.is_empty(): missed += 1
-			elif hit.collider.get_child(0).shape is HeightMapShape3D: off = maxf(off, absf(hit.position.y - w.height(x, z)))
+			elif hit.collider.get_child_count() > 0: off = maxf(off, absf(hit.position.y - w.height(x, z)))
 	ok("solid ground everywhere around the truck", missed == 0, "%d rays fell through" % missed); ok("solid ground is where the picture is", off < 1.2, "at most %.2f m apart, on cliffs" % off)
 	# stand and drive in every region
 	var slow := []; var worst := 0.0; var worst_at := ""; var frame := 0.0

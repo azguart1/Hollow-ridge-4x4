@@ -62,6 +62,7 @@ func begin(m) -> void:
 	_build()
 	_main_roads.call_deferred()
 	if FileAccess.file_exists(AUTO) and not plan.take(FileAccess.get_file_as_string(AUTO)): DirAccess.copy_absolute(AUTO, AUTO + ".broken")
+	if TrailPen.bring_back(plan): keep(); TrailPen.forget_bit()
 	_all_lines(); _looks()
 ## The main roads that are cut into the map are lines too, so they can be moved. They come in once for each new set; after that they are like any other line.
 func _main_roads() -> void:
@@ -195,7 +196,7 @@ func push() -> void:
 	undo_.append(plan.state()); redo_.clear()
 	if undo_.size() > 200: undo_.pop_front()
 func keep() -> void:
-	if not RoadPlan.write(AUTO, plan.text()): say("The drawing could not be kept by itself. Use Share, then Save a copy")
+	if not RoadPlan.write(AUTO, plan.text(_facts_of)): say("The drawing could not be kept by itself. Use Share, then Save a copy")
 	_buttons_now(); sheet.queue_redraw()
 func _back_to(s: String) -> void: sel = null; cur = null; point = -1; over = null; plan.put(s); _facts.clear(); _all_lines(); keep(); _card_now()
 func undo() -> void:
@@ -486,6 +487,7 @@ func _my_name() -> String: var s: String = _asking.box.text.strip_edges(); retur
 func _send(github: bool) -> void:
 	if plan.empty() or SharePlan.count(plan) + plan.notes.size() + plan.crossings.size() == 0 and SharePlan.unpack(SharePlan.pack(plan, SharePlan.me(), "")).drawing.contains('"lines":[]'): _asking.note.text = "There is nothing to send yet. Draw a trail first."; return
 	main.settings.name = _my_name(); main.keep_settings(); var code := SharePlan.pack(plan, SharePlan.me(), _my_name()); sent = code; DisplayServer.clipboard_set(code); var n := SharePlan.count(plan)
+	if github and code.length() > SharePlan.PAGE_MOST: _asking.note.text = "That is too much for one report on GitHub. Press Save a copy as a file, and send your friend the file."; return
 	if not github: _asking.note.text = "Copied. Go to Discord or your message, press Ctrl+V and send it."; return
 	var u := SharePlan.link(code, _my_name(), n); sent_to = u; _asking.note.text = "Your browser is opening. Sign in if it asks, then press the green button." if SharePlan.fits(code, _my_name(), n) else "Your browser is opening. Click in the big text box, press Ctrl+V, then press the green button."
 	if DisplayServer.get_name() != "headless": OS.shell_open(u)
@@ -519,8 +521,9 @@ func _file_picked(p: String) -> void:
 	if _file.file_mode == FileDialog.FILE_MODE_OPEN_FILE: open_drawing(p)
 	else: say("Saved: " + p if RoadPlan.write(p if p.ends_with(".json") else p + ".json", plan.text()) else "It could not be saved there. Pick another folder", 10.0)
 func open_drawing(p: String) -> bool:
-	cancel(); var was := plan.state()
-	if not plan.take(FileAccess.get_file_as_string(p)): say("That file is not a road drawing", 8.0); return false
+	cancel(); var was := plan.state(); var f := FileAccess.open(p, FileAccess.READ); var s := f.get_as_text() if f and f.get_length() < SharePlan.MOST * 4 else ""; var try_ := RoadPlan.new(world)
+	if try_.take(s) and SharePlan.too_much(try_.lines, [try_.crossings, try_.places, try_.notes]): say("There is too much in that file", 8.0); return false
+	if not plan.take(s): say("That file is not a road drawing", 8.0); return false
 	undo_.append(was); redo_.clear(); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now(); say("Opened: %d roads, %d places. Undo brings the old drawing back" % [plan.lines.size(), plan.places.size()], 8.0); return true
 
 ## Takes the mouse, and draws names, marks and points over the 3D view.

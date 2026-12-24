@@ -10,13 +10,14 @@ func press(b: String) -> bool:
 	for x in main.menu._buttons(): if x.text.begins_with(b) and not x.disabled: x.pressed.emit(); return true
 	return false
 func run() -> void:
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP      # 1600 x 900 without a window too
 	main.new_game(); main.menu._go(); await secs(1.0); var m: Menu = main.menu
 	if bot.arg("devpics") != "": await pictures(); get_tree().quit(); return
 	main._key(KEY_F9); ok("F9 opens the page", m.page == "dev"); m.back(); m.show_pause(); press("Tools"); ok("so does the pause menu, under Tools", m.page == "tools" and press("Dev tools") and m.page == "dev")
 	var c := int(main.save.money); press("+$10,000"); press("+$1,000"); ok("money", int(main.save.money) == c + 11000 and m.page == "dev", "$%d" % int(main.save.money)); press("Back to $0"); ok("and none", int(main.save.money) == 0)
 	ok("the No-Roll trucks are there, and only those", DevTools.secret_trucks() == ["k10_no_roll", "yj_no_roll"], str(DevTools.secret_trucks())); var at: Vector3 = main.truck.global_position
 	press("YJ No-Roll"); await secs(1.5); ok("drive one at once, right here", main.truck.id == "yj_no_roll" and not m.is_open() and main.save.owned.has("yj_no_roll") and main.truck.global_position.distance_to(at) < 3.0 and main.truck.global_basis.y.y > 0.9, "%s %.1f m" % [main.truck.id, main.truck.global_position.distance_to(at)])
-	m.show_garage(); ok("it shows in the garage", m._buttons().any(func(b): return b.text.begins_with("YJ No-Roll"))); m.back(); main.save.truck = "ridgeback"; main.respawn_truck(true); await secs(1.0)
+	m.show_garage(); GaragePage.part = 1; m.show_garage(); ok("it shows in the garage", m._buttons().any(func(b): return b.text.begins_with("YJ No-Roll"))); m.back(); main.save.truck = "ridgeback"; main.respawn_truck(true); await secs(1.0)
 	# every place on every list
 	for which in 3:
 		var bad := []; var n := 0; var far := 0.0
@@ -43,6 +44,7 @@ func run() -> void:
 	press("Keep driving"); await secs(0.5); ok("and driving goes on", main.state == "play" and not m.is_open() and int(main.save.money) == 4321)
 	m.show_pause(); press("Settings"); press("Trigger feel"); m.back(); ok("back goes one page back", m.page == "settings"); press("Sound"); m.back(); ok("from Sound too", m.page == "settings"); press("Controls"); m.back(); m.back(); ok("then to the pause menu", m.page == "pause"); press("Tools"); press("Map editor"); m.back(); ok("Map editor goes back to Tools", m.page == "tools"); m.back(); m.back()
 	# the garage: nothing over anything else, with the long names of a controller too, and the wheels stay on the ground
+	var look := MenuTest.new(); look.main = main; add_child(look)      # menu_test.gd looks at the other pages
 	for pad in [false, true]:
 		var bad3 := []
 		for id in Truck.TRUCKS:
@@ -52,8 +54,7 @@ func run() -> void:
 			for b in m._buttons().filter(func(x): return x.text == "−" and not x.disabled).size():
 				var less: Array = m._buttons().filter(func(x): return x.text == "−" and not x.disabled); less[mini(b, less.size() - 1)].pressed.emit(); await get_tree().process_frame; await get_tree().process_frame
 				for w in main.truck.wheels: var up_: float = w.node.global_position.y - main.truck.radius - main.world.height(w.node.global_position.x, w.node.global_position.z); if absf(up_) > 0.15: bad3.append("%s wheel %.2f off the ground" % [id, up_])
-				var cols: Array = m.holder.get_children().filter(func(c): return c is VBoxContainer).map(func(c): return c.get_global_rect())
-				for x in cols.size(): if cols[x].end.x > 1600.0 or cols[x].end.y > 900.0 or x > 0 and cols[x - 1].end.x + 20.0 > cols[x].position.x: bad3.append("%s column %d %s" % [id, x, str(cols[x])])
+				bad3.append_array(look.look_over().map(func(x): return id + " " + x))
 		ok("the garage fits and the truck stands on its wheels, %s" % ("controller" if pad else "keyboard"), bad3.is_empty(), "%d %s" % [bad3.size(), str(bad3.slice(0, 3))]); m.back()
 	main.using_pad = false; main.save.truck = "ridgeback"; main.respawn_truck(true); await secs(1.0)
 	main.begin_trail(1); m.show_pause(); await secs(0.0); await get_tree().process_frame; await get_tree().process_frame; var low := 0.0; for b in m._buttons(): low = maxf(low, b.get_global_rect().end.y)

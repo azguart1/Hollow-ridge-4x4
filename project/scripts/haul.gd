@@ -522,7 +522,7 @@ func _rig(d: Dictionary) -> void:
 	if not had: rigs[id] = {"d": {}, "trailer": null, "truck": null, "ms": -1, "f": PackedFloat32Array(), "flags": 0}
 	var r: Dictionary = rigs[id]; var info: Dictionary = Net.clean(d.truck) if not d.truck.is_empty() else {}
 	if r.trailer and d.own and r.trailer.id != Trailer.known(d.get("kind")): _lose_seat(r.trailer); r.trailer.free(); r.trailer = null; r.f = PackedFloat32Array()      # they brought out another one
-	if d.own and r.trailer == null: r.trailer = Trailer.new(); add_child(r.trailer); r.trailer.setup(main, Trailer.known(d.get("kind")), true); r.trailer.owner_id = id; r.trailer.visible = false
+	if d.own and r.trailer == null: r.trailer = Trailer.new(); refused.erase(id); add_child(r.trailer); r.trailer.setup(main, Trailer.known(d.get("kind")), true); r.trailer.owner_id = id; r.trailer.visible = false
 	elif not d.own and r.trailer: _lose_seat(r.trailer); r.trailer.free(); r.trailer = null
 	if r.truck and (info.is_empty() or r.truck.get_meta("info") != info): r.truck.free(); r.truck = null
 	if not info.is_empty() and r.truck == null:
@@ -568,9 +568,7 @@ func send() -> void:
 @rpc("any_peer", "call_remote", "unreliable", 1)
 func _move(ms: int, f: PackedFloat32Array, flags: int) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if not net.on or not rigs.has(id) or f.size() != 18 * ((flags & 1) + (flags >> 1 & 1)) or f.is_empty(): return
-	for x in f:
-		if not is_finite(x): return
+	if not net.on or not rigs.has(id) or f.size() != 18 * ((flags & 1) + (flags >> 1 & 1)) or f.is_empty() or not Net.sound(f): return
 	if ms > rigs[id].ms: rigs[id].ms = ms; rigs[id].f = f; rigs[id].flags = flags
 ## Friends' trailers are drawn where they should be right now, the same way net.gd does it for trucks.
 func _slide(id: int, dt: float) -> void:

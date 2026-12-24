@@ -4,7 +4,8 @@ class_name Pay
 
 static var D: Dictionary = JobLibrary.money()
 
-static func rate(stars: int) -> float: return D.rate[clampi(stars, 1, 4) - 1] * D.multiplier
+static func by_stars(four: Array, stars: int) -> float: return four[clampi(stars, 1, 4) - 1]
+static func rate(stars: int) -> float: return by_stars(D.rate, stars) * D.multiplier
 static func extra(conds: Array) -> float:
 	var s := 0.0
 	for c in conds: s += D.conditions.get(c, 0.0)
@@ -32,8 +33,8 @@ static func trail_par(world: World, t: int) -> float:
 	return secs * D.par.slack / 60.0
 static func trail_first(save: Dictionary, name: String, stars: int, medal: int, back := false) -> int:
 	var was := medal_of(save, name, back); var s := 0
-	if was == 0: s += D.first_finish * stars
-	if medal >= 3 and was < 3: s += D.first_gold * stars
+	if was == 0: s += int(by_stars(D.first_finish, stars))
+	if medal >= 3 and was < 3: s += int(by_stars(D.first_gold, stars))
 	return s
 ## The best medal for one way along a trail. A save from before 0.19 only knew the way from the board.
 static func medal_of(save: Dictionary, name: String, back: bool) -> int:

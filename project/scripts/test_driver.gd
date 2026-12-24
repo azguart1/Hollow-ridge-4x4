@@ -13,16 +13,28 @@ var n := 0
 var t0 := 0.0
 var helps := 0
 var log_ := []
-func arg(k: String) -> String: return option(k)
+## --real keeps the pace of a real clock even when the engine runs with --fixed-fps, so two copies can play together.
+var _real := option("real") != ""
+var _beat := 0
+func _process(_dt: float) -> void:
+	if not _real: return
+	var now_ := Time.get_ticks_usec(); if _beat == 0 or now_ > _beat + 50000: _beat = now_
+	if now_ < _beat: OS.delay_usec(_beat - now_)
+	_beat += 16667
+## Any test for two players also takes =both, like --haul2=both --real: both copies of the game run in one program. It ends when the first of them is done.
+var _two := QaTest.second
+func arg(k: String) -> String: var v := option(k); return v if v != "both" or k == "qa2" else "127.0.0.1:%d" % Net.PORT if _two else "host"
 static func option(k: String) -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.get_slice("=", 0) == "--" + k: return a.get_slice("=", 1) if "=" in a else "1"
 	return ""
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args(): if a.ends_with("=both") and not _two and arg("qa2") == "": QaTest.second_game.call_deferred(main)
 	if arg("look") != "": look.call_deferred(arg("look")); set_physics_process(false)
 	if arg("trucks") != "": trucktest.call_deferred(); set_physics_process(false)
 	if arg("self") != "": selftest.call_deferred(); set_physics_process(false)
 	if arg("update") != "": updatetest.call_deferred(); set_physics_process(false)
+	if arg("guard") != "": var gt := GuardTest.new(); gt.main = main; gt.bot = self; add_child(gt); set_physics_process(false); gt.run.call_deferred(arg("guard"))      # what other people's games and files may do to us
 	if arg("fix") != "": fixtest.call_deferred(); set_physics_process(false)
 	if arg("crew") != "": crewtest.call_deferred(); set_physics_process(false)
 	if arg("edge") != "": edgetest.call_deferred(); set_physics_process(false)
@@ -57,9 +69,10 @@ func _ready() -> void:
 		var sg := SignsTest.new(); sg.main = main; sg.bot = self; add_child(sg); set_physics_process(false)
 		if arg("signs") != "": sg.solo.call_deferred()
 		else: sg.pictures.call_deferred(arg("signpics"))
-	if arg("mapedit") + arg("mapeditpics") != "":      # the map editor and map packs
+	if arg("mapedit") + arg("mapeditpics") + arg("mapnet") != "":      # the map editor and map packs
 		var me := MapEditTest.new(); me.main = main; me.bot = self; add_child(me); set_physics_process(false)
 		if arg("mapedit") != "": me.run.call_deferred()
+		elif arg("mapnet") != "": me.duo.call_deferred()
 		else: me.pictures.call_deferred(arg("mapeditpics"))
 	if arg("wet") + arg("wetpics") + arg("mud2") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
@@ -73,6 +86,8 @@ func _ready() -> void:
 		else: vt.pictures.call_deferred(arg("vehpics"))
 	if arg("perf") != "":
 		var pt := PerfTest.new(); pt.main = main; pt.bot = self; add_child(pt); set_physics_process(false); pt.run.call_deferred()
+	if arg("cost") != "":      # what the game costs
+		var cs := CostTest.new(); cs.main = main; cs.bot = self; add_child(cs); set_physics_process(false); cs.run.call_deferred()
 	if arg("hudpics") != "":      # the dashboard and the sound page
 		main.menu._go(); active = true; main.save.up = {"ridgeback": {"lockers": 1}}; main.respawn_truck(true); set_physics_process(false); _hudpics.call_deferred(arg("hudpics"))
 	if arg("bigmap") != "":      # the big map has its own test file
@@ -82,6 +97,15 @@ func _ready() -> void:
 	if arg("settle") != "": _settle.call_deferred()
 	if arg("dev") != "" or arg("devpics") != "":
 		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return
+	if arg("qa") + arg("qa2") != "" and not QaTest.second:      # odd cases
+		var qa := QaTest.new(); qa.main = main; qa.bot = self; add_child(qa); set_physics_process(false)
+		if arg("qa") != "": qa.run.call_deferred()
+		elif arg("qa2") == "both": qa.both.call_deferred()
+		else: qa.duo.call_deferred(arg("qa2") == "host", arg("qa2"))
+	if arg("menus") + arg("menupics") != "":      # every menu page
+		var mt := MenuTest.new(); mt.main = main; mt.bot = self; add_child(mt); set_physics_process(false)
+		if arg("menus") != "": mt.run.call_deferred()
+		else: mt.pictures.call_deferred(arg("menupics"))
 	if arg("crawl") != "":
 		var ct := CrawlTest.new(); ct.main = main; ct.bot = self; add_child(ct); set_physics_process(false); ct.run.call_deferred()
 	if arg("sound") != "":      # sounds have their own test file
@@ -165,8 +189,8 @@ func selftest() -> void:
 		var q := Vector3(main.world.trees[i_], main.world.trees[i_ + 1], main.world.trees[i_ + 2])
 		if q.distance_to(main.pt(0, 20)) < 60: tree = q; break
 	var fr := tree + Vector3(0, 0, 14); fr.y = main.world.height(fr.x, fr.z) + 1.0; t.place(fr, 0.0); await wait.call(200); var hooked := t.winch_attach(); var l0 := t.global_position.distance_to(t.winch_point); t.winching = true; await wait.call(480); ok.call("winch hooks and pulls", hooked and l0 - t.global_position.distance_to(t.winch_point) > 2.0, "from %.1f to %.1f m" % [l0, t.global_position.distance_to(t.winch_point)]); idle.call()
-	var l: Dictionary = main.world.data.landmarks[0]; var m0: int = main.save.money; t.place(Vector3(l.pos[0] + 14, main.world.height(l.pos[0] + 14, l.pos[2]) + 1.2, l.pos[2]), 0.0); await wait.call(20); ok.call("finding a place pays", main.save.found.has(l.name) and main.save.money == m0 + 400)
-	var c: Vector3 = main.world.crate_nodes[3].position; m0 = main.save.money; t.place(c + Vector3(2.5, 1.2, 0), 0.0); await wait.call(20); ok.call("crate pays once", main.save.money == m0 + 150 and not main.world.crate_nodes[3].visible)
+	var l: Dictionary = main.world.data.landmarks[0]; var m0: int = main.save.money; t.place(Vector3(l.pos[0] + 14, main.world.height(l.pos[0] + 14, l.pos[2]) + 1.2, l.pos[2]), 0.0); await wait.call(20); ok.call("finding a place pays", main.save.found.has(l.name) and main.save.money == m0 + int(Pay.D.place))
+	var c: Vector3 = main.world.crate_nodes[3].position; m0 = main.save.money; t.place(c + Vector3(2.5, 1.2, 0), 0.0); await wait.call(20); ok.call("crate pays once", main.save.money == m0 + int(Pay.D.crate) and not main.world.crate_nodes[3].visible)
 	t.place(t.global_position + Vector3.UP, 0.0); t.global_basis = Basis(Vector3.FORWARD, PI); t.move_to = Transform3D(Basis(Vector3.FORWARD, PI), t.global_position); await wait.call(300); main.recover(); await wait.call(240); ok.call("recover flips it upright", t.global_basis.y.y > 0.75)
 	active = false; main.store(); var keep: int = main.save.money; main.save.money = 1; main._load(); ok.call("save and load", int(main.save.money) == keep and main.save.found.size() == 1 and main.save.crates.size() == 1); main._discover(); ok.call("loaded crate stays collected", int(main.save.money) == keep)
 	for id in Truck.TRUCKS: main.save.truck = id; main.save.up[id] = {"engine": 3, "tires": 3, "lift": 3, "lockers": 1, "winch": 1, "armor": 2, "snorkel": 1, "lights": 1}; main.respawn_truck(true); active = true; idle.call(); await wait.call(300); ok.call(id + " fully upgraded sits level", t.global_basis.y.y > 0.97 and t.linear_velocity.length() < 0.2)
@@ -234,10 +258,14 @@ func padtest(dir: String) -> void:
 	var focus := func() -> String:
 		var f := get_viewport().gui_get_focus_owner(); return f.text if f is Button else ""
 	var m: Menu = main.menu; var t: Truck = main.truck; main.new_game(); m.show_title(); await wait.call(5)
-	await snap.call("pad_title"); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_DPAD_DOWN); ok.call("title: D-pad moves down to Controls", focus.call() == "Controls", focus.call())
-	await tap.call(JOY_BUTTON_A); ok.call("A opens Controls", m.page == "help"); await snap.call("pad_help")
-	await push.call(JOY_AXIS_LEFT_Y, -1.0); await push.call(JOY_AXIS_LEFT_Y, 0.0); var r0: bool = main.settings.rumble; await tap.call(JOY_BUTTON_A); ok.call("stick moves up, A switches rumble and stays there", main.settings.rumble != r0 and focus.call().begins_with("Controller rumble"), focus.call()); await tap.call(JOY_BUTTON_A)
-	await tap.call(JOY_BUTTON_B); ok.call("B goes back to the title", m.page == "title"); await tap.call(JOY_BUTTON_A); ok.call("A starts driving", main.state == "play" and not m.is_open(), focus.call())
+	var down_to := func(nm: String) -> bool:
+		for k in 12: if focus.call() != nm: await tap.call(JOY_BUTTON_DPAD_DOWN)
+		return focus.call() == nm
+	await snap.call("pad_title"); ok.call("title: D-pad moves down to Settings", await down_to.call("Settings"), focus.call()); await tap.call(JOY_BUTTON_A)
+	await tap.call(JOY_BUTTON_A); ok.call("A opens Settings, then Controls", m.page == "help"); await snap.call("pad_help"); await tap.call(JOY_BUTTON_DPAD_DOWN); ok.call("the next section shows at once", SettingsPages.part == 1 and focus.call() == "On the trail", focus.call()); await tap.call(JOY_BUTTON_B); await down_to.call("Options"); await tap.call(JOY_BUTTON_A)
+	for k in 2: await push.call(JOY_AXIS_LEFT_Y, -1.0); await push.call(JOY_AXIS_LEFT_Y, 0.0)
+	var r0: bool = main.settings.rumble; await tap.call(JOY_BUTTON_A); ok.call("stick moves up, A switches rumble and stays there", main.settings.rumble != r0 and focus.call().begins_with("Controller rumble"), focus.call()); await tap.call(JOY_BUTTON_A)
+	await tap.call(JOY_BUTTON_B); ok.call("B goes back to Settings", m.page == "settings"); await tap.call(JOY_BUTTON_B); ok.call("and to the title", m.page == "title"); await tap.call(JOY_BUTTON_A); ok.call("A starts driving", main.state == "play" and not m.is_open(), focus.call())
 	await wait.call(120); await snap.call("pad_drive"); await tap.call(JOY_BUTTON_DPAD_LEFT); ok.call("D-pad left opens the garage at camp", m.page == "garage"); m.main.save.money = 20000; m.show_garage(); await wait.call(3); await snap.call("pad_garage")
 	for k in 3: await tap.call(JOY_BUTTON_DPAD_LEFT)
 	var seen := {get_viewport().gui_get_focus_owner(): true}; var todo := seen.keys()
@@ -248,14 +276,16 @@ func padtest(dir: String) -> void:
 			if o and not seen.has(o): seen[o] = true; todo.append(o)
 	ok.call("garage stays open and every button can be reached", m.page == "garage" and seen.size() == m._buttons().size(), "%d of %d  %s" % [seen.size(), m._buttons().size(), m._buttons().filter(func(b): return not seen.has(b)).map(func(b): return "%s %s" % [b.text.get_slice("\n", 0), b.get_global_rect()])])
 	for b in m._buttons():
-		if b.text.begins_with("Winch"): b.grab_focus()
-	await snap.call("pad_garage_winch"); await tap.call(JOY_BUTTON_A); ok.call("A buys the winch and stays on it", t.level("winch") == 1 and focus.call().begins_with("Winch"), focus.call().get_slice("\n", 0))
-	await tap.call(JOY_BUTTON_DPAD_RIGHT); ok.call("right of a part is its minus", focus.call() == "−", focus.call()); await tap.call(JOY_BUTTON_A); ok.call("minus takes the winch off, free", t.level("winch") == 0 and Shop.next(main.save, main.save.truck, "winch").state == "free"); var cash: int = main.save.money; await tap.call(JOY_BUTTON_DPAD_LEFT); await tap.call(JOY_BUTTON_A); ok.call("and it goes back on for nothing", t.level("winch") == 1 and int(main.save.money) == cash, "%d, %s" % [t.level("winch"), focus.call().get_slice("\n", 0)])
+		if b.get_meta("part", "") == "winch" and b.text == "+": b.grab_focus()
+	await snap.call("pad_garage_winch"); await tap.call(JOY_BUTTON_A); ok.call("A buys the winch and stays on it", t.level("winch") == 1 and focus.call() == "+" and get_viewport().gui_get_focus_owner().get_meta("part") == "winch", focus.call())
+	await tap.call(JOY_BUTTON_DPAD_LEFT); ok.call("left of plus is minus", focus.call() == "−", focus.call()); await tap.call(JOY_BUTTON_A); ok.call("minus takes the winch off, free", t.level("winch") == 0 and Shop.next(main.save, main.save.truck, "winch").state == "free"); var cash: int = main.save.money; await tap.call(JOY_BUTTON_DPAD_RIGHT); await tap.call(JOY_BUTTON_A); ok.call("and it goes back on for nothing", t.level("winch") == 1 and int(main.save.money) == cash, "%d, %s" % [t.level("winch"), focus.call().get_slice("\n", 0)])
 	var shelf := {"money": 99999, "up": {}, "have": {}}; var id_ := "ridgeback"; var say := func(k: String) -> String: return Shop.next(shelf, id_, k).state
 	ok.call("tires 1 fit without lift, tires 2 do not", Shop.up(shelf, id_, "tires") and say.call("tires") == "locked" and not Shop.up(shelf, id_, "tires") and Shop.next(shelf, id_, "tires").need == "Suspension lift 1", str(Shop.next(shelf, id_, "tires")))
 	ok.call("tires 2 with lift 1, tires 3 with lift 2", Shop.up(shelf, id_, "lift") and Shop.up(shelf, id_, "tires") and say.call("tires") == "locked" and Shop.up(shelf, id_, "lift") and Shop.up(shelf, id_, "tires") and Shop.on(shelf, id_, "tires") == 3)
 	var paid_: int = 99999 - int(shelf.money); var told := Shop.down(shelf, id_, "lift"); ok.call("less lift takes the tires down with it, and says so", Shop.on(shelf, id_, "lift") == 1 and Shop.on(shelf, id_, "tires") == 2 and "Tires" in told, told); Shop.up(shelf, id_, "lift"); Shop.up(shelf, id_, "tires"); ok.call("what was bought goes back on free", Shop.on(shelf, id_, "tires") == 3 and 99999 - int(shelf.money) == paid_ and paid_ == 500 + 1200 + 2600 + 700 + 1500, "$%d" % paid_)
 	ok.call("everything else goes on in any order", ["engine", "lockers", "winch", "armor", "snorkel", "lights"].all(func(k): return Shop.up(shelf, id_, k)))
+	for k in 2: await tap.call(JOY_BUTTON_DPAD_LEFT)
+	ok.call("left of the parts is their section", focus.call() == "Upgrades", focus.call()); await tap.call(JOY_BUTTON_DPAD_DOWN); ok.call("down shows the trucks at once", GaragePage.part == 1 and focus.call() == "Trucks", focus.call()); await tap.call(JOY_BUTTON_DPAD_RIGHT); await tap.call(JOY_BUTTON_DPAD_DOWN); ok.call("right goes in, and up and down stay there", GaragePage.part == 1 and focus.call() in VehicleFiles.game.keys().map(func(k): return Truck.TRUCKS[k].name), focus.call())
 	await tap.call(JOY_BUTTON_B); ok.call("B leaves the garage", not m.is_open())
 	await until(func(): return main.jobs.known(), 30.0); await tap.call(JOY_BUTTON_BACK); ok.call("Back opens the map", m.page == "map"); var a0: Vector2 = m.map_rect.aim; await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(40); await push.call(JOY_AXIS_LEFT_X, 0.0); ok.call("stick moves the crosshair", m.map_rect.aim.x > a0.x + 0.05); await tap.call(JOY_BUTTON_A); ok.call("A sets a marker", main.waypoint != null); await snap.call("pad_map"); await tap.call(JOY_BUTTON_X); ok.call("X clears it", main.waypoint == null)
 	var jobs: Jobs = main.jobs; jobs.wipe(); jobs.quiet = true
@@ -265,7 +295,7 @@ func padtest(dir: String) -> void:
 	t.place(Vector3(30, main.world.height(30, -118) + 1, -118), -PI * 0.5); await wait.call(120); await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(180); ok.call("right trigger drives", t.speed() > 5.0, "%.0f mph" % (t.speed() * 2.237)); await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	t.mode = 1; main.settings.pedals = {}; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.5); await wait.call(4); var half: float = t.throttle; main.settings.pedals = {"soft": 0.8, "most": 0.5}; await wait.call(4); var less: float = t.throttle; await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(4); var top_: float = t.throttle; main.settings.pedals = {"build": 0.5}; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0); await wait.call(4); await push.call(JOY_AXIS_TRIGGER_RIGHT, 1.0); await wait.call(18); var grows: float = t.throttle; await push.call(JOY_AXIS_TRIGGER_RIGHT, 0.0); await wait.call(4)
 	ok.call("trigger feel: half a pull is gentle, sliders change it, gas builds up, letting go is at once", half > 0.2 and half < 0.35 and less < 0.12 and absf(top_ - 0.5) < 0.01 and grows > 0.15 and grows < 0.6 and t.throttle == 0.0, "%.2f %.2f %.2f %.2f" % [half, less, top_, grows]); main.settings.pedals = {}
-	m.show_triggers(); await wait.call(3); var first_: float = Pedals.of(main.settings, "soft"); await tap.call(JOY_BUTTON_DPAD_DOWN); await tap.call(JOY_BUTTON_DPAD_RIGHT); ok.call("the Trigger feel page works with the D-pad", Pedals.of(main.settings, "soft") > first_, "%.2f" % Pedals.of(main.settings, "soft")); await tap.call(JOY_BUTTON_B); ok.call("B goes back to Controls", m.page == "help"); m.back(); m.back(); m.back(); main.settings.pedals = {}; await wait.call(3)
+	m.show_triggers(); await wait.call(3); var first_: float = Pedals.of(main.settings, "soft"); await tap.call(JOY_BUTTON_DPAD_RIGHT); await tap.call(JOY_BUTTON_DPAD_RIGHT); ok.call("the Trigger feel page works with the D-pad", Pedals.of(main.settings, "soft") > first_, "%.2f" % Pedals.of(main.settings, "soft")); await tap.call(JOY_BUTTON_B); ok.call("B goes back to Settings", m.page == "settings"); m.back(); m.back(); main.settings.pedals = {}; await wait.call(3)
 	await push.call(JOY_AXIS_LEFT_X, 1.0); await wait.call(5); ok.call("left stick steers right", t.steer_in < -0.9); await push.call(JOY_AXIS_LEFT_X, 0.0)
 	await push.call(JOY_AXIS_TRIGGER_LEFT, 1.0); await wait.call(300); ok.call("left trigger brakes, then reverses", t.speed() < -1.0); await push.call(JOY_AXIS_TRIGGER_LEFT, 0.0)
 	var p: Vector3 = main.starts[1]; t.place(p + Vector3.UP * 1.2, 0.0); await wait.call(60); await tap.call(JOY_BUTTON_B); ok.call("B starts a trail", main.trail == 1)
@@ -307,11 +337,11 @@ func savetest(dir: String) -> void:
 	var m: Menu = main.menu; main.slot = 1; m.show_title(); await press.call("Start driving"); main.save.money = 1111; main.save.crates = [3]; main._discover(); main.save.truck = "homesteader"; main.save.owned.append("homesteader"); main.truck.damage = 0.4; m.show_pause()
 	ok.call("first game is Save 1", main.used(1) and int(main.peek(1).money) == 1111)
 	m.show_saves(); await get_tree().process_frame; await snap.call("saves"); ok.call("current save has no delete button", m.page == "saves" and m._buttons().filter(func(b): return b.text == "Delete").is_empty())
-	await press.call("Save 3"); ok.call("new game in an empty slot starts clean", main.slot == 3 and main.state == "play" and not m.is_open() and int(main.save.money) == 400 and main.truck.id == "ridgeback" and main.truck.damage == 0.0 and main.world.crate_nodes[3].visible)
+	await press.call("Save 3"); ok.call("new game in an empty slot starts clean", main.slot == 3 and main.state == "play" and not m.is_open() and int(main.save.money) == int(Pay.D.start) and main.truck.id == "ridgeback" and main.truck.damage == 0.0 and main.world.crate_nodes[3].visible)
 	ok.call("Save 1 was not touched", int(main.peek(1).money) == 1111)
 	main.save.money = 3333; m.show_pause(); await press.call("Main menu"); await press.call("Saves"); await press.call("Save 1"); ok.call("switching brings everything back", int(main.save.money) == 1111 and main.truck.id == "homesteader" and absf(main.truck.damage - 0.4) < 0.01 and not main.world.crate_nodes[3].visible); ok.call("Save 3 was kept", int(main.peek(3).money) == 3333)
 	m.show_pause(); await press.call("Main menu"); await press.call("Saves"); m.back(); ok.call("back returns to the title", m.page == "title"); await press.call("Saves"); await press.call("Delete", 1); ok.call("one press does not delete", main.used(3)); m._buttons()[-1].grab_focus(); await get_tree().process_frame; await press.call("Delete", 1); ok.call("moving away calls it off", main.used(3)); await snap.call("saves_delete"); await press.call("Press again"); ok.call("second press deletes", not main.used(3) and main.used(1))
-	await press.call("Delete"); await press.call("Press again"); m.back(); await get_tree().process_frame; ok.call("with no saves the title says Start driving", m.page == "title" and m._buttons()[0].text == "Start driving"); await press.call("Start driving"); ok.call("deleted progress is really gone", int(main.save.money) == 400, "$%d" % int(main.save.money)); get_tree().quit()
+	await press.call("Delete"); await press.call("Press again"); m.back(); await get_tree().process_frame; ok.call("with no saves the title says Start driving", m.page == "title" and m._buttons()[0].text == "Start driving"); await press.call("Start driving"); ok.call("deleted progress is really gone", int(main.save.money) == int(Pay.D.start), "$%d" % int(main.save.money)); get_tree().quit()
 
 ## Playing together, with test drivers. Start one host and some friends, each with its own save folder, at normal speed:
 ## -- --net=host --n=3 --run=1     and, twice,     -- --net=127.0.0.1:7777 --n=3 --run=1 --me=Ben
@@ -474,7 +504,7 @@ func fixtest() -> void:
 		main.settings.fuel = false; t.fuel = 0.0; ok.call("switching fuel off means no stalling", not t.stalled()); main.settings.fuel = true
 		var pp := up.pump(); t.place(Vector3(pp.x + 3.5, main.world.height(pp.x + 3.5, pp.z) + 0.9, pp.z), 0.0); await wait.call(2.0); var m0: int = main.save.money; ok.call("the pump offers to fill up", "pump" in up.line() or "fill up" in up.line(), up.line()); await hold.call(false, 3.0); ok.call("the pump fills the tank for money", t.fuel > 0.99 and main.save.money == m0 - 40, "-$%d" % (m0 - main.save.money))
 		active = false; t.fuel = 0.63; main.save.owned.append("homesteader"); main.save.truck = "homesteader"; main.respawn_truck(true); ok.call("another truck has its own tank", t.fuel == 1.0); main.save.truck = "ridgeback"; main.respawn_truck(true); ok.call("and the first one keeps its level", absf(t.fuel - 0.63) < 0.001); main.store(); t.fuel = 0.1; main._load(); main._tank(); ok.call("fuel is saved", absf(t.fuel - 0.63) < 0.001)
-		main.save.money = 1000; main.save.kits = 0; main.menu.show_garage(); for b in main.menu._buttons():
+		main.save.money = 1000; main.save.kits = 0; main.menu.show_garage(); GaragePage.part = 3; main.menu.show_garage(); for b in main.menu._buttons():
 			if b.text.begins_with("Repair kit"): b.pressed.emit(); break
 		ok.call("kits can be bought", main.save.kits == 1 and main.save.money == 850); main.menu.back()
 		t.flooded = true; spot.call(60, -118); t.flooded = true; await wait.call(6.0); ok.call("a flooded engine dries out on land", not t.flooded); get_tree().quit(); return
@@ -491,16 +521,16 @@ func fixtest() -> void:
 		t.damage = 1.0; ok.call("help arrives", await until(func(): return t.damage < 0.6, 25.0), "damage %.2f" % t.damage); await wait.call(1.0); t.fuel = 0.0; ok.call("fuel arrives", await until(func(): return t.fuel > 0.3, 25.0), "fuel %.2f" % t.fuel); ok.call("host can switch fuel off for everyone", await until(func(): return not up.fuel_on(), 10.0))
 	await wait.call(1.0); get_tree().quit()
 
-## The updater, against a pretend GitHub (see tools/update_test.py): -- --update=good|bad|same|down --update-test=ADDRESS
+## The updater, against a pretend GitHub (see tools/update_test.py): -- --update=good|bad|same|down|stall|wrong --update-test=ADDRESS
 func updatetest() -> void:
 	var ok := func(nm: String, good: bool, note := "") -> void: print("CHECK ", "ok   " if good else "FAIL ", nm, "  ", note)
 	var u: Updater = main.updater; var exe := u.game_file(); FileAccess.open(exe, FileAccess.WRITE).store_string("old game"); var kind := arg("update")
 	ok.call("version order", Updater.newer("v0.10", "0.9") and Updater.newer("1.0", "0.99") and not Updater.newer("v0.8", "0.8") and not Updater.newer("0.7.9", "0.8") and Updater.newer("0.8.1", "0.8"))
-	var found := await until(func(): return u.state == "found", 6.0); ok.call("notices what it should: " + kind, found == (kind in ["good", "bad"]), u.version)
+	var found := await until(func(): return u.state == "found", 6.0); ok.call("notices what it should: " + kind, found == (kind in ["good", "bad", "stall", "wrong"]), u.version)
 	if not found: get_tree().quit(); return
-	var offer: Array = main.menu._buttons().filter(func(b): return b.text.begins_with("Get version")); ok.call("title offers it", offer.size() == 1); offer[0].pressed.emit()
-	if kind == "bad": ok.call("a damaged download is refused", await until(func(): return u.state == "failed", 20.0) and FileAccess.get_file_as_string(exe) == "old game", u.note); get_tree().quit(); return
-	await until(func(): return u.state in ["ready", "failed"], 20.0); ok.call("new file is in place, old one kept", FileAccess.get_file_as_string(exe).begins_with("new game") and FileAccess.get_file_as_string(exe + ".old") == "old game", u.note)
+	var offer: Array = main.menu._buttons().filter(func(b): return b.text.begins_with("Get version")); ok.call("title offers it", offer.size() == 1); u.patience = 3.0; offer[0].pressed.emit()
+	if kind in ["bad", "stall", "wrong"]: ok.call({"bad": "a damaged download is refused", "stall": "a download that stands still ends", "wrong": "a file that is no program is refused"}[kind], await until(func(): return u.state == "failed", 20.0) and FileAccess.get_file_as_string(exe) == "old game" and not FileAccess.file_exists("user://update.zip") and not FileAccess.file_exists(exe + ".new"), u.note); get_tree().quit(); return
+	await until(func(): return u.state in ["ready", "failed"], 20.0); ok.call("new file is in place, old one kept", FileAccess.get_file_as_string(exe).begins_with("MZ new game") and FileAccess.get_file_as_string(exe + ".old") == "old game", u.note)
 	get_tree().quit()
 func _hudpics(dir: String) -> void:
 	for q in [[0, false, 0.0, ""], [1, true, 0.0, "tip"], [2, true, 1.7, "tip"], [9, false, 0.0, ""]]:

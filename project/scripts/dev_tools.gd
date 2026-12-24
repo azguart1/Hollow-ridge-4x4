@@ -15,11 +15,11 @@ static func show(m: Menu) -> void:
 	m._btn(v, "Back to $0", func(): main.save.money = 0; main.store(); show(m))
 	m._label(v, "Trucks", 23, Color(1, 0.7, 0.35))
 	for id in secret_trucks():
-		var here: bool = save.truck == id; m._btn(v, "%s   %s" % [Truck.TRUCKS[id].name, "Driving now" if here else "Drive it now"], func(): drive(main, id); m.back(), not here)
+		var here: bool = save.truck == id; m._btn(v, "%s   %s" % [Truck.TRUCKS[id].name, "Driving now" if here else "Drive it now"], func(): drive(main, id); m.shut(), not here)
 	m._label(v, "It stays in your garage. Switch back there.", 15, Color(0.75, 0.85, 0.65))
-	m._label(v, "Teleport", 23, Color(1, 0.7, 0.35)); m._btn(v, "Pick a spot on the map", func(): on_map(m)); m._btn(v, "Camp", func(): jump(main, _camp(main), PI); m.back())
-	m._btn(v, "Back to where I was", func(): back(main); m.back(), not _was.is_empty())
-	m._btn(v, "Close", m.back)
+	m._label(v, "Teleport", 23, Color(1, 0.7, 0.35)); m._btn(v, "Pick a spot on the map", func(): on_map(m)); m._btn(v, "Camp", func(): jump(main, _camp(main), PI); m.shut())
+	m._btn(v, "Back to where I was", func(): back(main); m.shut(), not _was.is_empty())
+	m._btn(v, "Close", m.shut)
 	var r := m._col(560, 48, 980); m._label(r, "Teleport to", 30, Color(1, 0.7, 0.35)); h = HBoxContainer.new(); h.add_theme_constant_override("separation", 8); r.add_child(h)
 	for k in 3: var b := m._btn(h, ["Roads" if main.world.bare else "Trails", "Side trails", "Places"][k], func(): _all = k; show(m)); if k == _all: b.add_theme_color_override("font_color", Color(1, 0.7, 0.35))
 	var s := ScrollContainer.new(); s.custom_minimum_size = Vector2(960, 700); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.follow_focus = true; r.add_child(s); var l := GridContainer.new(); l.columns = 2; l.add_theme_constant_override("h_separation", 22); l.add_theme_constant_override("v_separation", 6); s.add_child(l)
@@ -27,7 +27,7 @@ static func show(m: Menu) -> void:
 		var row := HBoxContainer.new(); row.custom_minimum_size.x = 455; row.add_theme_constant_override("separation", 6); l.add_child(row)
 		if q.tag >= 0: row.add_child(main.signs.icon(q.tag, 30.0))
 		var n := m._label(row, q.name, 19); n.size_flags_horizontal = Control.SIZE_EXPAND_FILL; n.clip_text = true
-		for g in q.go: m._btn(row, g[0], func(): jump(main, g[1], g[2], _all < 2); m.back()).add_theme_font_size_override("font_size", 17)
+		for g in q.go: m._btn(row, g[0], func(): jump(main, g[1], g[2], _all < 2); m.shut()).add_theme_font_size_override("font_size", 17)
 	if was >= 0: m._refocus(was)
 	else: h.get_child(_all).grab_focus()
 
@@ -37,7 +37,8 @@ static func secret_trucks() -> Array: return Truck.TRUCKS.keys().filter(func(id)
 ## Puts a truck in the garage and swaps to it right here.
 static func drive(main: Node, id: String) -> void:
 	if not main.save.owned.has(id): main.save.owned.append(id)
-	var p: Vector3 = main.truck.global_position; var yaw: float = main.truck.global_rotation.y; main.save.truck = id; main.respawn_truck(false); _stand(main, p, yaw); main.store(); main.hud.toast(Truck.TRUCKS[id].name, "It is in your garage too")
+	var p: Vector3 = main.truck.global_position; var yaw: float = main.truck.global_rotation.y; if main.net.haul.parked and main.net.haul.parked.id == id: main.net.haul.put_away()      # it was waiting outside: there is only one of it
+	main.save.truck = id; main.respawn_truck(false); _stand(main, p, yaw); main.store(); main.hud.toast(Truck.TRUCKS[id].name, "It is in your garage too")
 
 # ---------- going places
 static func _camp(main: Node) -> Vector3: var c: Array = main.world.data.camp; return Vector3(c[0], c[1], c[2] + 1.0)

@@ -1,5 +1,6 @@
 class_name SoundBank
 ## Which sound files to use. data/sounds.json holds the choices: change one letter there to switch a sound. The files are in sfx/<topic>/<letter>/.
+## Then also change exclude_filter in export_presets.cfg: it leaves the letters that are not chosen out of the game. --sound checks that the two agree.
 ## Anything wrong in there is reported and falls back to the first letter that exists, so a typo can never make the game silent.
 
 const FILE := "res://data/sounds.json"
@@ -33,8 +34,10 @@ static func _letter(d: Dictionary, k: String, have: Array) -> String:
 	if v is String and v in have: return v
 	print("Sounds: \"%s\" cannot be \"%s\", using %s" % [k, v, have[0]]); return have[0]
 static func letters(topic: String) -> Array:
-	if topic in ENGINES: return ["A", "B", "C"].filter(func(l): return ResourceLoader.exists("res://sfx/engine/%s/%s/off_1.wav" % [topic, l])) + ([] if ResourceLoader.exists("res://sfx/engine/%s/A/off_1.wav" % topic) else ["A"])
-	var l = sets.get("topics", {}).get(topic, ["A"]); return l if l is Array and l.size() > 0 else ["A"]
+	if topic in ENGINES: var e := ["A", "B", "C"].filter(func(x): return ResourceLoader.exists("res://sfx/engine/%s/%s/off_1.wav" % [topic, x])); return e if e.size() > 0 else ["A"]
+	var l = sets.get("topics", {}).get(topic, ["A"]); l = l.filter(func(x): return DirAccess.dir_exists_absolute("res://sfx/%s/%s" % [topic, x])) if l is Array else []; return l if l.size() > 0 else ["A"]
+## The engines that are here, as "v8_A". The game players get has only the chosen ones: the others are left out in export_presets.cfg to keep it small.
+static func engines_here() -> Array: return sets.get("engines", {}).keys().filter(func(id): return id.get_slice("_", 1) in letters(id.get_slice("_", 0)))
 
 ## Which engine a truck has: sounds.json may say so, else its own "sound", else a V8.
 static func engine_of(t: Truck) -> String: return choice.trucks.get(t.id, engine_named(t.spec.get("sound")))

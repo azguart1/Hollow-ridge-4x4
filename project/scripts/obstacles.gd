@@ -26,6 +26,8 @@ var round_ := 0                 # which set of log places is out. The host picks
 var rope := {}                  # the winch or strap that is on a log: {log, at, len, reel, pull, start}
 var _cells := {}
 var _parts := {}
+var _block := []; var _block_of := -1      # and those that lie on a trail
+var _awake := []; var _awake_of := -1      # the loose logs that somebody is moving
 var _near := []                 # loose logs close to one of our trucks
 var _look := 0.0
 var _tick := 0.0
@@ -95,7 +97,7 @@ func rock_cell(c: Vector2i) -> void:
 	for r in cells[c]:
 		if r[1] > 5000.0: continue
 		var k := int(r[0]); var size := Vector3(r[8], r[9], r[10]); var at := Transform3D(Basis(Quaternion(r[4], r[5], r[6], r[7]).normalized()), Vector3(r[1], r[2], r[3]) - org)
-		var cs := CollisionShape3D.new(); cs.shape = shapes[k].solid; cs.transform = at * Transform3D(Basis.from_scale(size), Vector3.ZERO); b.add_child(cs); mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
+		World.solid(b, shapes[k].solid, at * Transform3D(Basis.from_scale(size), Vector3.ZERO)); mark(at.origin + org, maxf(size.x, size.z) * 1.2 + 2.6)
 		if not tf.has(k): tf[k] = []
 		tf[k].append(at * Transform3D(Basis.from_scale(size), Vector3.ZERO))
 	add_child(b)
@@ -107,19 +109,33 @@ func _draw_many(mesh: Mesh, tf: Array, org: Vector3, m: Material, from: float, t
 	var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = m; n.position = org; n.visibility_range_begin = from; n.visibility_range_end = to; add_child(n)
 ## Logs that never move: across trails to climb over, and piles.
 func _fixed() -> void:
-	for d in data.fixed: fixed_nodes.append(add_fixed(d))
+	var list: Array = data.fixed; var made := []; made.resize(list.size())      # the sums on every core, the rest one by one
+	if made.size() > 0: WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(i): made[i] = LogModel.build(list[i], "pieces").pieces, made.size(), -1, true))
+	for i in list.size(): fixed_nodes.append(add_fixed(list[i], made[i]))
 var fixed_nodes := []           # for map packs: they move with the ground
 ## Their looks are made a little later, when the camera comes close enough to see them: all at once would slow the start.
 var _bare := []
-func _dress(far: float, most: int) -> void:
-	var from: Vector3 = main.cam.global_position; var i := 0
-	while i < _bare.size() and most > 0:
-		if (_bare[i][0] as Node3D).global_position.distance_to(from) > far: i += 1; continue
-		_bare[i][0].mesh = LogModel.build(_bare[i][1], "mesh").mesh; _bare.remove_at(i); most -= 1
-func add_fixed(d: Dictionary) -> StaticBody3D:
-	var made := LogModel.build(d, "pieces"); var b := _solid_body("log"); b.transform = Transform3D(Basis(Quaternion(d.rot[0], d.rot[1], d.rot[2], d.rot[3]).normalized()), Vector3(d.pos[0], d.pos[1], d.pos[2]))
-	for p in made.pieces: var s := ConvexPolygonShape3D.new(); s.points = p; var c := CollisionShape3D.new(); c.shape = s; b.add_child(c)
-	var i := MeshInstance3D.new(); _bare.append([i, d]); i.material_override = LogModel.mat(d.get("look", "pine")); i.visibility_range_end = 420.0; b.add_child(i); add_child(b); mark(b.position, d.length * 0.5 + 2.6); return b
+var _soon := []                 # those of them that are close enough, nearest first: [how far, what is in _bare]
+var _soon_at := Vector3(1e9, 0, 0); var _soon_of := 0; var _soon_age := 0.0
+func _dress(dt: float) -> void:
+	var from: Vector3 = main.cam.global_position; _soon_age += dt
+	if _soon_at.distance_to(from) > 12.0 or _soon_of != _bare.size() or _soon_age > 1.0:      # looking through all 1900 for every picture cost more than anything else in the game
+		_soon = []; _soon_at = from; _soon_of = _bare.size(); _soon_age = 0.0
+		for b in _bare:
+			var d := (b[0] as Node3D).global_position.distance_to(from)
+			if d < 455.0: _soon.append([d, b])
+		_soon.sort_custom(func(a, b): return a[0] < b[0])
+	for k in 41:      # close by up to 40 at once, further away one for each picture
+		if _soon.is_empty() or not is_instance_valid(_soon[0][1][0]): return
+		var d: float = _soon[0][1][0].global_position.distance_to(from)
+		if d > 440.0: return
+		_wear()
+		if d > 90.0: return
+func _wear() -> void: var b: Array = _soon.pop_front()[1]; b[0].mesh = LogModel.build(b[1], "mesh").mesh; _bare.erase(b); _soon_of = _bare.size()
+func add_fixed(d: Dictionary, pieces: Array = LogModel.build(d, "pieces").pieces) -> StaticBody3D:
+	var b := _solid_body("log"); b.transform = Transform3D(Basis(Quaternion(d.rot[0], d.rot[1], d.rot[2], d.rot[3]).normalized()), Vector3(d.pos[0], d.pos[1], d.pos[2]))
+	for p in pieces: var s := ConvexPolygonShape3D.new(); s.points = p; World.solid(b, s)
+	var i := MeshInstance3D.new(); _bare.append([i, d]); _soon_of = -1; i.material_override = LogModel.mat(d.get("look", "pine")); i.visibility_range_end = 420.0; b.add_child(i); add_child(b); mark(b.position, d.length * 0.5 + 2.6); return b
 ## A board at each playground.
 func _signs() -> void:
 	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
@@ -200,7 +216,7 @@ func drop(id: int) -> void:
 	var l: DownedLog = logs.get(id)
 	if l == null: return
 	if rope.get("log") == l: let_go()
-	_near.erase(l); logs.erase(id); l.queue_free(); l.collision_layer = 0; l.name = "gone"
+	DownedLog.changes += 1; _near.erase(l); logs.erase(id); l.queue_free(); l.collision_layer = 0; l.name = "gone"
 ## How a log lies on the ground here: both ends down, on top of any rocks.
 func lying(type: String, p: Vector3, yaw: float) -> Transform3D:
 	var half: float = types.logs[type].length * 0.5; var r: float = types.logs[type].radius; var d := Vector3(sin(yaw), 0, cos(yaw)); var best := []; var hs := []
@@ -244,15 +260,16 @@ func _is_clear(l: DownedLog) -> bool:
 func _physics_process(dt: float) -> void:
 	_sessions(dt); _look -= dt
 	if _look <= 0.0:
-		_look = 0.2; _near.clear()
+		_look = 0.2; _near.clear(); var all := _all_trucks()
 		for l: DownedLog in logs.values():
-			for t in _all_trucks():
+			for t in all:
 				if l.global_position.distance_squared_to(t.global_position) < 400.0: _near.append(l); break
 	for t: Truck in [main.truck, main.net.haul.parked]:
 		if t and not t.freeze: _touches(t)
 	if not rope.is_empty() and not main.truck.winch_on: let_go()
 	var moving := []
-	for l: DownedLog in logs.values():
+	if _awake_of != DownedLog.changes: _awake_of = DownedLog.changes; _awake = logs.values().filter(func(l): return l.ours or l.owner_id != 0)
+	for l: DownedLog in _awake:
 		if l.ours: _settle(l, dt); moving.append(l)
 		elif l.owner_id != 0: _slide(l, dt)
 	_tick += dt
@@ -289,8 +306,9 @@ func _settle(l: DownedLog, dt: float) -> void:
 	if l.global_position.y < -30.0: l.rest(l.home); _say_rest(l); return
 	if l.still > DownedLog.CALM or l.away > 12.0 and v < 0.4: l.serial += 1; l.rest(l.global_transform.orthonormalized()); _say_rest(l)
 func _process(dt: float) -> void:
-	if not _bare.is_empty(): _dress(90.0, 40); _dress(440.0, 1)
-	for l: DownedLog in logs.values():
+	if not _bare.is_empty(): _dress(dt)
+	if _block_of != DownedLog.changes: _block_of = DownedLog.changes; _block = logs.values().filter(func(l): return l.trail >= 0)
+	for l: DownedLog in _block:
 		if l.trail < 0 or not (l in _near or l.ours or l.owner_id != 0 or l.clear_for > 0.0 and not l.clear): continue
 		if not _is_clear(l): l.clear = false; l.clear_for = 0.0
 		elif not l.clear:      # half a second, so a log that swings past does not count

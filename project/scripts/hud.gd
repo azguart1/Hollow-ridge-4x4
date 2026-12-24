@@ -23,6 +23,9 @@ func txt(p: Vector2, s: String, size_: int, c := INK, al := HORIZONTAL_ALIGNMENT
 	var f := ThemeDB.fallback_font
 	var o := Vector2(-w * 0.5, 0) if al == HORIZONTAL_ALIGNMENT_CENTER else Vector2(-w, 0) if al == HORIZONTAL_ALIGNMENT_RIGHT else Vector2.ZERO
 	draw_string_outline(f, p + o, s, al, w, size_, 6, Color(0, 0, 0, 0.6)); draw_string(f, p + o, s, al, w, size_, c)
+## The size of the line at the bottom: 24, smaller when it would run into the dials. Two controller names in one line are long.
+const ROOM := 860.0
+static func fit(s: String) -> int: var w := ThemeDB.fallback_font.get_string_size(s, 0, -1, 24).x; return 24 if w <= ROOM else maxi(14, int(24.0 * ROOM / w))
 func dial(c: Vector2, r: float, v: float, top: float, step: float, red: float, label: String, div := 1.0) -> void:
 	draw_circle(c, r, Color(0.04, 0.05, 0.05, 0.72)); draw_arc(c, r, 0, TAU, 64, Color(0.75, 0.72, 0.64, 0.9), 2.5, true)
 	var a0 := deg_to_rad(140); var sp := deg_to_rad(260); var f := ThemeDB.fallback_font
@@ -139,7 +142,7 @@ func _draw() -> void:
 	elif ns >= 0: line = J.start_line(ns)
 	elif line == "" and main.at_camp(): line = "Press %s for the garage" % main.say("Tab", "D-pad left")
 	if main.state == "test": line = main.vehedit.line()
-	if line != "": txt(Vector2(cx, h - 60), line, 24)
+	if line != "": txt(Vector2(cx, h - 60), line, fit(line))
 	if _left > 0.0:
-		var al := clampf(_left * 2.0, 0, 1); txt(Vector2(cx, h * 0.24), _t, 40, Color(INK, al)); txt(Vector2(cx, h * 0.24 + 34), _s, 22, Color(AMB, al))
+		var al := clampf(_left * 2.0, 0, 1); txt(Vector2(cx, h * 0.24), _t, 40, Color(INK, al), HORIZONTAL_ALIGNMENT_CENTER, 1560.0); txt(Vector2(cx, h * 0.24 + 34), _s, 22, Color(AMB, al), HORIZONTAL_ALIGNMENT_CENTER, 1560.0)
 	if flash > 0.0: draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, flash * 0.8))

@@ -44,12 +44,13 @@ func run() -> void:
 	if bot.arg("only") == "typed": await typed(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "gone": await gone(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "together": await together(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
+	if bot.arg("only") == "build": await build(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "big": await big(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	var start: Dictionary = print_of(true); var W: World = main.world; var money: int = main.save.money
 	ok("no packs, nothing changed", MapPacks.on().is_empty() and not main.packs.awake)
 	main.menu.show_maps(); await frames(3); ok("the page opens with the packs that came with the game", main.menu.page == "maps", "%d packs" % MapPacks.list().size())
 	for l in MapPacks.list(): ok("pack \"%s\" can be used" % l.name, l.wrong == "", l.wrong)
-	main.menu.back(); ok("and Back goes to the title", main.menu.page == "title")
+	main.menu.back(); ok("and Back goes to Tools, then to the title", main.menu.page == "tools"); main.menu.back(); ok("the title", main.menu.page == "title")
 	# ---- one of everything
 	await edit(MapPacks.fresh("Test pack")); ok("a new pack opens", main.state == "edit" and ed.tool == "rock" and not ed.dirty()); var spot := Vector3(60, 0, 40)
 	for q in 40:      # somewhere open and dry
@@ -110,7 +111,7 @@ func run() -> void:
 	main.using_pad = true; await tap(JOY_BUTTON_START); ok("Start opens the menu", ed.ui.page == "menu"); await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_A); ok("and Save in it works with the controller", not ed.dirty() and ed.ui.page == "menu"); await tap(JOY_BUTTON_B); MapPacks.erase(ed.info.id); ed.saved_at = -1; ed.drive(); await wait(30); await tap(JOY_BUTTON_START); ok("the controller comes back too", not ed.testing and ed.ui.page == "")
 	ed.use("mud"); ed.drive(); var plain: bool = not W.mud.depth_view; ed.stop_drive(); ok("no mud colours in a test drive, and they are back after", plain and W.mud.depth_view); ed.use("pick")
 	# ---- controller: every tool, every row
-	for q in 10: await tap(JOY_BUTTON_RIGHT_SHOULDER); for k in maxi(ed.ui.rows.size(), 1): await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_DPAD_DOWN)
+	for q in MapEditor.TOOLS.size(): await tap(JOY_BUTTON_RIGHT_SHOULDER); for k in maxi(ed.ui.rows.size(), 1): await tap(JOY_BUTTON_DPAD_RIGHT); await tap(JOY_BUTTON_DPAD_DOWN)
 	ok("all tools and settings can be reached with the controller", true, "at %s" % ed.tool); await tap(JOY_BUTTON_Y); await tap(JOY_BUTTON_LEFT_STICK)
 	# ---- the checker
 	var list := MapCheck.look(ed); print("      checker: ", list.map(func(a): return a.text)); ok("the checker speaks up", list.size() > 0); while ed.redo.size() > 0: ed.step(false)
@@ -127,7 +128,7 @@ func run() -> void:
 	await wait(20); ok("its trail pays like a side trail", main.side.done(si) == 1 and int(main.save.money) > 50, "$%d" % int(main.save.money)); main.save.board = [{"type": "side", "dest": nm}]; bot.active = false; main.store()
 	# ---- the pack goes away: the save must live on
 	main.menu.show_title(); MapPacks.set_on(id, false); main.packs.play(); main._load(); main.jobs.load_board(); main.menu.log_page = 4; main.menu.show_log(); await wait(10); main.menu.show_title(); ok("a save with a trail from a pack that is gone still loads", main.side.find(nm) < 0 and main.save.sides.has(nm) and main.save.sides[nm] == 1 and main.side.count() == 0); d = differ(start, print_of(true)); ok("and the map is the old one", d in ["", "logs"], d)
-	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await typed(); await gone(); await big()
+	await sharing(id, h); await hostile(id); await two(id); await together(); await poses(); await typed(); await gone(); await build(); await big()
 	print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0))
 
 func sharing(id: String, h: String) -> void:
@@ -213,6 +214,8 @@ func pictures(dir: String) -> void:
 	if bot.arg("only") in ["together", "combine"]: only.clear(); await together_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "typed": only.clear(); await typed_pictures(snap); get_tree().quit(); return
 	if bot.arg("only") == "gone": only.clear(); await gone_pictures(snap, mouse); get_tree().quit(); return
+	if bot.arg("only") == "build": only.clear(); await build_pictures(snap, mouse); get_tree().quit(); return
+	if bot.arg("only") == "load": only.clear(); await build_load(snap); get_tree().quit(); return
 	if bot.arg("only") == "poses": only.clear(); await pose_pictures(snap, mouse); get_tree().quit(); return
 	if bot.arg("only") == "depth": only.clear(); await edit(MapPacks.read(MapPacks.dir_of("penny_loop")).pack); main.using_pad = false; await depth_pictures(snap, mouse); get_tree().quit(); return
 	main.using_pad = false; await snap.call("title"); main.menu.show_maps(); await snap.call("packs"); var got := MapPacks.read(MapPacks.dir_of("penny_loop")); var p: Dictionary = got.pack; p.id = "penny_copy"; await edit(p); main.using_pad = false; main.save.up = {"ridgeback": {"lift": 1, "tires": 2}}
@@ -558,3 +561,146 @@ func gone_pictures(snap: Callable, mouse: Callable) -> void:
 	var tr := {}
 	for q in own_near("tree", Vector3(30, 0, -58), 120.0): tr = q; break
 	at = ground(tr.id[2], tr.id[3]); ed.use("pick"); ed.look_from(at + Vector3(5, 7, 17), at + Vector3.UP * 3); ed.sel = [ed.lend(tr)]; ed.pose.chosen(); ed._each("move", func(q): q.at[0] += 3.0); ed.pose.put_angle(0, 14.0); L.finish(); ed.show_ghosts(true); await frames(8); await snap.call("gone_tree")
+
+# ---------- trees, buildings and props
+func still_print() -> int:      # everything of ours that stands still, as it is drawn and as it is solid
+	var out := []; var L: MapLayer = main.packs
+	for c in L._still_nodes:
+		for n in L._still_nodes[c]:
+			if n is MultiMeshInstance3D: for q in n.multimesh.instance_count: out.append(str([c, n.multimesh.mesh.get_surface_count(), snapped(n.multimesh.mesh.get_aabb().size, Vector3.ONE * 0.01), snapped(n.multimesh.get_instance_transform(q).origin, Vector3.ONE * 0.01)]))
+			else: for s in n.get_children(): out.append(str([c, s.shape.get_class(), snapped(s.position, Vector3.ONE * 0.01)]))
+	return hash(_sorted(out))
+func ray(a: Vector3, b: Vector3) -> Dictionary: return main.world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
+func inside(t: Dictionary, o: Dictionary) -> bool: var b := MapEditor.size_of(o); var l: Vector3 = main.packs.place_of(o).affine_inverse() * main.packs.place_of(t).origin - b[1]; return absf(l.x) < b[0].x + 0.5 and absf(l.z) < b[0].z + 0.5
+func build() -> void:
+	# ---- packs from before
+	var W: World = main.world; ok("a pack from before is read as it was", words(MapPacks.read("res://maps/penny_loop").pack) == "6e98f15d61d9e497"); var old := MapPacks.fresh("Old one"); old.id = "old_one"
+	old.things = [{"k": "tree", "t": "pine", "at": [10.0, 0.0, 12.5], "q": [0.0, 0.0, 0.0, 1.0], "s": [1.1]}, {"k": "sign", "text": "", "planks": [{"text": "Mill", "arrow": "left", "tag": ""}], "at": [20.0, 0.0, 12.5], "q": [0.0, 0.0, 0.0, 1.0]}]
+	var h3 := words(MapPacks.parse(MapPacks.to_files(old)).pack); old.things.pop_back(); var h2 := words(MapPacks.parse(MapPacks.to_files(old)).pack); ok("packs of format 2 and 3 have the same hash as in 0.23", h3 == "b3b774aaff054b9a" and h2 == "c9f7f016384359b6", "%s %s" % [h3, h2]); ok("a moved tree alone is still format 2", MapPacks.format_of(old) == 2)
+	for q in 300: old.things.append(old.things[0].duplicate(true))
+	ok("more trees than older games allow: format 4", MapPacks.format_of(old) == 4 and MapPacks.parse(MapPacks.to_files(old)).wrong == "")
+	# ---- every kind
+	var start: Dictionary = print_of(true); await edit(MapPacks.fresh("Village")); var L := ed.layer; var P := ed.pose; var c := ground(30, -58); L.set_bare([[30.0, -58.0, 40.0]]); L.finish(); main.using_pad = true; var bare_: Dictionary = print_of(true); var most := 0
+	var i := 0; var at_ := {}
+	for t in MapProps.KINDS:
+		var b := MapProps.baked(t); var tris := 0
+		for s in b.mesh.get_surface_count(): tris += b.mesh.surface_get_array_index_len(s) / 3
+		most = maxi(most, tris); print("      %-12s %5d triangles, %d surfaces, %d solid parts, %s" % [t, tris, b.mesh.get_surface_count(), b.solids.size(), b.half * 2.0]); ed.use("build"); ed.opt.group = MapProps.KINDS[t].group; ed.opt.prop = t; ed.opt.join = false; ed.opt.turn = 0.0; await aim_at(ground(c.x - 20 + (i % 6) * 8 + 4.0 * float(i / 6 % 2), c.z - 22 + (i / 6) * 12)); await tap(JOY_BUTTON_A); at_[t] = L.things.keys()[-1]; i += 1
+	ok("every building and prop goes down with the controller", ed.used("prop") == MapProps.KINDS.size() and L.things.values().map(func(o): return o.t) == MapProps.KINDS.keys(), "%d kinds, %d triangles at most" % [ed.used("prop"), most]); ok("none is heavy to draw", most < 3500); await wait(3); L.finish(); var hollow := []; var deep := []
+	for t in at_:
+		var o: Dictionary = L.things[at_[t]]; var pl := L.place_of(o); var b := MapProps.baked(t); var hit := false; var g := P.gaps(o)
+		for y in [0.25, 0.5, 0.9]: for x in [-0.98, -0.9, -0.5, 0.0, 0.5, 0.9]: var r := ray(pl * Vector3(b.half.x * x, b.half.y * y, b.half.z + 1.5), pl * Vector3(b.half.x * x, b.half.y * y, -b.half.z)); if r and L._still_nodes.values().any(func(l): return r.collider in l): hit = true
+		if not hit: hollow.append(t)
+		if g.x > 0.02 or g.x < -1.3: deep.append("%s %.2f" % [t, g.x])
+	ok("all of them are solid", hollow.is_empty(), str(hollow)); ok("all of them stand on the ground", deep.is_empty(), str(deep))
+	# ---- the tools that are there work on them
+	ed.use("pick"); var k: int = at_.barrel; var o0: Dictionary = L.things[k].duplicate(true); await aim_at(L.place_of(o0).origin + Vector3.UP * 0.4, Vector3(0, 4, 5)); await tap(JOY_BUTTON_A); ok("a barrel can be chosen", ed.sel == [k], str(ed.sel)); ed.sel = [k]; P.chosen(); ed.ui.build(); ok("and has its name", ed.ui._right.get_child(0).get_child(0).text == "Chosen: barrel")
+	for axis in 3: P.put_angle(axis, 40.0)
+	var a := P.angles(k); ok("it turns around X, Y and Z", absf(a.x - 40) < 1 and absf(a.y - 40) < 1 and absf(a.z - 40) < 1, str(a)); ed.raise(-0.3); ok("goes into the ground", P.gaps(L.things[k]).x < -0.2); ed.raise(-9.0); ok("but never all the way", P.share(L.things[k]) < 0.96); ed.grow(1.5); ok("gets bigger", absf(L.things[k].s[0] - 1.5) < 0.01, "%s, tool %s, %s" % [L.things[k], ed.tool, ed.sel]); ed.grow(9.0); ok("not without end", L.things[k].s[0] == MapProps.BIG); ed.level(); ed.drop(); ok("stands on the ground again", absf(P.gaps(L.things[k]).x) < 0.2 and MapPose.basis_of(L.things[k]).y.y > 0.999, P.words(L.things[k])); P.put_back(); ok("Put it back does", L.things[k] == o0)
+	var n := ed.used("prop"); await key(KEY_D, true); ok("copied", ed.used("prop") == n + 1); await key(KEY_DELETE); ok("deleted", ed.used("prop") == n); ed.step(true); ed.step(true); ok("undone", ed.used("prop") == n and L.things[k] == o0); ed.sel = [k]; var g2 := {"from": L.place_of(o0).origin, "was": {k: o0}}; ed._drag = g2; L.dragging = true; ed.aim = {"ok": true, "pos": g2.from + Vector3(40, 0, 0), "thing": 0}; ed._do_drag(); ed._end_drag(); L.finish(); await wait(2); var far := L.place_of(L.things[k]).origin; ok("dragged to another square: gone here, solid there", ray(g2.from + Vector3(1.5, 0.5, 0), g2.from + Vector3(0, 0.5, 0)).is_empty() and not ray(far + Vector3(1.5, 0.5, 0), far + Vector3(0, 0.5, 0)).is_empty()); ed.step(true); ed.redo.clear(); ed.cancel(); main.using_pad = true
+	# ---- on a slope, and in a row
+	var hill := Vector3.ZERO
+	for q in 4000: var p := Vector3(-700 + (q % 63) * 22.0, 0, -700 + (q / 63) * 22.0); var ny := W.normal(p.x, p.z).y; if ny < 0.95 and ny > 0.92 and W.water_depth(ground(p.x, p.z)) == 0.0: hill = ground(p.x, p.z); break
+	ed.use("build"); ed.opt.prop = "cabin"; ed.opt.turn = 30.0; var cabin := ed.make(hill); var pl := L.place_of(cabin); var gap := -9.0; var half: Vector3 = MapProps.baked("cabin").half
+	for x in [-1, 1]: for z in [-1, 1]: var w: Vector3 = pl * Vector3(half.x * x, 0, half.z * z); gap = maxf(gap, w.y - L.top(w.x, w.z))
+	ok("a cabin on a hill stands upright and no corner hangs in the air", absf(gap) < 0.03 and pl.basis.y.y > 0.999 and P.gaps(cabin).x < -0.5, "%.2f, %s" % [gap, P.words(cabin)])
+	ed.opt.prop = "fence"; ed.opt.join = true; ed.opt.turn = 0.0; var made := []
+	for q in 5: var p := hill + Vector3(q * 4.0, 0, 2.5 * sin(q)); p.y = L.top(p.x, p.z); ed.aim = {"ok": true, "pos": p, "thing": 0}; ed._put_one(); made.append(L.things.keys()[-1])
+	var worst := 0.0; var up := 0.0
+	for q in 4:
+		var near := 9.0
+		for s in [-1, 1]: for u in [-1, 1]: var v: Vector3 = L.place_of(L.things[made[q]]) * Vector3(2.0 * s, 0, 0); var w: Vector3 = L.place_of(L.things[made[q + 1]]) * Vector3(2.0 * u, 0, 0); if Vector2(v.x - w.x, v.z - w.z).length() < near: near = Vector2(v.x - w.x, v.z - w.z).length(); up = maxf(up, absf(v.y - w.y))
+		worst = maxf(worst, near)
+	ok("fences join end to end, up a hill too", worst < 0.12, "%.2f m apart, %.2f m of a step" % [worst, up])
+	# ---- one tree
+	ed.use("tree"); ed.opt.plant = "one"; ed.opt.tree = "birch"; ed.opt.tree_size = 1.3; var tp := ground(c.x + 12, c.z + 26); await aim_at(tp); await tap(JOY_BUTTON_A); L.finish(); await wait(3); k = L.things.keys()[-1]; var tr: Vector3 = L.place_of(L.things[k]).origin; ok("a tree goes down", L.things[k].k == "tree" and L.things[k].t == "birch" and L.things[k].s == [1.3]); var hit := ray(tr + Vector3(3, 1, 0), tr + Vector3(0, 1, 0)); ok("its trunk is solid", hit and absf(hit.position.x - tr.x) < 0.45)
+	var an = W.find_anchor(tr + Vector3(9, 1, 0), Vector3.LEFT); ok("a winch takes it", an != null and Vector2(an.x - tr.x, an.z - tr.z).length() < 0.6, str(an)); ed.use("pick"); await aim_at(tr + Vector3.UP * 1.5, Vector3(0, 3, 7)); await tap(JOY_BUTTON_A); ok("and it can be chosen", ed.sel == [k]); P.put_angle(0, 25.0); await wait(2); var tip: Vector3 = L.place_of(L.things[k]) * Vector3(0, 3.0, 0); ok("a leaning tree is solid where it leans", not ray(tip + Vector3(2, 0, 0), tip).is_empty()); ed.step(true); ed.sel = [k]; ed.grow(1.2); ok("a tree gets bigger too", absf(L.things[k].s[0] - 1.56) < 0.01, str(L.things[k].s)); ed.step(true); ed.cancel()
+	# ---- a wood
+	var open_ := ground(30, -58); ed.use("tree"); ed.opt.plant = "paint"; ed.opt.tree = "both"; ed.opt.gap = 4.0; ed.opt.full = 1.0; ed.opt.tree_brush = 14.0; n = ed.used("tree"); var steps := ed.undo.size(); await aim_at(open_, Vector3(0, 40, 25)); await pad_key(JOY_BUTTON_A); await frames(12); await pad_key(JOY_BUTTON_A, false); L.finish(); var wood := L.things.values().filter(func(o): return o.k == "tree"); var got := wood.size() - n; ok("the brush plants a patch, in one step", got > 12 and ed.undo.size() == steps + 1, "%d trees" % got); var tight := 9.0; var bad := 0
+	for x in wood: for y in wood: if not is_same(x, y): tight = minf(tight, Vector2(x.at[0] - y.at[0], x.at[2] - y.at[2]).length())
+	for x in wood: if W.path_at(Vector3(x.at[0], 0, x.at[2])) > 0.35 or L.things.values().any(func(o): return o.k == "prop" and inside(x, o)): bad += 1
+	ok("they keep their distance and keep off trails and buildings", tight > 1.6 and bad == 0, "%.1f m" % tight); ok("both kinds", wood.any(func(o): return o.t == "pine") and wood.any(func(o): return o.t == "birch")); await pad_key(JOY_BUTTON_A); await frames(6); await pad_key(JOY_BUTTON_A, false); L.finish(); var more := ed.used("tree") - n - got; ok("once more over the same place adds few", more < got * 0.5, "%d more" % more)
+	if more > 0: ed.step(true)
+	ed.step(true); L.finish(); ok("one undo takes the wood away", ed.used("tree") == n); ed.step(false); L.finish(); ok("and redo plants it again", ed.used("tree") == n + got); ed.redo.clear()
+	ed.opt.plant = "erase"; ed.opt.tree_brush = 5.0; ed.opt.tree_all = false; ed.ui.build(); var gone0 := L.gone.size(); var props := ed.used("prop"); n = ed.used("tree"); await pad_key(JOY_BUTTON_A); await frames(5); await pad_key(JOY_BUTTON_A, false); L.finish(); ok("the eraser takes trees and nothing else", ed.used("tree") < n and ed.used("prop") == props and L.gone.size() == gone0, "%d gone" % (n - ed.used("tree"))); ed.step(true); ok("undone", ed.used("tree") == n); ed.redo.clear(); var wild: Dictionary = own_near("tree", Vector3(30, 0, -58), 200.0).filter(func(e): return L.own.there(e))[0]; ed.opt.tree_all = true; await aim_at(ground(wild.id[2], wild.id[3])); await pad_key(JOY_BUTTON_A); await frames(4); await pad_key(JOY_BUTTON_A, false); L.finish(); ok("or the map's own too, if asked", not L.own.there(wild) and L.gone.size() > gone0); ed.step(true); ed.redo.clear()
+	# ---- hidden trees, mud colours
+	ed.use("pick"); ed.trees(); ok("Hide trees hides these too", L._still_nodes.values().all(func(l): return l.all(func(x): return not x.has_meta("tree") or not x.visible))); ed.use("tree"); ok("the Tree tool shows them again", not L.no_trees and L._still_nodes.values().all(func(l): return l.all(func(x): return not x.has_meta("tree") or x.visible))); ed.use("mud"); ok("mud colours: these trees turn thin too", ed.depth_on() and L._still_nodes.values().any(func(l): return l.any(func(x): return x.has_meta("tree") and x.material_override == W.tree_mat))); ed.use("pick")
+	# ---- the ground moves under them
+	var cb: int = at_.crate; var y0 := L.place_of(L.things[cb]).origin.y; ed.use("ground"); ed.opt.ground = "up"; ed.opt.power = 1.0; ed.opt.ground_size = 8.0; await aim_at(L.place_of(L.things[cb]).origin, Vector3(0, 25, 12)); await pad_key(JOY_BUTTON_A); await frames(30); await pad_key(JOY_BUTTON_A, false); L.finish(); await wait(3); var cp: Vector3 = L.place_of(L.things[cb]).origin; ok("a crate goes up with the ground, and is solid there", cp.y > y0 + 0.3 and not ray(cp + Vector3(2, 0.5, 0), cp + Vector3(0, 0.5, 0)).is_empty(), "%.2f m" % (cp.y - y0)); ed.step(true); L.finish(); ed.redo.clear()
+	# ---- the controller reaches all of it
+	for t in ["tree", "build"]:
+		for m in (["one", "paint", "erase"] if t == "tree" else ["build", "fence", "camp", "yard"]):
+			ed.use(t); ed.opt["plant" if t == "tree" else "group"] = m; if t == "build": ed.opt.prop = MapProps.of_group(m)[0]
+			ed.ui.build(); ed.ui.row = 0; var before: String = str(ed.opt)
+			for q in ed.ui.rows.size() - 1: await tap(JOY_BUTTON_DPAD_DOWN); await tap(JOY_BUTTON_DPAD_RIGHT)
+			ok("%s, %s: the D-pad changes its settings" % [t, m], str(ed.opt) != before, "%d rows" % ed.ui.rows.size())
+	await key(KEY_V); ok("V is the Tree tool", ed.tool == "tree"); await key(KEY_Y); ok("Y is the Building tool", ed.tool == "build"); await key(KEY_6); ok("and 6 is still Stamp", ed.tool == "stamp"); main.using_pad = true; ed.opt.under = {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0, "tree": 0.025, "build": 0.0}; ed.opt.wild = 1; ed.opt.tree_size = 1.0; ed.opt.prop_size = 1.0
+	# ---- a truck against a block, and the winch on a cabin
+	var road := ground(c.x, c.z + 60); for q in 300: var p := ground(-300 + (q % 20) * 30.0, -300 + (q / 20) * 30.0); if W.normal(p.x, p.z).y > 0.995 and W.water_depth(p) == 0.0 and W.mud.thick(p.x, p.z) == 0.0 and own_near("tree", p, 14.0).is_empty() and own_near("rock", p, 14.0).is_empty(): road = p; break
+	var wall := ed.number(); ed.change("x", {wall: MapEditor.tidy({"k": "prop", "t": "block", "at": [road.x, 0.0, road.z - 6.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [2.0]})}); L.finish(); ed.look_from(road + Vector3(0, 9, 1), road); ed.opt.built = false; ed.drive(); var truck: Truck = main.truck; truck.place(ground(road.x, road.z) + Vector3.UP * 1.2, 0.0); await wait(120); bot.active = true; truck.handbrake = false; truck.throttle = 0.6; await wait(420); bot.active = false; var z := truck.global_position.z; ok("a truck is stopped by a concrete block", z > road.z - 6.0 and z < road.z - 0.4 and truck.global_basis.y.y > 0.7, "%.1f m on" % (road.z - z)); truck.throttle = 0.0; an = W.find_anchor(ground(road.x, road.z), Vector3.FORWARD); ok("a winch holds on to it too", an != null); ed.stop_drive(); ed.step(true); ed.redo.clear()
+	# ---- save, read, play, share
+	ed.info.about = "x"; L.finish(); var pk := L.pack(ed.info); var back := MapPacks.parse(MapPacks.to_files(pk)); ok("kept in the pack, format 4", back.wrong == "" and words(back.pack) == words(pk) and MapPacks.format_of(pk) == 4, back.wrong); var full: Dictionary = print_of(true); var st := still_print(); ed.save(); var id: String = ed.info.id; ed.leave(); await wait(3); var d := differ(start, print_of(true)); ok("leaving puts the map back", d in ["", "logs"] and main.packs._still_nodes.is_empty(), d)
+	MapPacks.set_on(id, true); main.packs.play(); d = differ(full, print_of(true)); ok("switched on, the game has the same map", d in ["", "logs", "solid", "solid, logs", "logs, solid"] and still_print() == st, d); var mine := MapPacks.list_hash(); var zip: String = MapPacks.export_zip(id)[0]; MapPacks.set_on(id, false); main.packs.play(); d = differ(start, print_of(true)); ok("switched off, it is the map again", d in ["", "logs"] and main.packs._still_nodes.is_empty(), d); MapPacks.erase(id); ok("a friend without it is told so", "Village" in MapPacks.missing(mine)); MapPacks.import(zip); MapPacks.set_on(id, true); main.packs.play(); ok("a friend who imports it can join and has the same trees and buildings", MapPacks.missing(mine) == "" and still_print() == st); MapPacks.set_on(id, false); main.packs.play()
+	# ---- two people
+	var A := MapPacks.fresh("One"); A.id = "aa_one"; var B := MapPacks.fresh("Two"); B.id = "bb_two"; var Q := [0.0, 0.0, 0.0, 1.0]; A.things = [{"k": "prop", "t": "garage", "at": [30.0, 0.0, -58.0], "q": Q, "s": [1.0]}, {"k": "prop", "t": "bench", "at": [60.0, 0.0, -58.0], "q": Q, "s": [1.0]}]; B.things = [{"k": "tree", "t": "pine", "at": [35.0, 0.0, -56.0], "q": Q, "s": [1.0]}, {"k": "tree", "t": "birch", "at": [68.0, 0.0, -58.0], "q": Q, "s": [1.0]}]; ok("test packs", MapPacks.write(A) == "" and MapPacks.write(B) == "")
+	var T := PackCombine.in_order([MapPacks.read("user://maps/aa_one").pack, MapPacks.read("user://maps/bb_two").pack]); var sp := PackCombine.look(T); ok("Combine sees a tree inside a garage, and not one beside a bench", sp.size() >= 1 and sp.all(func(s): return absf(s.at[0] - 33.0) < 14.0), str(sp.map(func(s): return s.at))); var kp := []; kp.resize(sp.size()); kp.fill(PackCombine.BOTH); var C: Dictionary = PackCombine.make(T, sp, kp); C.pack.id = "cc_all"; ok("combined: all four", C.wrong.is_empty() and C.pack.things.size() == 4 and MapPacks.write(C.pack) == ""); kp.fill(0); var K: Dictionary = PackCombine.make(T, sp, kp).pack; ok("keep one: the garage stays, the tree in it goes", K.things.size() == 3 and K.things.any(func(o): return o.t == "garage") and not K.things.any(func(o): return o.t == "pine"))
+	MapPacks.set_on("aa_one", true); MapPacks.set_on("bb_two", true); main.packs.play(); st = still_print(); MapPacks.set_on("aa_one", false); MapPacks.set_on("bb_two", false); MapPacks.set_on("cc_all", true); main.packs.play(); ok("the same world as both", still_print() == st); MapPacks.set_on("cc_all", false); main.packs.play()
+	await edit(MapPacks.read("user://maps/aa_one").pack); L = ed.layer; ed.show_others(["bb_two"]); L.finish(); var blue := 0
+	for l in L._still_nodes.values(): for x in l: if x is MultiMeshInstance3D and x.material_overlay == MapLayer.tint(): blue += 1
+	ok("trees of others are shown in blue and not saved with ours", blue == 4 and L.pack(ed.info).things.size() == 2, "%d" % blue); ed.show_others([]); L.finish(); ok("and go again", L._still_nodes.values().all(func(l): return l.all(func(x): return not x is MultiMeshInstance3D or x.material_overlay == null)))
+	ed.change_trail("t", 900, {"name": "Through it", "stars": 1.0, "width": 3.0, "pts": [[30.0, -90.0], [30.0, -60.0], [30.0, -30.0]]}); ok("the checker sees a trail through a building", MapCheck.look(ed).any(func(x): return "Garage stands on Through it" in x.text)); ed.undo.clear(); ed.saved_at = 0; ed.leave(); await wait(3)
+	for x in ["aa_one", "bb_two", "cc_all", id]: MapPacks.erase(x)
+	# ---- as many as there may be
+	var F := MapPacks.fresh("Full"); F.id = "ff_full"; var ks := MapProps.KINDS.keys(); var r := RandomNumberGenerator.new(); r.seed = 3
+	for q in MapPacks.LIMITS.tree: F.things.append({"k": "tree", "t": MapOwn.TREES[q % 2], "at": [-100.0 + (q % 40) * 5.0, 0.0, -200.0 + (q / 40) * 5.0], "q": Q, "s": [1.0]})
+	for q in MapPacks.LIMITS.prop: F.things.append({"k": "prop", "t": ks[q % ks.size()], "at": [150.0 + (q % 20) * 8.0, 0.0, -200.0 + (q / 20) * 12.0], "q": Q, "s": [1.0]})
+	ok("a full pack can be written", MapPacks.write(F) == "", "%d kB" % (MapPacks.things_text(F).length() / 1024)); MapPacks.set_on("ff_full", true); var t0 := Time.get_ticks_msec(); main.packs.play(); var ms := Time.get_ticks_msec() - t0; var nodes: int = main.packs._still_nodes.values().reduce(func(n_, l): return n_ + l.size(), 0); ok("switching a full one on is quick, and it is few nodes", ms < 9000 and nodes < 700, "%d ms, %d nodes for %d things" % [ms, nodes, F.things.size()]); MapPacks.set_on("ff_full", false); main.packs.play()
+	await edit(MapPacks.read("user://maps/ff_full").pack); L = ed.layer; ed.use("tree"); ed.opt.plant = "paint"; ed.opt.tree_brush = 20.0; ed.opt.gap = 3.0; ed.opt.full = 1.0; await aim_at(ground(30, -58), Vector3(0, 40, 25)); await tap(JOY_BUTTON_A); ok("no more than a pack can have, and it says so", ed.used("tree") == MapPacks.LIMITS.tree and "most trees" in ed.ui._toast.text, ed.ui._toast.text); ed.use("pick"); var x0: int = L.things.keys()[60]; var ob: Dictionary = L.things[x0].duplicate(true); t0 = Time.get_ticks_usec(); L.dragging = true
+	for q in 20: ob = ob.duplicate(true); ob.at[0] += 0.05; L.put(x0, ob); L.settle()
+	L.dragging = false; ok("moving one tree in a full pack is smooth", (Time.get_ticks_usec() - t0) / 20 < 12000, "%.1f ms" % ((Time.get_ticks_usec() - t0) / 20000.0)); ed.undo.clear(); ed.saved_at = 0; ed.leave(); await wait(3); MapPacks.erase("ff_full"); d = differ(start, print_of(true)); ok("at the end it is the plain map", d in ["", "logs"], d)
+	# ---- files from strangers
+	var good := MapPacks.to_files(C.pack); for q in [["a building that is not there", func(o): o.t = "res://evil.tscn"], ["no kind", func(o): o.erase("t")], ["far too big", func(o): o.s = [50.0]], ["no size", func(o): o.erase("s")], ["a size that is text", func(o): o.s = ["1"]], ["three sizes", func(o): o.s = [1.0, 1.0, 1.0]], ["in the sky", func(o): o.at[1] = 500.0], ["turned in a way that cannot be", func(o): o.q = [0.0, 0.0, 0.0, 0.0]]]:
+		var f := good.duplicate(); var j = JSON.parse_string(f["things.json"].get_string_from_utf8()); q[1].call(j.things.filter(func(o): return o.k == "prop")[0]); f["things.json"] = JSON.stringify(j).to_utf8_buffer(); var res := MapPacks.parse(f); ok("refused: " + q[0], res.wrong != "", res.wrong)
+	var many := C.pack.duplicate(true) as Dictionary; for q in MapPacks.LIMITS.prop: many.things.append(A.things[1].duplicate(true))
+	var e := MapPacks.parse(MapPacks.to_files(many)).wrong as String; ok("refused: too many buildings", e != "", e); var extra := C.pack.duplicate(true) as Dictionary; extra.things[0].script = "evil"; ok("what does not belong there is left out", not "evil" in MapPacks.things_text(MapPacks.parse(MapPacks.to_files(extra)).pack))
+## Two players on a pack with trees and buildings: -- --mapnet=host --port=7861   and   -- --mapnet=127.0.0.1:7861 --port=7861
+func duo() -> void:
+	var host: bool = bot.arg("mapnet") == "host"; var net: Net = main.net; main.settings.name = "Sam" if host else "Ben"; main.jobs.quiet = true; main.jobs.wipe(); var tell := func(nm: String, good: bool, note := "") -> void: ok(("Host: " if host else "Ben: ") + nm, good, note)
+	var pause := func(s: float) -> void: await get_tree().create_timer(s).timeout
+	var meet := func(n: int) -> bool: net._test_step.rpc(n); return await bot.until(func(): return net.test_step >= n, 90.0)
+	var p := MapPacks.fresh("Shared farm"); p.id = "shared_farm"; var ks := MapProps.KINDS.keys(); for q in 60: p.things.append({"k": "prop" if q % 2 else "tree", "t": ks[q / 2 % ks.size()] if q % 2 else MapOwn.TREES[q / 2 % 2], "at": [-60.0 + (q % 10) * 14.0, 0.0, -170.0 + (q / 10) * 14.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [1.0]})
+	MapPacks.write(p); var use := func(yes: bool) -> void: MapPacks.set_on(p.id, yes); main.packs.play()
+	if host: use.call(true); main.menu._go(); bot.active = true; await wait(30); main.menu.show_together(); await pause.call(0.3); main.menu._host(); print("Sam: READY")
+	else:
+		main.menu.show_together(); await pause.call(0.3); net.join(bot.arg("mapnet")); await bot.until(func(): return "Shared farm" in net.note or net.on, 120.0); tell.call("without the pack he is told which one he needs", not net.on and "Shared farm" in net.note, net.note)
+		use.call(true); await pause.call(2.0); net.join(bot.arg("mapnet"))
+	tell.call("connects", await bot.until(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 120.0), net.note); bot.active = true
+	if not net.on: get_tree().quit(); return
+	await meet.call(1); var mine := still_print(); net._test_list.rpc(PackedFloat32Array([mine & 0xffff, (mine >> 16) & 0xffff])); await bot.until(func(): return net.has_meta("list"), 60.0); var theirs: PackedFloat32Array = net.get_meta("list", PackedFloat32Array()); tell.call("the same trees and buildings, to the centimetre", theirs == PackedFloat32Array([mine & 0xffff, (mine >> 16) & 0xffff]), "%d squares" % main.packs._still_nodes.size())
+	# Ben drives into a concrete block, Sam sees him stopped there
+	var road := ground(p.things[0].at[0] - 40.0, -100.0); for q in p.things: if q.t == "block": road = ground(q.at[0], q.at[2]); break
+	if not host: var t: Truck = main.truck; t.place(road + Vector3(0, 1.2, 4.5), 0.0, Vector3.UP); await wait(120); t.throttle = 0.5; await wait(400); t.throttle = 0.0; t.handbrake = true; await wait(120); tell.call("a block stops his truck", t.global_position.z > road.z and t.global_position.z < road.z + 5.5, "%.1f m before it" % (t.global_position.z - road.z)); await meet.call(2)
+	else: await meet.call(2); await pause.call(1.0); var g: Node3D = net.ghosts.values()[0]; tell.call("sees him stand before the block, not in it", g.global_position.z > road.z + 1.0 and Vector2(g.global_position.x - road.x, g.global_position.z - road.z).length() < 7.0, "%.1f m" % (g.global_position.z - road.z))
+	await meet.call(3); await pause.call(1.0); print("MAPNET DONE ", fails, " failed"); get_tree().quit()
+func draws(what: String) -> void: await frames(3); await RenderingServer.frame_post_draw; print("      drawn, %s: %d calls, %d thousand triangles" % [what, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
+func build_pictures(snap: Callable, mouse: Callable) -> void:
+	await edit(MapPacks.fresh("Old farm")); main.using_pad = false; var L := ed.layer; var c := ground(30, -58); L.set_bare([[30.0, -58.0, 26.0]]); L.finish(); ed._rng.seed = 5; var i := 0
+	for t in MapProps.KINDS: ed.use("build"); ed.opt.join = false; ed.opt.prop = t; ed.opt.turn = -20.0; ed.aim = {"ok": true, "pos": ground(c.x - 18 + (i % 6) * 7.5, c.z - 16 + (i / 6) * 8), "thing": 0}; ed._put_one(); i += 1
+	L.finish(); ed.use("pick"); ed.look_from(c + Vector3(1, 15, 27), c + Vector3(1, 0, -1)); await mouse.call(ground(c.x + 40, c.z + 20)); await snap.call("build_kinds"); ed.look_from(c + Vector3(-2, 5, 22), c + Vector3(1, 0.5, 4)); await snap.call("build_kinds_near"); ed.look_from(c + Vector3(-6, 5, 2), c + Vector3(-2, 1.0, -12)); await snap.call("build_kinds_far"); L.things.keys().map(func(k): L.put(k, null)); L.finish(); ed.undo.clear()
+	var put_at := func(t: String, x: float, z: float, turn: float) -> void: ed.opt.prop = t; ed.opt.group = MapProps.KINDS[t].group; ed.opt.turn = turn; ed.aim = {"ok": true, "pos": ground(c.x + x, c.z + z), "thing": 0}; ed._put_one()
+	ed.use("build"); for q in [["cabin", -6, -8, 15.0], ["shed", 7, -9, -20.0], ["outhouse", 13, -12, -30.0], ["pump", 10, 0, -90.0], ["barrels", 12.2, -2.5, 0.0], ["tire_stack", 10.5, -5.5, 0.0], ["tire_stack", 11.4, -5.9, 30.0], ["bench", -7.5, -3.6, 15.0], ["table", 0, 1, 40.0], ["campfire", -3, 4.5, 0.0], ["woodpile", -11.5, -6.5, 15.0], ["wagon", 5, 7, 60.0], ["crate", 4.2, -6.2, 10.0], ["notice", -12, 8, 25.0]]: put_at.call(q[0], q[1], q[2], q[3])
+	ed.opt.join = true; ed.opt.turn = 0.0; for q in [[-16, 12], [-10, 12.4], [-6, 12.6], [-2, 12.4], [2, 12], [6, 11], [10, 9.5], [14, 7]]: put_at.call("fence", q[0], q[1], 0.0)
+	L.finish(); ed.look_from(c + Vector3(-9, 13, 24), c + Vector3(1, 0, -1)); await frames(3); await mouse.call(ground(c.x + 17, c.z + 4)); await snap.call("build_fence"); ed.opt.prop = "tent"; ed.opt.group = "camp"; ed.opt.turn = 40.0; ed.ui.build(); await mouse.call(ground(c.x + 1, c.z + 6.5)); await snap.call("build_tool")
+	ed.use("tree"); await mouse.call(ground(c.x - 2, c.z + 8)); await snap.call("tree_one"); ed.opt.plant = "paint"; ed.opt.tree = "both"; ed.opt.gap = 3.5; ed.opt.full = 0.8; ed.opt.tree_brush = 9.0; ed.ui.build(); ed.look_from(c + Vector3(-6, 30, 40), c + Vector3(2, 0, -8)); await frames(3)
+	for q in [[-20, -20], [-8, -24], [6, -26], [20, -20], [26, -8]]: ed.aim = {"ok": true, "pos": ground(c.x + q[0], c.z + q[1]), "thing": 0}; ed.sow()
+	ed._end_sow(); L.finish(); await mouse.call(ground(c.x - 22, c.z - 2)); await snap.call("tree_paint"); ed.opt.plant = "erase"; ed.opt.tree_all = true; ed.ui.build(); await mouse.call(ground(c.x + 10, c.z - 24)); await snap.call("tree_erase")
+	ed.use("pick"); var k: int = L.things.keys()[0]; ed.sel = [k]; ed.pose.chosen(); ed.ui.build(); ed.look_from(c + Vector3(-4, 7, 9), c + Vector3(-5, 1, -8)); await mouse.call(ground(c.x + 3, c.z - 3)); await snap.call("build_chosen"); ed.cancel(); ed.ui.visible = false; ed.look_from(c + Vector3(-13, 4.5, 17), c + Vector3(1, 1.2, -6)); await snap.call("build_scene"); ed.look_from(c + Vector3(16, 3.5, 6), c + Vector3(-6, 1.5, -7)); await snap.call("build_scene2"); ed.ui.visible = true; ed.depth_any = true; L.show_depth(true); await snap.call("build_depth"); ed.depth_any = false; L.show_depth(false)
+	main.using_pad = true; ed.use("build"); await snap.call("build_pad"); main.using_pad = false; ed.look_from(c + Vector3(6, 8, 22), c + Vector3(6, 0, 4)); ed.drive(); main.truck.place(ground(c.x + 7, c.z + 2) + Vector3.UP * 1.2, 0.6); await wait(90); await snap.call("build_drive"); ed.stop_drive(); ed.undo.clear(); ed.saved_at = 0; ed.leave(); await frames(3)
+	await build_load(snap)
+func build_load(snap: Callable) -> void:      # alone: --only=load
+	# how much there is to draw: the same view without and with a full pack in it
+	var F := MapPacks.fresh("Full"); F.id = "ff_full"; var ks := MapProps.KINDS.keys(); await edit(MapPacks.fresh("Empty")); var view := func(): ed.look_from(ground(60, 0) + Vector3(0, 14, 0), ground(60, -80)); await frames(4)
+	await view.call(); await draws("empty pack"); ed.leave(); await frames(3)
+	for q in MapPacks.LIMITS.tree: F.things.append({"k": "tree", "t": MapOwn.TREES[q % 2], "at": [-40.0 + (q % 40) * 5.0, 0.0, -230.0 + (q / 40) * 5.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [1.0]})
+	await edit(F); await view.call(); await draws("1500 trees"); for q in MapPacks.LIMITS.prop: ed.layer.put(9000 + q, {"k": "prop", "t": ks[q % ks.size()], "at": [-20.0 + (q % 20) * 8.0, 0.0, -160.0 + (q / 20) * 9.0], "q": [0.0, 0.0, 0.0, 1.0], "s": [1.0]})
+	ed.layer.finish(); await view.call(); await draws("1500 trees and 300 buildings and props"); await snap.call("build_full"); ed.undo.clear(); ed.saved_at = 0; ed.leave(); await frames(3)

@@ -37,6 +37,15 @@ static func look(ed: MapEditor) -> Array:
 			if o.k != "rock" or minf(o.s[0], o.s[2]) < 0.9: continue
 			var rise: float = o.at[1] + o.s[1] * 0.75
 			if rise > 1.1 and range(2, pts.size() - 2).any(func(i): return Vector2(pts[i][0] - o.at[0], pts[i][2] - o.at[2]).length() < 0.9): say.call(false, "A rock %.1f m high stands in the middle of %s" % [rise, nm], L.place_of(o).origin)
+		for q in L.things:
+			var o: Dictionary = L.things[q]
+			if not o.k in ["tree", "prop"]: continue
+			var room := 0.3 * float(o.s[0]) + 1.0; var b: Array = ed.box(o); var inv := L.place_of(o).affine_inverse()
+			for i in range(2, pts.size() - 2):
+				var p: Vector3 = v.call(i)
+				if Vector2(p.x - o.at[0], p.z - o.at[2]).length() > b[0].length() + 1.0: continue
+				var l: Vector3 = inv * p - b[1]
+				if o.k == "tree" and Vector2(p.x - o.at[0], p.z - o.at[2]).length() < room or o.k == "prop" and absf(l.x) < b[0].x + 0.7 and absf(l.z) < b[0].z + 0.7: say.call(false, "%s stands on %s" % ["A tree you put down" if o.k == "tree" else MapProps.named(o.t), nm], p); break
 	var float_ := []; var under := []; var home := []
 	for k in L.things:
 		var o: Dictionary = L.things[k]; var g := ed.pose.gaps(o); var at := L.place_of(o).origin

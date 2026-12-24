@@ -76,8 +76,10 @@ func find_anchor(from: Vector3, dir: Vector3):
 			return r.position
 	return null
 
+## Plain numbers, as the map tools write them, or the same bytes packed as a lossless picture (tools/pack_map.py).
+static func heights_of(b: PackedByteArray) -> PackedFloat32Array: return (b if b.size() == N * N * 4 else BigWorld.unpack(b, N * N * 4)).to_float32_array()
 func build() -> void:
-	h = FileAccess.get_file_as_bytes("res://data/height.bin").to_float32_array()
+	h = heights_of(FileAccess.get_file_as_bytes("res://data/height.bin"))
 	splat = (load("res://data/splat.png") as Texture2D).get_image()
 	if splat.is_compressed(): splat.decompress()
 	paths = (load("res://data/paths.png") as Texture2D).get_image()
@@ -118,6 +120,13 @@ func _ground() -> void:
 	var body := StaticBody3D.new(); body.collision_layer = 1; var cs := CollisionShape3D.new(); cs.shape = shape; cs.scale = Vector3.ONE * S; body.add_child(cs); add_child(body)
 	ground_body = body; ground_solid = cs      # map packs
 
+## The triangles of a flat sheet of w by w points, in strips 14 wide: the card then works each point out once and not twice.
+static func weave(w: int) -> PackedInt32Array:
+	var ix := PackedInt32Array()
+	for from in range(0, w - 1, 14):
+		for z in w - 1:
+			for x in range(from, mini(from + 14, w - 1)): var a := z * w + x; ix.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+	return ix
 func _patch(cells: int, step: int) -> ArrayMesh:
 	var n := cells / step
 	var v := PackedVector3Array(); var ix := PackedInt32Array(); var nr := PackedVector3Array()
@@ -126,10 +135,7 @@ func _patch(cells: int, step: int) -> ArrayMesh:
 			var edge := x < 0 or z < 0 or x > n or z > n
 			v.append(Vector3(clampi(x, 0, n) * step * S, -9.0 if edge else 0.0, clampi(z, 0, n) * step * S)); nr.append(Vector3.UP)
 	var w := n + 3
-	for z in w - 1:
-		for x in w - 1:
-			var a := z * w + x
-			ix.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+	ix = weave(w)
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_INDEX] = ix
 	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
@@ -178,12 +184,14 @@ func _trees() -> void:
 	_tree_looks = [[_tree_mesh(0, 0), _tree_mesh(0, 1)], [_tree_mesh(1, 0), _tree_mesh(1, 1)]]
 	for c in tree_cells: tree_cell(c)
 var _tree_looks := []
+## Give a body one more solid shape without making a node for it. There are 70000 of them on the map, and a node each cost seconds and memory.
+static func solid(b: CollisionObject3D, s: Shape3D, at := Transform3D.IDENTITY) -> void: var o := b.create_shape_owner(b); b.shape_owner_set_transform(o, at); b.shape_owner_add_shape(o, s)
 ## The trees of one 128 m square. Map packs call it again when trees moved or went. A tree that is gone lies far outside the map.
 func tree_cell(c: Vector2i) -> void:
 	var meshes := _tree_looks; var m := tree_mat; var was := get_child_count()
 	for n in tree_nodes.get(c, []): n.free(); was -= 1
-	var body := StaticBody3D.new(); body.collision_layer = 1; add_child(body)
-	var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0)
+	var body := StaticBody3D.new(); body.collision_layer = 1
+	var org := Vector3(c.x * 128.0 + 64.0, 0, c.y * 128.0 + 64.0); var looks := []
 	for kind in 2:
 		var tf: Array[Transform3D] = []
 		for i in tree_cells[c]:
@@ -191,10 +199,13 @@ func tree_cell(c: Vector2i) -> void:
 			var s := trees[i + 3]
 			tf.append(Transform3D(Basis(Vector3.UP, trees[i] * 7.0).scaled(Vector3(s, s * (0.9 + fmod(absf(trees[i + 2]), 0.3)), s)), Vector3(trees[i], trees[i + 1], trees[i + 2]) - org))
 			var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0
-			var cs := CollisionShape3D.new(); cs.shape = cy; cs.position = Vector3(trees[i], trees[i + 1] + 1.6, trees[i + 2]); body.add_child(cs)
-		if tf.is_empty(): continue
+			solid(body, cy, Transform3D(Basis.IDENTITY, Vector3(trees[i], trees[i + 1] + 1.6, trees[i + 2])))
+		looks.append(tf)
+	add_child(body)      # with all its shapes at once: one by one takes far longer
+	for kind in 2:
+		if looks[kind].is_empty(): continue
 		for lod in 2:
-			_scatter(meshes[kind][lod], tf, org, m, 0.0 if lod == 0 else 230.0, 230.0 if lod == 0 else 2600.0, lod == 0)
+			_scatter(meshes[kind][lod], looks[kind], org, m, 0.0 if lod == 0 else 230.0, 230.0 if lod == 0 else 2600.0, lod == 0)
 	tree_nodes[c] = get_children().slice(was)
 
 func _scatter(mesh: Mesh, tf: Array[Transform3D], org: Vector3, m: Material, from: float, to: float, shadow: bool) -> void:

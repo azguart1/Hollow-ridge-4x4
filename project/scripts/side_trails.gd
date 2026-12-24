@@ -109,7 +109,7 @@ func hello(i: int) -> void:
 	elif times(i, -dir) == 0: small += "   Done %s. The other way still pays $%d" % [way, worth(i, -dir)]
 	main.hud.toast(a.name, small, 4.0); main.snd.click.play()
 func par(i: int) -> float: return length(i) / float(pay.speed[clampi(int(list[i].stars), 1, 4) - 1]) * Pay.D.par.slack / 60.0
-func first(i: int, dir := 1) -> int: return int(int(pay.first) * int(list[i].stars) * part(i, dir)) if times(i, dir) == 0 else 0
+func first(i: int, dir := 1) -> int: return int(Pay.by_stars(pay.first, int(list[i].stars)) * part(i, dir)) if times(i, dir) == 0 else 0
 func worth(i: int, dir := 1) -> int: return Pay.sum(par(i) * part(i, dir), int(list[i].stars), main.jobs.sky_conds(), 2, Pay.freshness(main.save, "side", Pay.dest(list[i].name, dir < 0)), first(i, dir))
 func finish(i: int, dir := 1) -> void:
 	at = -1; runs.erase(i)

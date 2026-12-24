@@ -26,7 +26,10 @@ func alone() -> void:
 	if "--deaf" in OS.get_cmdline_user_args(): await wait(4.0); ok("a port that hears nothing is said plainly", net.deaf != "" and net.hosting, net.deaf)
 	else: ok("the port hears itself", net.deaf == "" and "hears its own knock" in net.report.text()); ok("our own knock is not a visitor", "Nobody" in net.report.knocks()[0] and "outside: 0" in net.report.text())
 	main.menu.show_together(); print(net.report.text()); net.leave()
-	var other := ENetMultiplayerPeer.new(); other.create_server(Net.PORT, 2); ok("a taken port is said plainly", not net.host() and "already used" in net.note, net.note); other.close(); get_tree().quit()
+	for way in ["*", "0.0.0.0"]:      # Windows may let two programs on one port: then either we do hear knocks, or the player is told after a moment
+		var other := ENetMultiplayerPeer.new(); other.set_bind_ip(way); var got := other.create_server(Net.PORT, 2); var on := net.host(); var said := net.note; if on: await wait(7.0)
+		var hears := on and net.deaf == "" and "hears its own knock" in net.report.text(); ok("a taken port is said plainly, or works anyway: " + way, got == OK and (not on and "already used" in said or on and (net.deaf != "" or hears)), "hosting %s, hears %s. %s%s" % [on, hears, said, net.deaf]); net.leave(); other.close(); await wait(0.5)
+	get_tree().quit()
 func duo() -> void:
 	if bot.arg("tunnel") == "self": alone(); return
 	var net: Net = main.net; var jobs: Jobs = main.jobs; var host_ := bot.arg("tunnel") == "host"; who = "Sam" if host_ else "Ben"; main.settings.name = who; main.new_game(); jobs.quiet = true

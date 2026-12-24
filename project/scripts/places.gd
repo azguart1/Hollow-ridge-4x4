@@ -84,7 +84,7 @@ static func make(kind: String) -> Node3D:
 			TruckModel.box(n, Vector3(11.6, 0.06, 7.6), Vector3(0, 0.02, -12), TruckModel.mat(Color(0.45, 0.45, 0.44), 0.9)); TruckModel.box(n, Vector3(4, 0.9, 0.8), Vector3(-3.4, 0.5, -15.2), red); TruckModel.box(n, Vector3(1.6, 1.8, 0.6), Vector3(4.4, 0.9, -15.3), metal)
 			var s := Label3D.new(); s.text = "HOLLOW RIDGE GARAGE"; s.font_size = 150; s.pixel_size = 0.005; s.position = Vector3(0, 4.2, -7.74); s.outline_size = 20; s.modulate = Color(1, 0.85, 0.55); n.add_child(s)
 			# the fuel pump beside the garage
-			var pump := Node3D.new(); pump.position = Vector3(8.6, 0, -6.5); n.add_child(pump)
+			var pump := Node3D.new(); pump.name = "Pump"; pump.position = Vector3(8.6, 0, -6.5); n.add_child(pump)
 			_wall(pump, Vector3(1.6, 0.5, 1.0), Vector3(0, -0.1, 0), stone); _wall(pump, Vector3(0.8, 1.5, 0.5), Vector3(0, 0.9, 0), red); TruckModel.box(pump, Vector3(0.62, 0.36, 0.04), Vector3(0, 1.3, 0.26), TruckModel.mat(Color(0.93, 0.92, 0.85), 0.4)); TruckModel.box(pump, Vector3(0.84, 0.16, 0.54), Vector3(0, 1.72, 0), metal)
 			TruckModel.rod(pump, Vector3(0.42, 1.2, 0), Vector3(0.62, 0.7, 0.1), 0.03, TruckModel.mat(Color(0.05, 0.05, 0.05), 0.8)); TruckModel.rod(pump, Vector3(0.62, 0.7, 0.1), Vector3(0.46, 1.0, 0.12), 0.03, TruckModel.mat(Color(0.05, 0.05, 0.05), 0.8))
 			var ps := Label3D.new(); ps.text = "FUEL"; ps.font_size = 72; ps.pixel_size = 0.004; ps.position = Vector3(0, 2.05, 0); ps.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; ps.outline_size = 12; ps.modulate = Color(1, 0.85, 0.55); pump.add_child(ps)

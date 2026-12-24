@@ -6,13 +6,11 @@ static func own() -> Array: return Truck.TRUCKS.keys().filter(func(k): return Tr
 static func row(m: Menu, p: Node) -> void:
 	var l := own()
 	if l.is_empty(): return
-	var id: String = m.main.save.truck; var on := id in l; m._btn(p, "Your own and Workshop trucks   %d\n%s" % [l.size(), "Driving the %s now" % Truck.TRUCKS[id].name if on else "Made in the vehicle editor"], func(): show(m)).add_theme_font_size_override("font_size", 16)
+	var id: String = m.main.save.truck; MenuKit.row(m, p, "Your own and Workshop trucks", "Driving the %s now" % Truck.TRUCKS[id].name if id in l else "Made in the vehicle editor", "%d" % l.size(), MenuKit.INK, func(): show(m))
 static func show(m: Menu) -> void:
-	var was := m._open("own_trucks"); m._shade(0.78); var main = m.main; var money := int(main.save.money); var v := m._col(90, 50, 700); m._label(v, "Your own trucks", 44, Color(1, 0.86, 0.6)); m._label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); m._label(v, "Made in the vehicle editor, or from the Steam Workshop.", 18, Color(0.75, 0.85, 0.65))
-	var s := ScrollContainer.new(); s.custom_minimum_size = Vector2(700, 560); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.follow_focus = true; v.add_child(s); var l := VBoxContainer.new(); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; l.add_theme_constant_override("separation", 9); s.add_child(l)
-	for k in own():
-		var t: Dictionary = Truck.TRUCKS[k]; var mine: bool = main.save.owned.has(k); var now: bool = k == main.save.truck
-		m._btn(l, "%s   %s\n%s   %s" % [t.name, "Driving now" if now else "Parked outside" if main.net.haul.parked and main.net.haul.parked.id == k else "Yours" if mine else "$%d" % t.price, "[Workshop]" if t.got else "[Own build]", t.about], func():
-			if not mine: main.save.money -= t.price; main.save.owned.append(k)
-			main.net.haul.pick(k); main.save.truck = k; main.respawn_truck(true); main.store(); show(m), not now and (mine or money >= t.price)).add_theme_font_size_override("font_size", 18)
-	m._btn(v, "Back", m.show_garage).grab_focus(); m._refocus(was)
+	var money := int(m.main.save.money); var a := PausePage._strip(m, "own_trucks", "Your own trucks", "From the vehicle editor or the Steam Workshop"); m._label(a[0], "$%d" % money, 30, MenuKit.GREEN); PausePage._gap(a[0], 6); var was: int = a[2]
+	var back := PausePage._add(m, a, "Back", "To the garage.", m.show_garage); var v := MenuKit.card(m, 720.0); m._label(v, "Trucks", 30, MenuKit.TITLE); var l := own(); var list := MenuKit.scroll(v, l.size(), 60.0, 700.0)
+	for k in l: GaragePage.truck_row(m, list, k, money, m.main.save.truck, show.bind(m), "[Workshop] " if Truck.TRUCKS[k].got else "[Own build] ")
+	if was >= 0: m._refocus(was)
+	else: back.grab_focus(); MenuKit.enter(m)
+	MenuKit.link(m)

@@ -37,6 +37,9 @@ var _rocks := {}                # 32 m square -> {number: true}
 var _rock_nodes := {}
 var _rocks_due := {}
 var _loose_due := false
+var _still := {}                # the same for trees and buildings
+var _still_nodes := {}
+var _still_due := {}
 var dragging := false           # something is being moved right now: the grass waits until it is let go
 var _grass_due := {}            # 64 m squares where a thing came, went or turned
 var _loose: Array = []          # numbers of loose things, in the order of their ids
@@ -383,14 +386,18 @@ func put(k: int, o) -> void:
 	if o != null: _mine.get_or_add(_c64(o.at[0], o.at[2]), {})[k] = true
 	for d in [was, o]:
 		if d == null: continue
-		var wide := 14.0 if d.k == "log" else 6.0
+		var wide := 14.0 if d.k == "log" else maxf(6.0, MapEditor.size_of(d)[0].length()) if d.k == "prop" else 6.0
 		if not d.k in ["sign", "tree"]: for a in [-wide, wide]: for b in [-wide, wide]: _grass_due[_c64(d.at[0] + a * 0.5, d.at[2] + b * 0.5)] = true
 		if d.k == "rock":
 			var c := _r32(d); _rocks_due[c] = true
 			if d == o: _rocks.get_or_add(c, {})[k] = true
 			elif _rocks.has(c) and (o == null or _r32(o) != c or o.k != "rock"): _rocks[c].erase(k)
 		elif d.k == "loose": _loose_due = true
-		elif d.k == "tree": _trees_due = true
+		elif d.k in ["tree", "prop"]:
+			var c := _r32(d); _still_due[c] = true
+			if d.k == "tree": _trees_due = true
+			if d == o: _still.get_or_add(c, {})[k] = true
+			elif _still.has(c) and (o == null or _r32(o) != c or not o.k in ["tree", "prop"]): _still[c].erase(k)
 	if was != null and _nodes.has(k):
 		if o != null and was.k == o.k and was.get("t") == o.get("t") and was.get("s") == o.get("s") and was.get("root") == o.get("root") and was.get("seed") == o.get("seed") and was.get("text") == o.get("text") and was.get("planks") == o.get("planks") and was.get("x") == o.get("x"): _move(k, o); return
 		_drop(k, was)
@@ -412,23 +419,45 @@ func _make(k: int, o: Dictionary) -> void:
 			var d := log_of(o); var q := at.basis.get_rotation_quaternion(); d.pos = [at.origin.x, at.origin.y, at.origin.z]; d.rot = [q.x, q.y, q.z, q.w]; _nodes[k] = obs.add_fixed(d)
 		"tire": _nodes[k] = obs.tires.add(o.t, at)
 		"sign": var n := sign_of(o, main.signs); n.transform = at; add_child(n); _nodes[k] = n
-		"tree": var n := tree(o); n.transform = at; add_child(n); _nodes[k] = n
 	if k > 0 or not _nodes.has(k): return
 	if o.k == "tire": _nodes[k].node.material_overlay = tint()
 	else: paint_theirs(_nodes[k])
-## A tree of a pack: the same two shapes and the same trunk as those of the map, but it may lean.
-func tree(o: Dictionary, solid := true) -> Node3D:
-	var n := Node3D.new(); var s: float = o.s[0]; var kind := MapOwn.TREES.find(o.t); var size := Transform3D(Basis.from_scale(Vector3(s, s * (0.9 + fmod(absf(o.at[2]), 0.3)), s)), Vector3.ZERO)
+## One tree to look at. The map's own are as much taller or shorter, so a moved one looks the same.
+static func _tree_size(o: Dictionary) -> Transform3D: var s: float = o.s[0]; return Transform3D(Basis.from_scale(Vector3(s, s * (0.9 + fmod(absf(o.at[2]), 0.3)), s)), Vector3.ZERO)
+func tree(o: Dictionary) -> Node3D:
+	var n := Node3D.new(); var kind := MapOwn.TREES.find(o.t); var size := _tree_size(o)
 	for lod in 2: var i := MeshInstance3D.new(); i.mesh = world._tree_looks[kind][lod]; i.material_override = world.tree_mat; i.transform = size; i.visibility_range_begin = 0.0 if lod == 0 else 230.0; i.visibility_range_end = 230.0 if lod == 0 else 2600.0; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(i)
-	if solid: var b := StaticBody3D.new(); b.collision_layer = 1; var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0; var c := CollisionShape3D.new(); c.shape = cy; c.position.y = 1.6; b.add_child(c); n.add_child(b)
 	return n
+## All trees and buildings in a 32 m square: each kind is drawn in one go, like the map's own trees. Trees have the same shapes and the same trunk as those, but they may lean.
+func _still_square(c: Vector2i) -> void:
+	for n in _still_nodes.get(c, []): n.free()
+	_still_nodes.erase(c)
+	if _still.get(c, {}).is_empty(): _still.erase(c); return
+	var org := Vector3(c.x * 32.0 + 16.0, 0, c.y * 32.0 + 16.0); var tf := {}; var was := get_child_count(); var b := StaticBody3D.new(); b.collision_layer = 1; b.position = org; add_child(b)
+	for k in _still[c]:
+		var o: Dictionary = _thing(k); var at := place_of(o); at.origin -= org; var s: float = o.s[0]; var g := [o.k, o.t, k < 0]
+		if not tf.has(g): tf[g] = []
+		if o.k == "tree": tf[g].append(at * _tree_size(o)); var cy := CylinderShape3D.new(); cy.radius = 0.24 * s; cy.height = 4.0; var cs := CollisionShape3D.new(); cs.shape = cy; cs.transform = at * Transform3D(Basis(), Vector3(0, 1.6, 0)); b.add_child(cs)
+		else:
+			at = at * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3.ZERO); tf[g].append(at)
+			for q in MapProps.baked(o.t).solids: var cs := CollisionShape3D.new(); cs.shape = q[0]; cs.transform = at * q[1]; b.add_child(cs)
+	for g in tf:
+		var is_tree: bool = g[0] == "tree"; var looks: Array = world._tree_looks[MapOwn.TREES.find(g[1])] if is_tree else [MapProps.baked(g[1]).mesh]
+		for lod in looks.size():
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = looks[lod]; mm.instance_count = tf[g].size()
+			for q in tf[g].size(): mm.set_instance_transform(q, tf[g][q])
+			var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = world.tree_mat if is_tree else null; n.material_overlay = tint() if g[2] else null; n.position = org; n.visibility_range_begin = 230.0 if lod == 1 else 0.0; n.visibility_range_end = MapProps.KINDS[g[1]].far if not is_tree else 230.0 if lod == 0 else 2600.0; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if is_tree: n.set_meta("tree", true); n.visible = not no_trees
+			add_child(n)
+	_still_nodes[c] = get_children().slice(was)
 ## Trees of packs also go on the end of the map's list, as a kind that is not drawn there: so winches find them and objectives keep away from them.
 var _trees_due := false
 func _list_trees() -> void:
 	_trees_due = false; var n0 := _trees0.size(); var T := world.trees
 	for i in range(n0, T.size(), 5): var c := Vector2i(floori(T[i] / 128.0), floori(T[i + 2] / 128.0)); if world.tree_cells.has(c): world.tree_cells[c].erase(i)
 	T.resize(n0)
-	for k in things.keys() + their_things.keys():
+	var ks := things.keys() + their_things.keys(); ks.sort()
+	for k in ks:
 		var o := _thing(k)
 		if o.k != "tree": continue
 		var c := Vector2i(floori(o.at[0] / 128.0), floori(o.at[2] / 128.0)); if not world.tree_cells.has(c): world.tree_cells[c] = []
@@ -478,7 +507,9 @@ func _loose_square() -> void:
 		if _loose[i] < 0: l.set_meta("theirs", true); paint_theirs(l)
 
 # ---------- everything that stands on changed ground
-func finish() -> void: settle(); work(1e9)
+func finish() -> void:
+	settle(); work(1e9)
+	if _trees_due and not dragging: _list_trees()
 ## Show all changes to things. What stands on ground that moved is done a bit each frame.
 func settle() -> void:
 	if not _due.is_empty(): _refit()
@@ -488,12 +519,17 @@ func settle() -> void:
 	for c in _rocks_due: _rock_square(c)
 	_rocks_due.clear()
 	if _loose_due: _loose_square()
-	if _trees_due: _list_trees()
+	for c in _still_due: _still_square(c)
+	_still_due.clear()
+	if _trees_due and not dragging: _list_trees()
 func work(ms: float) -> void:
 	var t := Time.get_ticks_usec()
 	while _todo.size() > 0 and Time.get_ticks_usec() - t < ms * 1000.0: var c = _todo.pop_front(); _queued.erase(c[2]); c[0].call(c[1])
 func busy() -> bool: return _todo.size() > 0
-func _process(_dt: float) -> void: if awake: work(4.0)
+func _process(_dt: float) -> void:
+	if not awake: return
+	work(4.0)
+	if _trees_due and not dragging and _todo.is_empty(): _list_trees()
 var _queued := {}
 func _later(f: Callable, c: Vector2i) -> void:
 	var k := [f.get_method(), c]
@@ -551,6 +587,7 @@ func _refit_square(c: Vector2i) -> void:
 	for k in _mine.get(c, {}):
 		var o: Dictionary = _thing(k)
 		if o.k == "rock": _later(_rock_square, _r32(o))
+		elif o.k in ["tree", "prop"]: _later(_still_square, _r32(o)); _trees_due = true
 		elif o.k == "loose": _later(_refit_loose, Vector2i.ZERO)
 		else: _move(k, o)
 ## Grass follows the ground, and there is none on trails, in mud, in ponds and where a rock, a log or a tire covers the ground, however it is turned.
@@ -574,7 +611,9 @@ func _covered(list: Array, x: float, z: float) -> bool:
 func _refit_loose(_c: Vector2i) -> void: _loose_square()
 ## The editor can hide all trees to see the ground. They stay solid.
 var no_trees := false
-func hide_trees(yes: bool) -> void: no_trees = yes; for c in world.tree_nodes: _show_trees(c)
+func hide_trees(yes: bool) -> void:
+	no_trees = yes; for c in world.tree_nodes: _show_trees(c)
+	for c in _still_nodes: for n in _still_nodes[c]: if n.has_meta("tree"): n.visible = not no_trees
 func _show_trees(c: Vector2i) -> void: for n in world.tree_nodes.get(c, []): if n is MultiMeshInstance3D: n.visible = not no_trees
 func _tree_square(c: Vector2i) -> void: world.tree_cell(c); if no_trees: _show_trees(c)
 ## Colours for how deep the mud is. Grass goes, trees turn thin and grey. Only numbers in materials change, so it is there at once.

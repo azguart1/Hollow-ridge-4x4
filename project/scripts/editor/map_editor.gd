@@ -4,9 +4,10 @@ extends Node
 ## It changes one map pack through MapLayer (map_layer.gd), so the world you see is the world players get. The buttons and panels are in editor_ui.gd, brushes in map_brush.gd, the checker in map_check.gd.
 ## While it is open main.editor is set and the player's save is never written. leave() puts the save, the truck and the original map back.
 
-const TOOLS := ["pick", "rock", "log", "tire", "sign", "stamp", "ground", "mud", "water", "trail"]
-const NAMES := {"pick": "Move", "rock": "Rock", "log": "Log", "tire": "Tire", "sign": "Sign", "stamp": "Stamp", "ground": "Ground", "mud": "Mud", "water": "Water", "trail": "Trail"}
-const ABOUT := {"pick": "Click a thing to choose it, then drag it. Things of the map too: they can be moved, turned and deleted.", "rock": "Click to put down a rock.", "log": "Click to put down a log.", "tire": "Click to put down a tire.", "sign": "Click to put up a sign.", "stamp": "Click to put down many things at once.", "ground": "Hold the button to shape the ground.", "mud": "Hold the button to paint mud.", "water": "Hold the button to dig a pond.", "trail": "Click points on the ground. The trail runs through them."}
+const TOOLS := ["pick", "rock", "log", "tire", "sign", "tree", "build", "stamp", "ground", "mud", "water", "trail"]
+const KEYS := {"pick": KEY_1, "rock": KEY_2, "log": KEY_3, "tire": KEY_4, "sign": KEY_5, "stamp": KEY_6, "ground": KEY_7, "mud": KEY_8, "water": KEY_9, "trail": KEY_0, "tree": KEY_V, "build": KEY_Y}
+const NAMES := {"pick": "Move", "rock": "Rock", "log": "Log", "tire": "Tire", "sign": "Sign", "tree": "Tree", "build": "Building", "stamp": "Stamp", "ground": "Ground", "mud": "Mud", "water": "Water", "trail": "Trail"}
+const ABOUT := {"pick": "Click a thing to choose it, then drag it. Things of the map too: they can be moved, turned and deleted.", "rock": "Click to put down a rock.", "log": "Click to put down a log.", "tire": "Click to put down a tire.", "sign": "Click to put up a sign.", "tree": "Click to plant a tree.", "build": "Click to put one down. Cabins, fences, barrels and more.", "stamp": "Click to put down many things at once.", "ground": "Hold the button to shape the ground.", "mud": "Hold the button to paint mud.", "water": "Hold the button to dig a pond.", "trail": "Click points on the ground. The trail runs through them."}
 const BRUSHES := ["ground", "mud", "water"]
 const SNAPS := [0.0, 0.5, 1.0, 2.0]
 const MOST_UNDO := 300
@@ -22,7 +23,8 @@ var info := {}                  # id, name, author, about of the pack
 var tool := "pick"
 var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right", "planked": true, "planks": [PlankSign.fresh()], "plank": 0,
 	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
-	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0}, "wild": 1, "stamp_wild": false,
+	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0, "tree": 0.025, "build": 0.0}, "wild": 1, "stamp_wild": false,
+	"plant": "one", "tree": "pine", "tree_size": 1.0, "tree_brush": 8.0, "gap": 4.0, "full": 0.7, "tree_all": false, "group": "build", "prop": "cabin", "prop_size": 1.0, "join": true,
 	"rub": {"rocks": true, "stones": true, "logs": true, "tires": true, "trees": true, "signs": false, "mine": false}, "rub_size": 5.0}
 var snap := 0
 var sel: Array = []             # numbers of the chosen things
@@ -229,9 +231,8 @@ func bring_back(ks: Array) -> void:
 var _rub := {}
 func rub() -> void:
 	if not aim.ok: return
-	var p: Vector3 = aim.ground if aim.has("ground") else aim.pos; var r: float = opt.rub_size; var kinds := []
+	var p: Vector3 = aim.ground if aim.has("ground") else aim.pos; var r := rub_r(); var kinds := rub_kinds()
 	if _rub.is_empty(): _rub = {"gone": layer.gone, "things": {}}
-	for g in MapOwn.GROUPS: if opt.rub[g]: kinds += MapOwn.GROUPS[g]
 	var now := layer.gone.duplicate(); var n := now.size(); var full_ := false
 	for x in range(floori((p.x - r) / 64.0), floori((p.x + r) / 64.0) + 1): for z in range(floori((p.z - r) / 64.0), floori((p.z + r) / 64.0) + 1):
 		for e in layer.own.here(Vector2i(x, z)):
@@ -239,15 +240,64 @@ func rub() -> void:
 			if now.size() >= MapPacks.LIMITS.gone: full_ = true; break
 			now[e.key] = e.id
 	if now.size() != n: layer.set_gone(now)
-	if opt.rub.mine:
-		for k in layer.things.keys(): var o: Dictionary = layer.things[k]; if Vector2(o.at[0] - p.x, o.at[2] - p.z).length() < r: _rub.things[k] = [o, null]; layer.put(k, null)
+	if opt.rub.mine or tool == "tree":
+		for k in layer.things.keys(): var o: Dictionary = layer.things[k]; if (tool != "tree" or o.k == "tree") and Vector2(o.at[0] - p.x, o.at[2] - p.z).length() < r: _rub.things[k] = [o, null]; layer.put(k, null)
 	layer.settle(); _rub.count = now.size() - _rub.gone.size() + _rub.things.size()
 	if full_: ui.note("A pack can delete %d things of the map. That is full" % MapPacks.LIMITS.gone)
+func wiping() -> bool: return tool == "stamp" and opt.stamp == "erase" or tool == "tree" and opt.plant == "erase"
+func rub_r() -> float: return opt.tree_brush if tool == "tree" else opt.rub_size
+func rub_kinds() -> Array:
+	if tool == "tree": return ["tree"] if opt.tree_all else []
+	var out := []; for g in MapOwn.GROUPS: if opt.rub[g]: out += MapOwn.GROUPS[g]
+	return out
 func _end_rub() -> void:
 	if _rub.is_empty(): return
 	var g := _rub; _rub = {}
 	if g.get("count", 0) <= 0: return
 	did("delete %d things" % g.count, {"things": g.things, "trails": {}, "gone": [g.gone, layer.gone]}); ui.note("Deleted %d. Undo brings them back" % g.count); ui.build()
+## The tree brush. Places come from a grid as wide as the space between trees, a bit out of line, so wiping twice over the same ground plants nothing twice.
+var _sow := {}
+func sowing() -> bool: return tool == "tree" and opt.plant == "paint"
+func sow() -> void:
+	if not aim.ok: return
+	if _sow.is_empty(): _sow = {"things": {}, "seen": {}, "seed": _rng.randi() % 9999, "left": room("tree"), "full": false}; layer.dragging = true
+	var p: Vector3 = aim.ground if aim.has("ground") else aim.pos; var r: float = opt.tree_brush; var gap: float = opt.gap; var g := RandomNumberGenerator.new()
+	for i in range(floori((p.x - r) / gap) - 1, ceili((p.x + r) / gap) + 1):
+		for j in range(floori((p.z - r) / gap), ceili((p.z + r) / gap) + 1):
+			var c := Vector2i(i, j)
+			if _sow.seen.has(c): continue
+			g.seed = hash([i, j, _sow.seed]); var x := (i + 0.5 * absi(j % 2) + g.randf_range(-0.25, 0.25)) * gap; var z := (j + g.randf_range(-0.25, 0.25)) * gap
+			if Vector2(x - p.x, z - p.z).length() > r: continue
+			_sow.seen[c] = true
+			if g.randf() > float(opt.full) or absf(x) > MapPacks.EDGE or absf(z) > MapPacks.EDGE or not tree_fits(x, z, gap * 0.6): continue
+			if _sow.left <= 0:
+				if not _sow.full: _sow.full = true; ui.note("That is the most trees a pack can have (%d)" % MapPacks.LIMITS.tree)
+				continue
+			var o := {"k": "tree", "t": opt.tree if opt.tree != "both" else MapOwn.TREES[int(g.randf() < 0.35)], "at": [x, 0.0, z], "q": quat(Basis(Vector3.UP, g.randf() * TAU)), "s": [clampf(float(opt.tree_size) * g.randf_range(0.8, 1.25), 0.3, 2.5)]}; pose.put_share(o, 0.025); o = tidy(o)
+			var k := number(); _sow.things[k] = [null, o]; _sow.left -= 1; layer.put(k, o)
+	layer.settle()
+func _end_sow() -> void:
+	if _sow.is_empty(): return
+	var s := _sow; _sow = {}; layer.dragging = false; layer.settle(); var n: int = s.things.size()
+	if n == 0:
+		if not s.full: ui.note("No room for a tree here. Trails, water, camp and other trees keep their space")
+		return
+	did("plant %d trees" % n if n > 1 else "plant a tree", {"things": s.things, "trails": {}}); main.snd.click.play()
+	if not s.full: ui.note("Planted %d. One undo takes them away" % n)
+## Is there room for a painted tree? Not on trails, in water, on cliffs, at camp or against something that stands there.
+func tree_fits(x: float, z: float, room_: float) -> bool:
+	var w: World = main.world; var c := Vector2i(floori(x / 128.0), floori(z / 128.0)); var T := w.trees; var camp: Array = w.data.camp
+	if Vector2(x - camp[0], z - camp[2]).length() < 30.0 or layer.in_lane(x, z, 0.8) or w.path_at(Vector3(x, 0, z)) > 0.35 or w.normal(x, z).y < 0.7 or w.water_depth(Vector3(x, layer.top(x, z), z)) > 0.05: return false
+	for dx in [-1, 0, 1]: for dz in [-1, 0, 1]:      # the map's own, only in squares that are near enough
+		var e := Vector2i(floori((x + dx * room_) / 128.0), floori((z + dz * room_) / 128.0))
+		if dx == 0 and dz == 0 or e != c and (dx == 0 or dz == 0): for i in w.tree_cells.get(e, []): if T[i + 4] < 5.0 and absf(T[i] - x) < room_ and absf(T[i + 2] - z) < room_ and Vector2(T[i] - x, T[i + 2] - z).length() < room_: return false
+	var a := Vector2i(floori(x / 32.0), floori(z / 32.0))
+	for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for k in layer._still.get(a + Vector2i(dx, dz), {}):
+		var o: Dictionary = layer._thing(k)
+		if o.k == "tree":
+			if Vector2(o.at[0] - x, o.at[2] - z).length() < room_: return false
+		else: var b := size_of(o); var l: Vector3 = layer.place_of(o).affine_inverse() * Vector3(x, layer.top(x, z), z) - b[1]; if absf(l.x) < b[0].x + 1.2 and absf(l.z) < b[0].z + 1.2: return false
+	return true
 func change_trail(label: String, k: int, t, key := "") -> void:
 	var was = layer.trails.get(k); layer.put_trail(k, t); layer.draw_trails(); layer.settle(); did(label, {"things": {}, "trails": {k: [was, t]}}, key)
 func number() -> int: _next += 1; return _next - 1
@@ -310,6 +360,7 @@ static func size_of(o: Dictionary) -> Array:
 		"log": return [Vector3(o.s[0], o.s[0], o.s[1] * 0.5), Vector3.ZERO]
 		"sign": var h := PlankSign.high(o) * 0.5; return [Vector3(1.4, h, 0.12), Vector3(0, h, 0)]
 		"tree": return [Vector3(1.1, 5.2, 1.1) * o.s[0], Vector3(0, 5.1, 0) * o.s[0]]
+		"prop": var p := MapProps.baked(o.t); return [p.half * o.s[0], p.mid * o.s[0]]
 		"board": return [Vector3(0.9, 1.2, 0.9), Vector3(0, 1.2, 0)]
 	var T := MapPacks.types()
 	if T.logs.has(o.t): return [Vector3(T.logs[o.t].radius, T.logs[o.t].radius, T.logs[o.t].length * 0.5), Vector3.ZERO]
@@ -319,9 +370,9 @@ func thing_hit(from: Vector3, d: Vector3, all := layer.things) -> Array:
 	var best := 0; var far := 1e9
 	for k in all:
 		var o: Dictionary = all[k]; var p := Vector3(o.at[0], from.y, o.at[2]); var side_ := p - from
-		if side_.length_squared() > 160000.0: continue
+		if side_.length_squared() > 160000.0 or o.k == "tree" and layer.no_trees: continue
 		var at := layer.place_of(o); var c := at.origin - from; var t := c.dot(d)
-		if t < 0.0 or (c - d * t).length_squared() > 60.0: continue
+		if t < 0.0 or (c - d * t).length_squared() > (60.0 if o.k != "prop" else maxf(60.0, 4.0 * MapProps.baked(o.t).half.length_squared() * o.s[0] * o.s[0])): continue
 		var b := box(o); var inv := at.affine_inverse(); var l: Vector3 = inv * from - b[1]; var e: Vector3 = inv.basis * d; var lo := 0.0; var hi := 1e9; var half: Vector3 = b[0] + Vector3.ONE * (0.03 + t * 0.002)
 		for i in 3:
 			if absf(e[i]) < 1e-6:
@@ -367,7 +418,8 @@ func _process(dt: float) -> void:
 	if hold:
 		if tool in BRUSHES: brush.paint(dt)
 		elif not _drag.is_empty(): _do_drag()
-		elif tool == "stamp" and opt.stamp == "erase": rub()
+		elif wiping(): rub()
+		elif sowing(): sow()
 	if tool == "pick" and _drag.is_empty(): pose.hover(Vector2(-999, -999) if ui.over_panel() or looking else pointer())
 	_show_ghost(); _show_red()
 	if _auto > AUTOSAVE and dirty() and not hold and _drag.is_empty() and not layer.busy(): autosave()
@@ -407,6 +459,7 @@ func use(t: String) -> void:
 	if t != "pick": sel = []; loan.clear()
 	if t != "pick" and ghosts: ghosts = false
 	_end_rub()
+	if t == "tree" and layer.no_trees: layer.hide_trees(false)      # or you would not see what you plant
 	opt.tip = 0.0; opt.roll = 0.0
 	layer.show_depth(depth_on()); drop_ghost(); ui.build(); ui.fresh()
 func _input(e: InputEvent) -> void:
@@ -471,7 +524,7 @@ func _key(e: InputEventKey) -> void:
 			if e.echo: pass
 			elif sel.size() > 0 or trail != 0 or draft.size() > 0: cancel()
 			else: ui.menu()
-		_: if k >= KEY_0 and k <= KEY_9 and not e.echo: use(TOOLS[9 if k == KEY_0 else k - KEY_1])
+		_: if KEYS.values().has(k) and not e.echo: use(KEYS.find_key(k))
 func _pad(e: InputEventJoypadButton) -> void:
 	var b := e.button_index
 	if b == JOY_BUTTON_A:
@@ -510,7 +563,11 @@ func press(more: bool) -> void:
 	hold = true
 	match tool:
 		"pick": _pick(more)
-		"rock", "log", "tire", "sign": _put_one()
+		"rock", "log", "tire", "sign", "build": _put_one()
+		"tree":
+			if wiping(): rub()
+			elif sowing(): sow()
+			else: _put_one()
 		"stamp":
 			if opt.stamp == "erase": rub()
 			else: _stamp()
@@ -554,6 +611,7 @@ func borrow(g: Dictionary) -> bool:
 	if not fits(g.was): _drag = {}; layer.dragging = false; hold = false; return false
 	g.lent = g.was.keys().filter(func(k): return loan.has(k)); g.gone = take_over(g.lent); return true
 func _end_drag() -> void:
+	_end_sow()
 	if _drag.is_empty(): return
 	var g := _drag; _drag = {}; layer.dragging = false; layer.settle()
 	if g.has("point"):
@@ -592,10 +650,37 @@ func make(p: Vector3) -> Dictionary:
 		"sign":
 			o.text = opt.text
 			if opt.planked: o.text = ""; o.planks = opt.planks.duplicate(true); frame = Basis(Vector3.UP, yaw_ + snappedf(yaw, PI / 12.0))      # it looks at you, so left is left
+		"tree": o.t = opt.tree if opt.tree != "both" else MapOwn.TREES[int(_roll.seed) % 2]; o.s = [opt.tree_size]
+		"build": o.k = "prop"; o.t = opt.prop; o.s = [opt.prop_size]; frame = _stand(o, frame, p); p = Vector3(o.at[0], layer.top(o.at[0], o.at[2]), o.at[2])
 	o.q = quat(frame * turned * own)
-	if wild == 2: var r := RandomNumberGenerator.new(); r.seed = int(_roll.seed); pose.wild(o, r)      # the same number gives the same turn, so what you see is what you get
+	if wild == 2 and not on_rail(): var r := RandomNumberGenerator.new(); r.seed = int(_roll.seed); pose.wild(o, r)      # the same number gives the same turn, so what you see is what you get
+	elif tool == "build": pose.rest(o, float(opt.under.build))
 	else: pose.put_share(o, minf(float(opt.under[tool]), 0.0) if o.k == "loose" else float(opt.under[tool]))
 	o.at[1] += p.y - layer.top(p.x, p.z); return tidy(o)
+## How a building or prop stands at p: upright, along the slope, or for a fence from end to end, joined to the one that is there.
+func _stand(o: Dictionary, frame: Basis, p: Vector3) -> Basis:
+	var how: Dictionary = MapProps.KINDS[o.t]
+	if how.stand == "up": return frame
+	if how.stand == "lie": return Basis(Quaternion(Vector3.UP, ground_normal(p))) * frame
+	var long: float = how.long * o.s[0]; var d := frame.x; var from = fence_end(p) if opt.join else null; var a := Vector2(p.x, p.z)
+	if from != null:
+		if a.distance_to(from) > 0.4: var v: Vector2 = (a - from).normalized(); d = Vector3(v.x, 0, v.y)
+		a = from
+	var rise := 0.0; var flat := long
+	for i in 3: var e := a + Vector2(d.x, d.z) * flat * (1.0 if from != null else 0.5); var s := a - Vector2(d.x, d.z) * flat * (0.0 if from != null else 0.5); rise = layer.top(e.x, e.y) - layer.top(s.x, s.y); flat = long * long / sqrt(long * long + rise * rise)
+	if from != null: a += Vector2(d.x, d.z) * flat * 0.5
+	o.at[0] = a.x; o.at[2] = a.y; var x := (d * flat + Vector3.UP * rise).normalized(); var z := x.cross(Vector3.UP).normalized(); return Basis(x, z.cross(x), z)
+func on_rail() -> bool: return tool == "build" and MapProps.KINDS[opt.prop].has("long")
+## The free end of a fence near this place, or null.
+func fence_end(p: Vector3):
+	var ends := []; var c := Vector2i(floori(p.x / 32.0), floori(p.z / 32.0)); var here := Vector2(p.x, p.z); var best = null; var near := 6.0
+	for dx in [-1, 0, 1]: for dz in [-1, 0, 1]: for k in layer._still.get(c + Vector2i(dx, dz), {}):
+		if k < 0 or layer.things[k].k != "prop" or not MapProps.KINDS[layer.things[k].t].has("long"): continue
+		var o: Dictionary = layer.things[k]; var x: Vector3 = MapPose.basis_of(o).x * float(MapProps.KINDS[o.t].long) * o.s[0] * 0.5
+		for s in [-1.0, 1.0]: ends.append(Vector2(o.at[0] + x.x * s, o.at[2] + x.z * s))
+	for i in ends.size():
+		if ends[i].distance_to(here) < near and not range(ends.size()).any(func(j): return j != i and ends[j].distance_to(ends[i]) < 0.3): near = ends[i].distance_to(here); best = ends[i]
+	return best
 func ground_normal(p: Vector3) -> Vector3: return Vector3(layer.top(p.x - 0.8, p.z) - layer.top(p.x + 0.8, p.z), 1.6, layer.top(p.x, p.z - 0.8) - layer.top(p.x, p.z + 0.8)).normalized()
 ## For what is chosen, or in the panel for what comes next.
 func random_turn() -> void:
@@ -606,11 +691,11 @@ func level() -> void:
 	else: opt.tip = 0.0; opt.roll = 0.0; ui.fresh()
 func drop() -> void:
 	if tool == "pick": pose.drop()
-	elif opt.under.has(tool): opt.under[tool] = 0.0 if tool == "sign" else 0.05; ui.fresh()
+	elif opt.under.has(tool): opt.under[tool] = 0.0 if tool in ["sign", "build"] else 0.025 if tool == "tree" else 0.05; ui.fresh()
 func _put_one() -> void:
 	var o := make(aim.pos)
 	if room(o.k) <= 0: ui.note("That is the most %s a pack can have (%d)" % [MapPacks.WORDS[o.k], MapPacks.LIMITS[o.k]]); hold = false; return
-	change("put down a %s" % NAMES[tool].to_lower(), {number(): o}); main.snd.click.play(); _roll_next(); _ghost_key = ""
+	change("put down a %s" % (NAMES[tool] if o.k != "prop" else MapProps.named(o.t)).to_lower(), {number(): o}); main.snd.click.play(); _roll_next(); _ghost_key = ""
 ## Many at once. How many follows the density slider, the circle and what still fits in the pack.
 func _stamp() -> void:
 	if opt.stamp == "clear":
@@ -654,13 +739,17 @@ func spin(deg: float, axis := 1) -> void:
 	if tool != "pick": var k: String = ["tip", "turn", "roll"][axis]; opt[k] = MapPose.round_to(float(opt[k]) + deg) if axis != 1 else fposmod(float(opt[k]) + deg, 360.0); ui.fresh()
 	elif sel.size() > 0: pose.roll(axis, deg)
 func raise(m: float) -> void:
-	if opt.under.has(tool): opt.under[tool] = clampf(float(opt.under[tool]) - m * 0.5, -1.0, MapPose.MOST_SIGN if tool == "sign" else MapPose.MOST); ui.fresh()
+	if opt.under.has(tool): opt.under[tool] = clampf(float(opt.under[tool]) - m * 0.5, -1.0, MapPose.MOST_SIGN if tool in ["sign", "tree"] else MapPose.MOST); ui.fresh()
 	elif sel.size() > 0: _each("raise or lower", func(o): o.at[1] += m; pose.keep_out(o), "raise")
 func grow(f: float) -> void:
 	match tool:
 		"pick": _each("size", func(o): _scale(o, f), "size")
 		"rock": opt.size = clampf(float(opt.size) * f, 0.15, 4.0)
 		"log": opt.length = clampf(float(opt.length) * f, 1.0, 12.0)
+		"tree":
+			if opt.plant == "one": opt.tree_size = clampf(float(opt.tree_size) * f, 0.4, 2.0)
+			else: opt.tree_brush = clampf(float(opt.tree_brush) * f, 2.0, 25.0)
+		"build": opt.prop_size = clampf(float(opt.prop_size) * f, MapProps.SMALL, MapProps.BIG)
 		"stamp":
 			if opt.stamp == "erase": opt.rub_size = clampf(float(opt.rub_size) * f, 1.0, 30.0)
 			else: opt.stamp_size = clampf(float(opt.stamp_size) * f, 1.5, 15.0)
@@ -671,8 +760,11 @@ func grow(f: float) -> void:
 func _scale(o: Dictionary, f: float) -> void:      # stays as deep in the ground as it was
 	var deep := pose.share(o)
 	if o.k == "rock": var g := clampf(f, 0.05 / o.s.min(), 6.0 / o.s.max()); o.s = o.s.map(func(v): return v * g)
-	elif o.k == "log": o.s = [clampf(o.s[0] * f, 0.08, 0.7), clampf(o.s[1] * f, 1.0, 14.0)]; if o.get("x", {}).has("notch"): o.x.notch = [clampf(o.x.notch[0] * f, -o.s[1] * 0.5, 7.0), minf(o.x.notch[1] * f, o.s[1] * 0.5), o.x.notch[2]]
+	elif o.k == "log":
+		o.s = [clampf(o.s[0] * f, 0.08, 0.7), clampf(o.s[1] * f, 1.0, 14.0)]
+		if o.get("x", {}).has("notch"): o.x.notch = [clampf(o.x.notch[0] * f, -o.s[1] * 0.5, 7.0), minf(o.x.notch[1] * f, o.s[1] * 0.5), o.x.notch[2]]
 	elif o.k == "tree": o.s = [clampf(o.s[0] * f, 0.3, 2.5)]
+	elif o.k == "prop": o.s = [clampf(o.s[0] * f, MapProps.SMALL, MapProps.BIG)]
 	else: return
 	pose.put_share(o, deep)
 func middle() -> Vector3:
@@ -760,13 +852,14 @@ func drop_ghost() -> void:
 	if ghost: ghost.queue_free(); ghost = null
 	_ghost_key = ""
 func _show_ghost() -> void:
-	if not tool in ["rock", "log", "tire", "sign"] or not aim.ok or looking: drop_ghost(); return
+	if not tool in ["rock", "log", "tire", "sign", "tree", "build"] or tool == "tree" and opt.plant != "one" or not aim.ok or looking: drop_ghost(); return
 	var o := make(aim.pos); var key := "%s %s %s %s %s %s %s" % [o.k, o.get("t"), o.get("s"), o.get("root"), o.get("seed"), o.get("text"), o.get("planks")]
 	if key != _ghost_key or ghost == null: drop_ghost(); _ghost_key = key; ghost = _look_of(o); main.world.add_child(ghost)
 	ghost.global_transform = layer.place_of(o)
 func _look_of(o: Dictionary) -> Node3D:
 	if o.k == "sign": return MapLayer.sign_of(o, main.signs)
-	if o.k == "tree": return layer.tree(o, false)
+	if o.k == "tree": return layer.tree(o)
+	if o.k == "prop": return MapProps.look(o.t, o.s[0])
 	var n := Node3D.new(); var i := MeshInstance3D.new(); n.add_child(i); var obs: Obstacles = main.obstacles
 	if o.k == "rock": i.mesh = RockModel.all()[MapPacks.shapes()[o.t]].mesh; i.material_override = RockModel.mat(); i.scale = Vector3(o.s[0], o.s[1], o.s[2])
 	elif o.k == "log": i.mesh = LogModel.build(MapLayer.log_of(o), "mesh").mesh; i.material_override = LogModel.mat(o.t)
