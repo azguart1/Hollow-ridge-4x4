@@ -1,6 +1,6 @@
 class_name RoadEditor
 extends CanvasLayer
-## Draw roads on the big map in 3D: a clear view from above, tools on the left, what you are working on at the bottom.
+## Draw roads on the big map in 3D: fly around in it (road_fly.gd), or see it from above. Tools on the left, what you are working on at the bottom.
 ## It never changes the ground. The drawing itself, its rules and its file are in road_plan.gd.
 ## Drawing keeps itself in user://roads_autosave.json after every change.
 
@@ -9,6 +9,7 @@ const LIVE := "user://roads_live.json"      # when each thing in it was last cha
 const SEEN := "user://roads_main.txt"      # which set of main roads is in there already
 const TOOLS := [["edit", "Pick and move", "1"], [], ["highway", "Highway", "2"], ["dirt", "Dirt road", "3"], ["trail", "Trail", "4"], ["climb", "Hill climb", "5"], [], ["cross", "Bridge / ford", "6"], ["place", "Place", "7"], ["note", "Note", "8"], [], ["erase", "Eraser", "9"], ["drive", "Drive here", "G"]]
 const HINT := {"edit": "Click a road, then drag its white points. Click it again to add a point", "cross": "Click where the road crosses the water", "place": "Click where the place should be", "note": "Click where the note should be", "erase": "Click what should go away", "drive": "Click where the truck should stand"}
+const FLY_HINT := "W A S D fly.  Hold the right button to look around.  Space up, C down, Shift fast.  Click on the ground to draw a trail, Enter when done"
 const DRAW_HINT := "Click point by point, then Enter. Or hold the button and draw in one go"
 const INK := Color(0.96, 0.93, 0.85)
 const FULL := 7500.0             # camera distance that shows the whole map
@@ -42,6 +43,7 @@ var _drag := {}
 var _nodes := {}                 # line id -> [node, seen through hills]
 var _facts := {}                 # line id -> facts
 var _mats := []
+var _middle: ShaderMaterial      # flying: the roads that are cut in already are to be seen themselves, with only a thin line in the middle
 var _tools := {}
 var _top := {}
 var _card: PanelContainer
@@ -56,6 +58,9 @@ var _file: FileDialog
 var _cover: ColorRect
 var _saved := {}                 # how the normal view was, to put it back
 var _said := 0.0
+var fly := RoadFly.new()        # flying around in it. Off: the map from above
+var _near := {}                 # line id -> is any of it close to us while flying
+var _only_map := []             # buttons that are only for the map from above
 
 # ---------- opening and closing
 func begin(m) -> void:
@@ -63,7 +68,8 @@ func begin(m) -> void:
 	var sh: Shader = load("res://shaders/road_line.gdshader")
 	for k in 4:      # plain, picked, and the same two faintly through hills
 		var mt := ShaderMaterial.new(); mt.shader = sh if k < 2 else load("res://shaders/road_line_hidden.gdshader"); mt.set_shader_parameter("hot", float(k % 2)); mt.set_shader_parameter("see", 1.0 if k < 2 else 0.3); mt.render_priority = 2 if k < 2 else 1; _mats.append(mt)
-	_build()
+	_middle = _mats[0].duplicate(); _middle.set_shader_parameter("see", 0.8)
+	fly.start(self); _build()
 	_main_roads.call_deferred()
 	if FileAccess.file_exists(AUTO) and not plan.take(FileAccess.get_file_as_string(AUTO)): DirAccess.copy_absolute(AUTO, AUTO + ".broken")
 	var back := TrailPen.bring_back(plan)      # the trail that was being driven when the game stopped
@@ -87,31 +93,49 @@ func open() -> void:
 	on = true; visible = true; _cover.visible = true; main.state = "roads"; get_tree().paused = false
 	if main.menu.is_open(): main.menu.page = ""; main.menu.holder.queue_free(); main.menu.holder = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; var c: Camera3D = main.cam; _saved = {"near": c.near, "far": c.far, "fov": c.fov, "watch": world.watch}
-	var hour_: float = main.hour; main.hour = 10.0; main._daylight(); main.hour = hour_; main.env.fog_enabled = false; main.sun.shadow_enabled = false; main.sun.light_energy = 1.05; main.env.ambient_light_energy = 1.05; main.sun.rotation = Vector3(-0.85, -2.35, 0)      # light from the north west, as on paper maps
-	c.fov = 50.0; world.fine = 3.0; main.truck.throttle = 0.0; main.truck.handbrake = true; _looks(); _hot(); _place_camera(); world.follow(c.global_position, 9999)
+	main.truck.throttle = 0.0; main.truck.handbrake = true
+	if fly.on and not fly.placed: fly.begin_at(); pick("trail")
+	_view(); world.follow(c.global_position, 9999)
 	for l in plan.lines + growing.values(): _mesh(l)
 	_card_now(); sheet.queue_redraw()
 	if not _ready_once: await _rehearse()
 	for k in 6: await get_tree().process_frame
-	_cover.visible = false; say(HINT.edit if tool == "edit" else _hint_of(tool))
+	_cover.visible = false; say(FLY_HINT if fly.on and fly.moved < 300.0 else HINT.edit if tool == "edit" else _hint_of(tool), 14.0 if fly.on else 6.0)
+## Flying: the world as it is while driving, by day. The map from above: flat light, no trees, height lines, as on paper.
+func _view() -> void:
+	var c: Camera3D = main.cam; var hour_: float = main.hour; main.hour = 10.5 if fly.on else 10.0; main._daylight(); main.hour = hour_; main.env.fog_enabled = fly.on; main.sun.shadow_enabled = fly.on; show_lines = not fly.on; show_trees = fly.on
+	if fly.on: c.fov = 68.0; world.fine = 1.4
+	else: main.sun.light_energy = 1.05; main.env.ambient_light_energy = 1.05; main.sun.rotation = Vector3(-0.85, -2.35, 0); c.fov = 50.0; world.fine = 3.0; world.tree_mat.set_shader_parameter("target", Vector3(0, -9999, 0))      # light from the north west
+	fly.looking = false; fly.hold = false; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for b in _only_map: b.visible = not fly.on
+	_near.clear(); _looks(); _hot(); _place_camera()
+	for l in plan.lines + growing.values(): _mesh(l)
+## From flying to the map from above and back. Down again goes to `g`, or to the middle of the picture.
+func set_fly(yes: bool, g = null) -> void:
+	if fly.on == yes or not _drag.is_empty(): _looks(); return
+	if yes: fly.on = true; fly.down_to(g if g != null else focus); say(FLY_HINT, 10.0)
+	else: fly.on = false; pitch = 89.9; yaw = 0.0; dist = 2600.0; focus.y = world.height(focus.x, focus.z); say("The map from above. F flies down to where the pointer is")
+	_view()
 ## Once, behind the cover: draw everything the editor can show, so the graphics card prepares it now and not while drawing.
 var _ready_once := false
 func _rehearse() -> void:
-	_ready_once = true; var view := [focus, dist, pitch, yaw]; var l := {"id": "rehearsal", "kind": "dirt", "name": "", "points": [[-900.0, -300.0], [-850.0, -250.0], [-800.0, -300.0]]}; focus = Vector3(-850, world.height(-850, -290), -290); dist = 220.0; pitch = 35.0; _place_camera(); world.show_woods(true); world.settle(main.cam.global_position)
+	_ready_once = true; var was_fly := fly.on; fly.on = false; _view(); var view := [focus, dist, pitch, yaw]; var l := {"id": "rehearsal", "kind": "dirt", "name": "", "points": [[-900.0, -300.0], [-850.0, -250.0], [-800.0, -300.0]]}; focus = Vector3(-850, world.height(-850, -290), -290); dist = 220.0; pitch = 35.0; _place_camera(); world.show_woods(true); world.settle(main.cam.global_position)
 	for hot in [true, false]:
 		cur = l if hot else null; _mesh(l)
 		for s in [1.0, 0.0]:
 			world.mats[0].set_shader_parameter("steepness", s)
 			for k in 4: await get_tree().process_frame
-	cur = null; _drop_node("rehearsal"); focus = view[0]; dist = view[1]; pitch = view[2]; yaw = view[3]; _looks(); _place_camera(); world.follow(main.cam.global_position, 9999); _card_now()
+	cur = null; _drop_node("rehearsal"); focus = view[0]; dist = view[1]; pitch = view[2]; yaw = view[3]; fly.on = was_fly; _view(); world.follow(main.cam.global_position, 9999); _card_now()
 func close() -> void:
 	if not on: return
-	finish(); on = false; visible = false; sel = null; var c: Camera3D = main.cam; c.near = _saved.near; c.far = _saved.far; c.fov = _saved.fov; main.env.fog_enabled = true; main.sun.shadow_enabled = true; world.fine = 1.0; _looks()
+	finish(); on = false; visible = false; sel = null; var c: Camera3D = main.cam; c.near = _saved.near; c.far = _saved.far; c.fov = _saved.fov; main.env.fog_enabled = true; main.sun.shadow_enabled = true; world.fine = 1.0; fly.looking = false; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; _looks()
 	for l in plan.lines + growing.values(): _mesh(l)
 func _looks() -> void:
-	var g: ShaderMaterial = world.mats[0]; g.set_shader_parameter("lines", 1.0 if on and show_lines else 0.0); g.set_shader_parameter("clear", 1.0 if on else 0.0); g.set_shader_parameter("steepness", 1.0 if on and show_steep else 0.0); world.show_woods(not on or show_trees)
+	var g: ShaderMaterial = world.mats[0]; g.set_shader_parameter("lines", 1.0 if on and show_lines else 0.0); g.set_shader_parameter("clear", 1.0 if on and not fly.on else 0.0); g.set_shader_parameter("steepness", 1.0 if on and show_steep else 0.0); world.show_woods(not on or show_trees)
 	for m in _mats: m.set_shader_parameter("thin", 1.0 if on else 0.16); m.set_shader_parameter("least", 3.0 if on else 1.5)
+	_middle.set_shader_parameter("thin", 0.05); _middle.set_shader_parameter("least", 1.3)
 	for k in _top: if _top[k][1] != "": _top[k][0].set_pressed_no_signal(get(_top[k][1]))
+	if _top.has("fly"): _top.fly[0].set_pressed_no_signal(fly.on); _top.map[0].set_pressed_no_signal(not fly.on)
 var sent := ""; var sent_to := ""      # the last text and address we made
 func to_menu() -> void:
 	close()
@@ -135,7 +159,9 @@ func _build() -> void:
 	th.set_color("font_color", "Label", INK); th.set_stylebox("panel", "PanelContainer", _style(Color(0.085, 0.105, 0.075, 0.95))); th.set_stylebox("normal", "LineEdit", _style(Color(0.04, 0.055, 0.035))); th.set_stylebox("focus", "LineEdit", _style(Color(0.04, 0.055, 0.035), Color(0.93, 0.6, 0.18)))
 	sheet = Sheet.new(); sheet.ed = self; sheet.theme = th; sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(sheet)
 	var bar := PanelContainer.new(); bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE); sheet.add_child(bar); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 7); bar.add_child(h)
-	_top.undo = [_btn(h, "Undo", undo), ""]; _top.redo = [_btn(h, "Redo", redo), ""]; _btn(h, "Whole map", whole); _btn(h, "Top view", top_view)
+	_top.undo = [_btn(h, "Undo", undo), ""]; _top.redo = [_btn(h, "Redo", redo), ""]; _only_map = [_btn(h, "Whole map", whole), _btn(h, "Top view", top_view)]
+	for q in [["fly", "Fly", true], ["map", "Map from above", false]]:
+		var fb := _btn(h, q[1], set_fly.bind(q[2])); fb.toggle_mode = true; _top[q[0]] = [fb, ""]; h.move_child(fb, 2 + int(not q[2]))
 	for q in [["lines", "Height lines", "show_lines"], ["steep", "Steepness", "show_steep"], ["easy", "Easy ways", "show_easy"], ["trees", "Trees", "show_trees"]]:
 		var b := _btn(h, q[1], func(): pass); b.toggle_mode = true; b.toggled.connect(func(v): set(q[2], v); _looks(); sheet.queue_redraw(); if q[0] == "steep" and v: say("Green is gentle, yellow is steep, red is very steep")); _top[q[0]] = [b, q[2]]
 	var gap := Control.new(); gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(gap)
@@ -271,7 +297,7 @@ func gone(o) -> void:
 func _facts_of(l: Dictionary) -> Dictionary:
 	if not _facts.has(l.id): _facts[l.id] = plan.facts(l)
 	return _facts[l.id]
-func _changed(l: Dictionary) -> void: _facts.erase(l.id); _mesh(l)
+func _changed(l: Dictionary) -> void: _facts.erase(l.id); _near.erase(l.id); _mesh(l)
 func _drop_node(id: String) -> void:
 	_facts.erase(id)
 	if _nodes.has(id):
@@ -291,21 +317,26 @@ func _mesh(l: Dictionary) -> void:
 	var v := PackedVector3Array(); var nr := PackedVector3Array(); var uv := PackedVector2Array(); var col := PackedColorArray(); var ix := PackedInt32Array()
 	for i in n:
 		var d := (c[mini(i + 1, n - 1)] - c[maxi(i - 1, 0)]).normalized(); var s := Vector3(-d.y, 0, d.x); var g: float = maxf(f.g[mini(i, n - 2)], f.g[maxi(i - 1, 0)]); var q := RoadPlan.tint(g, k) if hot else Color(1, 0.25, 0.18) if g > k.ok else k.c as Color; var p := Vector3(c[i].x, maxf(f.raw[i], world.water_level(Vector3(c[i].x, 0, c[i].y))), c[i].y)
-		for e in [-1.0, 1.0]: v.append(p); nr.append(s); uv.append(Vector2(e, k.w * 0.5)); col.append(q)
+		for e in [-1.0, 1.0]:
+			if on and fly.on: p.y = maxf(maxf(f.raw[i], world.water_level(Vector3(c[i].x, 0, c[i].y))) - 1.4, world.height(clampf(c[i].x + s.x * e * k.w * 0.5, -world.half, world.half), clampf(c[i].y + s.z * e * k.w * 0.5, -world.half, world.half)) + 0.05)      # both sides lie on the ground
+			v.append(p); nr.append(s); uv.append(Vector2(e, k.w * 0.5)); col.append(q)
 		if i > 0: var a := i * 2; ix.append_array([a - 2, a - 1, a, a - 1, a + 1, a])
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_COLOR] = col; arr[Mesh.ARRAY_INDEX] = ix; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	for q in 2: var i: MeshInstance3D = _nodes[l.id][q]; i.mesh = m; i.visible = on or not str(l.id).begins_with("main"); i.material_override = _mats[q * 2 + int(hot)]; i.extra_cull_margin = 60.0
-func _hot() -> void: for m in _mats: m.set_shader_parameter("px", 2.0 * tan(deg_to_rad(main.cam.fov) * 0.5) / maxf(sheet.get_viewport_rect().size.y, 1.0))
+	for q in 2: var i: MeshInstance3D = _nodes[l.id][q]; i.mesh = m; i.visible = on or not str(l.id).begins_with("main"); i.material_override = _middle if q == 0 and on and fly.on and not hot and str(l.id).begins_with("main") else _mats[q * 2 + int(hot)]; i.extra_cull_margin = 60.0
+func _hot() -> void: for m in _mats + [_middle]: m.set_shader_parameter("px", 2.0 * tan(deg_to_rad(main.cam.fov) * 0.5) / maxf(sheet.get_viewport_rect().size.y, 1.0))
 
 # ---------- the camera
 func _place_camera() -> void:
+	if fly.on: fly.place(); return
 	var c: Camera3D = main.cam; var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -deg_to_rad(pitch)); var p := focus + b.z * dist; p.y = maxf(p.y, world.height(clampf(p.x, -world.half, world.half), clampf(p.z, -world.half, world.half)) + 4.0); c.global_transform = Transform3D(b, p); c.near = clampf(dist * 0.01, 0.4, 25.0); c.far = dist * 2.0 + 9000.0; sheet.queue_redraw()
 ## The whole map, a bit aside, so the panels cover nothing.
 func whole() -> void: focus = Vector3(-700, 150, -260); dist = FULL; yaw = 0.0; pitch = 89.9; _place_camera()
 func top_view() -> void: yaw = 0.0; pitch = 89.9; _place_camera()
 func _shift(d: Vector3) -> void:
+	if fly.on: fly.go(d); return
 	focus += d; focus.x = clampf(focus.x, -world.half, world.half); focus.z = clampf(focus.z, -world.half, world.half); _place_camera()
 func zoom(at: Vector2, f: float) -> void:
+	if fly.on: fly.wheel(at, 1.0 if f < 1.0 else -1.0); return
 	var was := dist; dist = clampf(dist * f, 30.0, FULL * 1.1); f = dist / was; var p = ground(at)
 	if p == null: p = focus
 	_shift((p - focus) * (1.0 - f))
@@ -340,6 +371,9 @@ func _process(dt: float) -> void:
 	_said -= dt
 	if _said < 0.0 and _hint.visible: _hint.visible = false
 	if _typing() or _ask != null or _file.visible: return
+	if fly.on:
+		if not _cover.visible: fly.step(dt)
+		return
 	var v := Vector2(float(main.key(KEY_D) or main.key(KEY_RIGHT)) - float(main.key(KEY_A) or main.key(KEY_LEFT)), float(main.key(KEY_S) or main.key(KEY_DOWN)) - float(main.key(KEY_W) or main.key(KEY_UP)))
 	if v != Vector2.ZERO and not Input.is_key_pressed(KEY_CTRL): _shift(Vector3(v.x, 0, v.y).rotated(Vector3.UP, yaw) * dist * dt * 0.75)
 	if pitch < 80.0 or dist < 1500.0:      # stay with the ground while moving over hills
@@ -367,10 +401,18 @@ func snap(p: Vector3, skip = null) -> Variant:
 		var c: PackedVector2Array = _facts_of(l).c
 		for i in c.size() - 1: var n := RoadPlan.near(q, c[i], c[i + 1]); var w := q.distance_to(n); if w < d: d = w; best = n
 	return best
+## While flying: does any of this line lie close by, and does this spot.
+func _by(x: float, z: float, far := RoadFly.REACH) -> bool: return Vector2(x - fly.eye.x, z - fly.eye.z).length_squared() < far * far
+func _close(l: Dictionary) -> bool:
+	if not fly.on: return true
+	if not _near.has(l.id): _near[l.id] = Array(l.points).any(func(p): return _by(p[0], p[1], RoadFly.REACH + 250.0))
+	return _near[l.id]
 func _handle(at: Vector2) -> Array:      # the white point under the pointer: [line, number]
 	var best := []; var d := 17.0
-	for l in ([sel] if _is_line(sel) else []) + (plan.lines if dist < 700.0 else []):
-		for i in l.points.size(): var w := on_screen(l.points[i][0], l.points[i][1]).distance_to(at); if w < d: d = w - 0.01; best = [l, i]
+	for l in ([sel] if _is_line(sel) else []) + (plan.lines.filter(_close) if dist < 700.0 else []):
+		for i in l.points.size():
+			if fly.on and not is_same(l, sel) and not _by(l.points[i][0], l.points[i][1], RoadFly.DOTS): continue
+			var w := on_screen(l.points[i][0], l.points[i][1]).distance_to(at); if w < d: d = w - 0.01; best = [l, i]
 	return best
 func press(at: Vector2) -> void:
 	if _typing(): get_viewport().gui_release_focus()
@@ -447,17 +489,23 @@ func mouse_event(e: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				if e.pressed: press(e.position)
 				else: release(e.position)
-			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE: sheet.hold = e.button_index if e.pressed else 0; sheet.grab = ground(e.position) if e.pressed else null
+			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE: sheet.hold = e.button_index if e.pressed else 0; sheet.grab = ground(e.position) if e.pressed else null; fly.looking = fly.on and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT
 			MOUSE_BUTTON_WHEEL_UP: if e.pressed: zoom(e.position, 0.86)
 			MOUSE_BUTTON_WHEEL_DOWN: if e.pressed: zoom(e.position, 1.16)
 	elif e is InputEventMouseMotion:
-		if sheet.hold == MOUSE_BUTTON_RIGHT: yaw -= e.relative.x * 0.005; pitch = clampf(pitch + e.relative.y * 0.22, 14.0, 89.9); _place_camera()
+		if fly.on and fly.looking: fly.turn(e.relative)
+		elif sheet.hold == MOUSE_BUTTON_RIGHT and not fly.on: yaw -= e.relative.x * 0.005; pitch = clampf(pitch + e.relative.y * 0.22, 14.0, 89.9); _place_camera()
 		elif sheet.hold == MOUSE_BUTTON_MIDDLE:      # the ground sticks to the pointer
 			if sheet.grab != null: var y: float = sheet.grab.y; var o: Vector3 = main.cam.project_ray_origin(e.position); var d: Vector3 = main.cam.project_ray_normal(e.position); if d.y < -0.05: var s: Vector3 = sheet.grab - (o + d * ((y - o.y) / d.y)); s.y = 0.0; _shift(s.limit_length(dist))
 		else: move(e.position)
 func _input(e: InputEvent) -> void:
 	if not on:
 		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_TAB and main.state == "play" and not main.menu.is_open() and (world.bare or not main.at_camp()) and can_open(): get_viewport().set_input_as_handled(); open()
+		return
+	if e is InputEventJoypadButton and not _cover.visible and _ask == null and not _file.visible:
+		get_viewport().set_input_as_handled()
+		if fly.on: fly.pad(e)
+		elif e.pressed: set_fly(true)
 		return
 	if not (e is InputEventKey and e.pressed): return
 	if _cover.visible: get_viewport().set_input_as_handled(); return      # still opening
@@ -485,8 +533,11 @@ func _input(e: InputEvent) -> void:
 			if cur != null: back_point()
 			elif point >= 0: drop_point()
 			elif sel != null: gone(sel)
-		KEY_T: top_view()
-		KEY_HOME: whole()
+		KEY_F: set_fly(not fly.on, ground(mouse))
+		KEY_T:
+			if fly.on: show_trees = not show_trees; _looks(); say("Trees are shown" if show_trees else "Trees are hidden while you draw. They are still there")
+			else: top_view()
+		KEY_HOME: set_fly(false); whole()
 		KEY_H: show_lines = not show_lines; _looks()
 		KEY_G, KEY_TAB: var g = ground(mouse); if g != null: drive(g)
 		KEY_F11: main._unhandled_input(e)
@@ -588,22 +639,22 @@ class Sheet extends Control:
 		var p := ed.on_screen(o.x, o.z); var hot: bool = is_same(o, ed.sel) or is_same(o, ed.over); draw_colored_polygon(PackedVector2Array([p, p + Vector2(-10, -16), p + Vector2(10, -16)]), Color.WHITE if hot else Color(0.05, 0.06, 0.03)); dot(p - Vector2(0, 21), 11.0, Color.WHITE if hot else c); draw_circle(p - Vector2(0, 21), 7.0, c); draw_circle(p - Vector2(0, 21), 3.0, Color(0.05, 0.06, 0.03)); word(p - Vector2(0, 40), s, 20, Color.WHITE, true)
 	func _draw() -> void:
 		if not ed.on or ed.world == null: return
-		_used.clear(); var info: Dictionary = ed.world.info; var close := ed.dist < 3200.0
+		_used.clear(); var info: Dictionary = ed.world.info; var close: bool = ed.dist < 3200.0 and not ed.fly.on
 		if ed.show_easy:
 			for e in info.easy:
 				var l := PackedVector2Array()
 				for p in e.pts: var q := ed.on_screen(p[0], p[1]); if q.x > -9000.0: l.append(q)
 				for i in l.size() - 1: if i % 2 == 0: draw_line(l[i], l[i + 1], Color(0, 0, 0, 0.6), 6.0); draw_line(l[i], l[i + 1], Color(0.6, 1, 0.68), 3.5)
-		for f in info.fords: dot(ed.on_screen(f.at[0], f.at[1]), 6.0 if close else 4.0, Color(0.5, 0.88, 1))
-		for c in info.climbs: var a := ed.on_screen(c.foot[0], c.foot[1]); var b := ed.on_screen(c.top[0], c.top[1]); if a.x > -9000.0 and b.x > -9000.0: draw_line(a, b, Color(1, 0.43, 0.24), 5.0 if close else 3.5)
+		for f in info.fords: if not ed.fly.on or ed._by(f.at[0], f.at[1]): dot(ed.on_screen(f.at[0], f.at[1]), 6.0 if close else 4.0, Color(0.5, 0.88, 1))
+		for c in info.climbs: if not ed.fly.on or ed._by(c.top[0], c.top[1], 1800.0): var a := ed.on_screen(c.foot[0], c.foot[1]); var b := ed.on_screen(c.top[0], c.top[1]); if a.x > -9000.0 and b.x > -9000.0: draw_line(a, b, Color(1, 0.43, 0.24), 5.0 if close else 3.5)
 		for p in ed.plan.places: pin(p, p.name if p.name != "" else p.type, RoadPlan.PLACES[p.type])
 		for c in ed.plan.crossings: pin(c, "Bridge" if c.kind == "bridge" else "Ford", Color(0.5, 0.88, 1))
 		for r in info.regions: word(ed.on_screen(r.at[0], r.at[1]), r.name, 27, Color(1, 0.97, 0.89))
 		word(ed.on_screen(info.town[0], info.town[1]), "Town site (flat)", 21, Color(1, 0.89, 0.63)); var s: Array = info.airstrip; var u := ed.on_screen(s[0][0], s[0][1]); var v := ed.on_screen(s[1][0], s[1][1])
 		if u.x > -9000.0 and v.x > -9000.0: draw_line(u, v, Color(1, 0.94, 0.75, 0.75), 3.0); word((u + v) * 0.5 + Vector2(0, 7), "Airstrip (flat)", 21, Color(1, 0.89, 0.63))
 		for l in info.lakes: word(ed.on_screen(l.label[0], l.label[1]), l.name, 23, Color(0.8, 0.92, 1))
-		for l in ed.plan.lines: if l.name != "": var c: PackedVector2Array = ed._facts_of(l).c; var m := c[c.size() / 2]; word(ed.on_screen(m.x, m.y) - Vector2(0, 14), l.name, 20, Color.WHITE)
-		for c in info.climbs: word(ed.on_screen(c.top[0], c.top[1]) - Vector2(0, 12), "%s %d°" % [c.name, c.deg] if close else "%d°" % c.deg, 19, Color(1, 0.83, 0.72))
+		for l in ed.plan.lines: if l.name != "" and ed._close(l): var c: PackedVector2Array = ed._facts_of(l).c; var m := c[c.size() / 2]; word(ed.on_screen(m.x, m.y) - Vector2(0, 14), l.name, 20, Color.WHITE)
+		for c in info.climbs: if not ed.fly.on or ed._by(c.top[0], c.top[1], 1800.0): word(ed.on_screen(c.top[0], c.top[1]) - Vector2(0, 12), "%s %d°" % [c.name, c.deg] if close else "%d°" % c.deg, 19, Color(1, 0.83, 0.72))
 		if close: for f in info.fords: word(ed.on_screen(f.at[0], f.at[1]) - Vector2(0, 13), "Ford", 17, Color(0.7, 0.93, 1))
 		var f := ThemeDB.fallback_font
 		for n in ed.plan.notes:
@@ -611,9 +662,19 @@ class Sheet extends Control:
 		if ed.tool == "edit":
 			for l in ed.plan.lines:
 				var mine := is_same(l, ed.sel)
-				if not mine and ed.dist > 700.0: continue
-				for i in l.points.size(): dot(ed.on_screen(l.points[i][0], l.points[i][1]), 9.0 if mine else 5.0, Color(1, 0.7, 0.28) if mine and i == ed.point else Color.WHITE)
+				if not mine and (ed.dist > 700.0 or not ed._close(l)): continue
+				for i in l.points.size(): if not ed.fly.on or mine or ed._by(l.points[i][0], l.points[i][1], RoadFly.DOTS): dot(ed.on_screen(l.points[i][0], l.points[i][1]), 9.0 if mine else 5.0, Color(1, 0.7, 0.28) if mine and i == ed.point else Color.WHITE)
 		if ed.cur != null: for p in ed.cur.points: dot(ed.on_screen(p[0], p[1]), 6.0, Color.WHITE)
+		if ed.cur != null and ed.cur.points.size() > 0 and ed._drag.is_empty():      # from the last point to the pointer, along the ground, in the colour of its slope
+			var to = ed.ground(ed.mouse); var last: Array = ed.cur.points[-1]
+			if to != null:
+				var a := Vector2(last[0], last[1]); var b: Vector2 = ed.snap_at if ed.snap_at != null else Vector2(to.x, to.z); var n := clampi(ceili(a.distance_to(b) / 5.0), 2, 60); var was := Vector2(-9999, 0); var hw := 0.0; var top_ := 0.0; var piece := a.distance_to(b) / n
+				for i in n + 1:
+					var q := a.lerp(b, float(i) / n); var hq := ed.world.height(q.x, q.y); var sp := ed.on_screen(q.x, q.y); var g := absf(hq - hw) / maxf(piece, 0.1) if i > 0 else 0.0; top_ = maxf(top_, g)
+					if was.x > -9000.0 and sp.x > -9000.0: draw_line(was, sp, Color(0, 0, 0, 0.6), 7.0); draw_line(was, sp, RoadPlan.tint(g, RoadPlan.KIND[ed.cur.kind]), 3.5)
+					was = sp; hw = hq
+				word(ed.mouse + Vector2(0, 40), "%s, up to %d°" % [RoadPlan.metres(a.distance_to(b)), roundi(rad_to_deg(atan(top_)))], 19, Color.WHITE, true)
+		if ed.fly.on and ed.main.using_pad: draw_arc(size * 0.5, 9.0, 0, TAU, 24, Color.WHITE, 2.5, true); draw_circle(size * 0.5, 2.5, Color.WHITE)
 		if ed.snap_at != null: draw_arc(ed.on_screen(ed.snap_at.x, ed.snap_at.y), 15.0, 0, TAU, 28, Color.WHITE, 3.0, true)
 		# what is under the pointer, the scale and which way is north
 		var g = ed.ground(ed.mouse); var foot := Vector2(size.x - 24.0, size.y - 22.0)

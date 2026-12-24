@@ -28,7 +28,7 @@ static func show(m: Menu) -> void:
 	if bare:
 		if main.pen.on(): _add(m, a, "Finish the trail", "Keeps the trail you are driving in.", func(): m.back(); main.pen.finish())
 		else: _add(m, a, "Start a trail here", "Draws a trail by driving it.", func(): m.back(); main.pen.start())
-		_add(m, a, "Drawing screen", "The map from above: change, name and share your trails.", main.roads.open)
+		_add(m, a, "Fly and draw", "Fly over the map: draw, change, name and share your trails.", main.roads.open)
 	else:
 		_add(m, a, "Players" if on else "Play together", "Who is in the game, and how to join." if on else "Drive with friends: start a game or join one.", m.show_together); _add(m, a, "Logbook", "Trails, objectives, trucks and places: what you have done and what is left.", m.show_log)
 	_add(m, a, "Settings", "Controls, sound, and how the triggers feel.", func(): settings(m))
@@ -55,7 +55,7 @@ static func tools(m: Menu) -> void:
 	if not main.world.big: first = _add(m, a, "Map editor", "Build your own rocks, mud, trails and hills, and draw trails on the big map.", m.show_maps); _add(m, a, "Vehicle editor", "Build your own trucks and trailers.", func(): main.vehedit.enter())
 	elif not main.world.bare and main.state != "title":
 		first = _add(m, a, "Draw a trail by driving it", "Starts where you are. %s does the same." % main.say("P", "D-pad left"), func(): m.back(); m.back(); if not main.pen.on(): main.pen.start())
-		if main.roads.can_open(): _add(m, a, "Drawing screen", "The map from above: change, name and share your trails.", main.roads.open)
+		if main.roads.can_open(): _add(m, a, "Fly and draw", "Fly over the map: draw, change, name and share your trails.", main.roads.open)
 	if DevTools.ON and main.state != "title": var d := _add(m, a, "Dev tools", "Money, test trucks and teleporting. F9 opens it too.", m.show_dev); first = first if first else d
 	var r := _add(m, a, "Report a problem", "Opens a page in your browser with the facts filled in.", m.report); first = first if first else r
 	_gap(a[0], 14); _add(m, a, "Back", "One page back.", m.back); first.grab_focus()

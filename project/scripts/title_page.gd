@@ -7,7 +7,7 @@ static func show(m: Menu) -> void:
 	if main.updater and main.updater.state != "": _newer(m, a)
 	var first: Button
 	if bare:
-		first = PausePage._add(m, a, "Draw trails by driving them", "Drive around the big map. Press %s to start a trail." % main.say("P", "D-pad left"), m._go); PausePage._add(m, a, "Draw trails on the map", "Opens the drawing screen.", main.roads.open); PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "Leaves the big map.", main.change_map.bind(""))
+		first = PausePage._add(m, a, "Draw trails by driving them", "Drive around the big map. Press %s to start a trail." % main.say("P", "D-pad left"), m._go); PausePage._add(m, a, "Draw trails while flying", "Fly over the big map and click your trails on the ground.", main.roads.open); PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "Leaves the big map.", main.change_map.bind(""))
 	else:
 		first = PausePage._add(m, a, "Keep driving" if used else "Start driving", "Goes on with Save %d." % main.slot if used else "Starts a new game.", func(): m._go() if used else m._play_slot(main.slot))
 		PausePage._add(m, a, "Play together", "Drive with friends: start a game or join one.", m.show_together); PausePage._add(m, a, "Saves and new game", "Five saves. Pick one, or start over in an empty one.", m.show_saves)
@@ -30,6 +30,6 @@ static func _newer(m: Menu, a: Array) -> void:
 	PausePage._gap(a[0], 14)
 ## The big map: 6 km across, being built. Roads are in, trails are drawn by hand.
 static func big(m: Menu) -> void:
-	var a := PausePage._strip(m, "big", "Big map", "Six kilometers across"); var first := PausePage._add(m, a, "Draw trails by driving them", "Straight to driving. Press %s to start a trail." % m.main.say("P", "D-pad left"), m.main.change_map.bind(BigWorld.MAP, false, true)); PausePage._add(m, a, "Draw trails on the map", "Opens the drawing screen.", m.main.change_map.bind(BigWorld.MAP, true))
+	var a := PausePage._strip(m, "big", "Big map", "Six kilometers across"); var first := PausePage._add(m, a, "Draw trails by driving them", "Straight to driving. Press %s to start a trail." % m.main.say("P", "D-pad left"), m.main.change_map.bind(BigWorld.MAP, false, true)); PausePage._add(m, a, "Draw trails while flying", "Fly over the big map and click your trails on the ground.", m.main.change_map.bind(BigWorld.MAP, true))
 	PausePage._gap(a[0], 14); PausePage._add(m, a, "Play on it", "Money, objectives and places to find, with your own save.", m.main.change_map.bind(BigWorld.MAP, false, true, true))
 	PausePage._gap(a[0], 14); PausePage._add(m, a, "Back", "One page back.", m.back); first.grab_focus(); MenuKit.link(m)

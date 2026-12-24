@@ -156,6 +156,8 @@ func run(dir: String) -> void:
 	if dir == "main": await main_roads(); return
 	if dir == "share": await sharing(); return
 	if dir == "pen": await penned(); return
+	if dir == "fly": await flown(); return
+	if dir.begins_with("flypics"): await fly_pictures(dir.trim_prefix("flypics:")); return
 	if dir == "sync": var t := TrailSyncTest.new(); t.main = main; add_child(t); await t.alone(); return
 	await ed.open()
 	if dir != "test": await pictures(dir); get_tree().quit(); return
@@ -197,6 +199,70 @@ func run(dir: String) -> void:
 static func flat(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
 func _same(a: String, b: String) -> bool: return JSON.stringify(JSON.parse_string(a)) == JSON.stringify(JSON.parse_string(b))
 
+## Flying and drawing: keys, mouse and controller. --bigroads=fly
+func held(k: Key, down: bool) -> void: var e := InputEventKey.new(); e.physical_keycode = k; e.keycode = k; e.pressed = down; Input.parse_input_event(e); Input.flush_buffered_events()
+func fly_for(k: Key, n: int) -> void: held(k, true); await frames(n); held(k, false); await frames(1)
+func stick(a: JoyAxis, v: float) -> void: var e := InputEventJoypadMotion.new(); e.axis = a; e.axis_value = v; Input.parse_input_event(e); Input.flush_buffered_events()
+func pad(b: JoyButton, down := true) -> void: var e := InputEventJoypadButton.new(); e.button_index = b; e.pressed = down; get_viewport().push_input(e, true)
+## A place on the screen where the ground is, between so many metres away.
+func bare(x: float, y: float) -> Vector2:
+	var s: Vector2 = ed.sheet.size
+	for k in 20: var p := Vector2(s.x * x, s.y * minf(y + k * 0.02, 0.9)); var g = ed.ground(p); if g != null and g.distance_to(ed.fly.eye) < 400.0: return p
+	return Vector2(s.x * x, s.y * 0.85)
+func flown() -> void:
+	var f: RoadFly = ed.fly; await ed.open(); await frames(4); var P := ed.plan; P.put("[[],[],[],[]]"); ed._back_to(P.state()); ed.undo_.clear(); var c: Camera3D = main.cam; var t: Vector3 = main.truck.global_position
+	ok("it opens flying, close to the truck", f.on and c.global_position.distance_to(t) < 60.0 and c.global_position.y > t.y + 8.0, "%.0f m" % c.global_position.distance_to(t)); ok("the truck is in the picture", Rect2(Vector2.ZERO, ed.sheet.size).has_point(c.unproject_position(t)) and not c.is_position_behind(t))
+	ok("the world looks as it does while driving", main.sun.shadow_enabled and main.env.fog_enabled and ed.show_trees and not ed.show_lines and world_clear() == 0.0)
+	var a := f.eye; var w := f.way(); await fly_for(KEY_W, 30); var d := f.eye - a; ok("W flies forward", d.length() > 5.0 and Vector2(d.x, d.z).normalized().dot(Vector2(w.x, w.z).normalized()) > 0.98, "%.1f m" % d.length())
+	a = f.eye; await fly_for(KEY_SPACE, 30); ok("Space goes up", f.eye.y > a.y + 5.0); a = f.eye; await fly_for(KEY_D, 20); ok("D goes right", (f.eye - a).dot(c.global_basis.x) > 3.0)
+	a = f.eye; await fly_for(KEY_W, 20); var slow := a.distance_to(f.eye); held(KEY_SHIFT, true); a = f.eye; await fly_for(KEY_W, 20); held(KEY_SHIFT, false); ok("Shift is fast", a.distance_to(f.eye) > slow * 2.5, "%.0f and %.0f m" % [slow, a.distance_to(f.eye)])
+	var y0 := ed.yaw; var l0 := f.look; await drag(Vector2(900, 400), Vector2(1000, 430), MOUSE_BUTTON_RIGHT); ok("the right button looks around", absf(ed.yaw - y0) > 0.2 and f.look < l0 and not f.looking); ok("and nothing was drawn", P.lines.is_empty() and ed.cur == null)
+	for k in 120: held(KEY_C, true); await frames(1)
+	held(KEY_C, false); await frames(1); ok("C stops above the ground", f.eye.y > main.world.height(f.eye.x, f.eye.z) + 1.4 and f.eye.y < main.world.height(f.eye.x, f.eye.z) + 4.0)
+	# into the wall of the world, and the sky
+	f.go(Vector3(99999, 99999, 0)); ok("not out of the world", f.eye.x < main.world.half and f.eye.y <= RoadFly.TOP); f.look = 1.0; f.place(); var n0 := P.lines.size(); await key(KEY_4); await click(Vector2(900, 300)); ok("a click on the sky does nothing", P.lines.size() == n0 and ed.cur == null)
+	# a trail: click, fly on, click
+	f.look_from(Vector3(-470, main.world.height(-470, 230) + 25.0, 230), Vector3(-560, main.world.height(-560, 120), 120)); f.place(); await frames(2); var want := []
+	for k in 4:
+		var q := bare(0.45 + 0.06 * (k % 2), 0.4); want.append(ed.ground(q)); await click(q); await fly_for(KEY_W, 25)
+	ok("points go where I click, while flying on", ed.cur != null and ed.cur.points.size() == 4 and range(4).all(func(i): return Vector2(ed.cur.points[i][0] - want[i].x, ed.cur.points[i][1] - want[i].z).length() < 0.6), str(ed.cur.points if ed.cur != null else "")); ok("it lies on the ground", lies()); await key(KEY_BACKSPACE); ok("Backspace takes one back", ed.cur.points.size() == 3); await key(KEY_ENTER); ok("Enter finishes it", P.lines.size() == 1 and P.lines[0].kind == "trail" and ed.sel != null)
+	# in one go, and holding the button while flying
+	await key(KEY_3); var s: Vector2 = ed.sheet.size; await drag(bare(0.4, 0.5), bare(0.65, 0.55), MOUSE_BUTTON_LEFT, 25.0); ok("hold and draw in one go", P.lines.size() == 2 and P.lines[1].kind == "dirt" and P.lines[1].points.size() > 2, "%d points" % (P.lines[1].points.size() if P.lines.size() > 1 else 0))
+	f.look_from(Vector3(0, main.world.height(0, 500) + 30.0, 500), Vector3(0, main.world.height(0, 430), 430)); f.place(); var mid := bare(0.5, 0.55); to(mid); button(mid, MOUSE_BUTTON_LEFT, true); _held = 1; to(mid + Vector2(14, 0)); await fly_for(KEY_W, 90); _held = 0; button(mid + Vector2(14, 0), MOUSE_BUTTON_LEFT, false); await frames(1); ok("hold the button and fly: the line follows", P.lines.size() == 3 and ed._facts_of(P.lines[2]).long > 25.0, "%.0f m" % (ed._facts_of(P.lines[2]).long if P.lines.size() > 2 else 0.0))
+	# move a point
+	await key(KEY_1); var l: Dictionary = P.lines[2]; ed._choose(l); var e0: Array = l.points[-1].duplicate(); f.look_from(Vector3(e0[0], main.world.height(e0[0], e0[1]) + 30.0, e0[1] + 40.0), Vector3(e0[0], main.world.height(e0[0], e0[1]), e0[1])); f.place(); await frames(2); var p := at(e0[0], e0[1]); await drag(p, p + Vector2(90, 20)); ok("drag a point", l.points[-1] != e0 and Vector2(l.points[-1][0] - e0[0], l.points[-1][1] - e0[1]).length() > 3.0); await key(KEY_Z, true); ok("undo", P.lines[2].points[-1] == e0)
+	# the wheel
+	a = f.eye; mid = bare(0.5, 0.5); var g = ed.ground(mid); for q in [true, false]: button(mid, MOUSE_BUTTON_WHEEL_UP, q)
+	ok("the wheel goes to the pointer", f.eye.distance_to(g) < a.distance_to(g) - 2.0); for q in [true, false]: button(mid, MOUSE_BUTTON_WHEEL_DOWN, q)
+	# from above, and down again
+	await key(KEY_F); ok("F: the map from above", not f.on and ed.pitch > 89.0 and ed.show_lines and not ed.show_trees and not main.sun.shadow_enabled); ed.whole(); await frames(2); var far := at(1500, 700); to(far); var there = ed.ground(far); await key(KEY_F); var mid_g = ed.ground(ed.sheet.size * 0.5); ok("F again flies down to the pointer", f.on and f.eye.distance_to(there) < 130.0 and mid_g != null and mid_g.distance_to(there) < 45.0, "%.0f m away" % f.eye.distance_to(there)); ok("with trees and light again", main.sun.shadow_enabled and ed.show_trees and not ed.show_lines)
+	await press("Map from above"); ok("the button too", not f.on); await press("Fly"); ok("and back", f.on); await key(KEY_T); ok("T hides the trees", not ed.show_trees); await key(KEY_T)
+	# the controller
+	main.using_pad = true; a = f.eye; stick(JOY_AXIS_LEFT_Y, -1.0); await frames(20); stick(JOY_AXIS_LEFT_Y, 0.0); ok("the left stick flies", a.distance_to(f.eye) > 3.0); y0 = ed.yaw; stick(JOY_AXIS_RIGHT_X, 1.0); await frames(20); stick(JOY_AXIS_RIGHT_X, 0.0); ok("the right stick looks", ed.yaw < y0 - 0.1); a = f.eye; stick(JOY_AXIS_TRIGGER_RIGHT, 1.0); await frames(20); stick(JOY_AXIS_TRIGGER_RIGHT, 0.0); ok("the trigger goes up", f.eye.y > a.y + 2.0); f.look = -0.6; f.place(); await frames(2)
+	n0 = P.lines.size(); while ed.tool != "trail": pad(JOY_BUTTON_RIGHT_SHOULDER); await frames(1)
+	for k in 3: pad(JOY_BUTTON_A); pad(JOY_BUTTON_A, false); await frames(1); f.go(Vector3(f.way().x, 0, f.way().z).normalized() * 25.0); await frames(2)
+	ok("A puts points down in the middle", ed.cur != null and ed.cur.points.size() == 3); pad(JOY_BUTTON_X); await frames(1); ok("X finishes", P.lines.size() == n0 + 1); pad(JOY_BUTTON_Y); await frames(1); ok("Y undoes", P.lines.size() == n0); main.using_pad = false
+	# driving, and back to the same view
+	var v := [f.eye, ed.yaw, f.look]; mid = bare(0.5, 0.6); to(mid); await key(KEY_G); for k in 60: await get_tree().physics_frame
+	ok("Drive here", main.state == "play" and not ed.on and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED); ok("the world is as it was", main.sun.shadow_enabled and main.env.fog_enabled and main.world.fine == 1.0 and world_clear() == 0.0); await key(KEY_TAB); await frames(12); ok("Tab goes back to the same view", ed.on and v == [f.eye, ed.yaw, f.look])
+	# all the main roads, and how long a frame takes
+	P.take(FileAccess.get_file_as_string(main.world.folder + "/main_roads.json")); ed._back_to(P.state()); var t0 := Time.get_ticks_usec(); for k in 20: ed.move(ed.mouse)
+	print("a move of the pointer %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0)); ed.pick("trail"); t0 = Time.get_ticks_usec(); for k in 20: ed.move(ed.mouse)
+	print("the same while drawing %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0)); ed.to_menu(); ok("Menu", not ed.on and main.menu.is_open()); print("ROADS FLY DONE %d bad" % bad); get_tree().quit()
+func world_clear() -> float: return main.world.mats[0].get_shader_parameter("clear")
+## Every corner of the line that is being drawn is on the ground or just above it.
+func lies() -> bool:
+	var m: Mesh = ed._nodes[ed.cur.id][0].mesh
+	for v in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]: var h: float = main.world.height(v.x, v.z); if v.y < h - 1.5 or v.y > maxf(h, main.world.water_level(v)) + 2.0: print("off the ground ", v, " ", h); return false
+	return true
+func fly_pictures(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir); var f: RoadFly = ed.fly; f.on = true; await ed.open(); await frames(10)
+	var go := func(p: Vector3, to_: Vector3): p.y = main.world.height(p.x, p.z) + p.y; to_.y = main.world.height(to_.x, to_.z); f.look_from(p, to_); f.place(); main.world.settle(p); main.world.follow(p, 9999); await frames(12)
+	main.world.settle(f.eye); await frames(8); await _snap(dir + "/1_open.png"); await go.call(Vector3(-470, 22, 230), Vector3(-600, 0, 100)); ed.pick("trail")
+	for k in 4: await click(bare(0.42 + 0.07 * (k % 2), 0.75 - 0.1 * k))
+	to(bare(0.6, 0.38)); await _snap(dir + "/2_draw.png"); await key(KEY_ENTER); ed.pick("edit"); await _snap(dir + "/3_done.png")
+	for q in [["4_canyon", Vector3(1500, 60, 520), Vector3(1500, 0, 300)], ["5_forest", Vector3(-1500, 30, -500), Vector3(-1600, 0, -640)], ["6_high", Vector3(-300, 350, 900), Vector3(-500, 0, 100)]]: await go.call(q[1], q[2]); to(Vector2(960, 560)); await _snap("%s/%s.png" % [dir, q[0]])
+	ed.set_fly(false); await _snap(dir + "/7_above.png"); print("PICTURES DONE"); get_tree().quit()
 ## With a screen: does the graphics card still have to prepare something after the loading screen? --bigroads=late
 func _files(d: String, into: Dictionary) -> void:
 	if not DirAccess.dir_exists_absolute(d): return
