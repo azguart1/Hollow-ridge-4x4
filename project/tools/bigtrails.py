@@ -41,7 +41,7 @@ def trees_near(m,P,r):
 # ---------- one trail
 class Trail:
     def __init__(t,l,m):
-        t.id=l['id']; t.kind=l['kind']; t.name=l['name']; t.by=l.get('by',''); t.P=RD.curve(l['points']); t.s=np.r_[0,np.cumsum(np.hypot(*np.diff(t.P,axis=0).T))]; t.len=float(t.s[-1]); t.m=m; t.half=RD.KIND[t.kind]['w']/2; t.y=m.h(*t.P.T); t.things=[]; t.say=[]; t.deepford=None; t.mud=[]; t.pits=[]
+        t.id=l['id']; t.kind=l['kind']; w=re.search(r'\s*\((easy|medium|difficult|extreme)\)\s*$',l['name'] or ''); t.want=0 if w is None else 1+('easy','medium','difficult','extreme').index(w[1]); t.name=l['name'] if w is None else l['name'][:w.start()]; t.by=l.get('by',''); t.P=RD.curve(l['points']); t.s=np.r_[0,np.cumsum(np.hypot(*np.diff(t.P,axis=0).T))]; t.len=float(t.s[-1]); t.m=m; t.half=RD.KIND[t.kind]['w']/2; t.y=m.h(*t.P.T); t.things=[]; t.say=[]; t.deepford=None; t.mud=[]; t.pits=[]
     def at(t,s): return np.array([np.interp(s,t.s,t.P[:,0]),np.interp(s,t.s,t.P[:,1])])
     def way(t,s): v=t.at(min(s+2.5,t.len))-t.at(max(s-2.5,0)); return v/max(np.linalg.norm(v),1e-6)
     def spot(t,s,u): v=t.way(s); return t.at(s)+np.array([-v[1],v[0]])*u      # u is metres to the right of the middle, seen along the trail
@@ -86,6 +86,7 @@ def sized(kind,level):      # half its length, which grows with the grade for so
 def plan(t,G,notes):
     """Fills t.things: dict(key, kind, s, half, level, note). First the notes, then the rest. It looks at other trails only to stay off a crossing."""
     q=t.steepest(); steep=next((i for i in (1,2,3,4) if q<=GR[i]*1.085),4); R=PL.rng(t.id,'grade'); rough=t.region in('Granite High Country','Red Rock Canyons','The Hollows','North Ridge','Rattlesnake Mesa'); t.steep=q; ask=0; ban=set(); quiet=[]; todo=[]; got=t.things
+    ask=t.want      # the name ends with (easy), (medium), (difficult) or (extreme)
     for n in notes:
         r=n['read']; ask=max(ask,r['grade'])
         if r['quiet']: quiet.append((0,t.len) if r['all'] else (n['s']-QUIET,n['s']+QUIET))

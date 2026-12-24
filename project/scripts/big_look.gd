@@ -8,8 +8,11 @@ var speed := 60.0
 var _yaw := 0.0
 var _pitch := -0.3
 
-func begin() -> void:      # with the truck of the save, but no trailer and nothing parked
+const RIG := "ridgeback"        # the K10. On the drawing map it is the test truck, with every upgrade on
+func begin() -> void:      # no trailer and nothing parked
 	main.save = main.save.duplicate(true); main.save.trailer = {}; main.save.parked = {}; main.save.damage = 0.0
+	main.save.truck = RIG; main.save.up[RIG] = TruckLibrary.UPGRADES.duplicate()      # only here: a bare map never writes the save
+	if not main.save.owned.has(RIG): main.save.owned.append(RIG)
 	main.world.watch = [main.truck]; var c: Array = main.world.data.camp; main.truck.global_position = Vector3(c[0], c[1] + 1.0, c[2]); main.world.settle(main.truck.global_position)
 func _process(_dt: float) -> void: if main.world.bare: main.truck.fuel = 1.0      # nobody runs dry here
 func jump(x: float, z: float) -> void:

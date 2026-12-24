@@ -157,6 +157,7 @@ func run(dir: String) -> void:
 	if dir == "share": await sharing(); return
 	if dir == "pen": await penned(); return
 	if dir == "fly": await flown(); return
+	if dir == "many": var t := FlyManyTest.new(); t.main = main; add_child(t); await t.many(); return
 	if dir.begins_with("flypics"): await fly_pictures(dir.trim_prefix("flypics:")); return
 	if dir == "sync": var t := TrailSyncTest.new(); t.main = main; add_child(t); await t.alone(); return
 	await ed.open()
@@ -245,6 +246,7 @@ func flown() -> void:
 	# driving, and back to the same view
 	var v := [f.eye, ed.yaw, f.look]; mid = bare(0.5, 0.6); to(mid); await key(KEY_G); for k in 60: await get_tree().physics_frame
 	ok("Drive here", main.state == "play" and not ed.on and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED); ok("the world is as it was", main.sun.shadow_enabled and main.env.fog_enabled and main.world.fine == 1.0 and world_clear() == 0.0); await key(KEY_TAB); await frames(12); ok("Tab goes back to the same view", ed.on and v == [f.eye, ed.yaw, f.look])
+	var T: Truck = main.truck; ok("the test truck is the K10 with everything on it", T.id == "ridgeback" and TruckLibrary.UPGRADES.keys().all(func(k): return T.level(k) == TruckLibrary.UPGRADES[k]), "%s %s" % [T.id, T.up]); main.store(); ok("and the save knows nothing of it", main.fresh().up.is_empty() and not FileAccess.file_exists(main.path(main.slot)))
 	# all the main roads, and how long a frame takes
 	P.take(FileAccess.get_file_as_string(main.world.folder + "/main_roads.json")); ed._back_to(P.state()); var t0 := Time.get_ticks_usec(); for k in 20: ed.move(ed.mouse)
 	print("a move of the pointer %.2f ms" % ((Time.get_ticks_usec() - t0) / 20000.0)); ed.pick("trail"); t0 = Time.get_ticks_usec(); for k in 20: ed.move(ed.mouse)

@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.28 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.29 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| Project source\project_source_0.28.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.28 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.29.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.29 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -52,6 +52,8 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.26: the big map can be PLAYED (Title, Big map, Play on it): camp, 23 places, 40 crates, objectives; money and trucks are shared with the first map, places and medals are kept per map (tools/bigmap_places.py; run it again after new roads or trails; never rename the places or the folder bigcountry_roads). Trails can be drawn together, live, up to a truck drawing while a friend watches the line grow (trail_sync.gd, trail_net.gd). New models for every place, sign, trailer, cargo, the Homesteader and the Old Mule (craft.gd; the K10, XJ, YJ stay as they are, `--looks` checks it). Four kinds of mud (rules at the top of mud.gd, numbers in data/wet.json, test yard: Dev tools, Places, Mud test yard). The trail builder is ready: python3 tools/bigtrails.py OUT hollow_ridge_roads.json makes real trails with rocks, logs, mud, names and pay from the owner's drawing (maps/README.md)
 - 0.27: new sky, clouds, light by the hour, ground, water, dust and grass on both maps (daylight.gd, undergrowth.gd, shaders/air and land; approved by the owner). In the game but OFF until the owner has sorted them: 25 trees and 25 bushes (data/plants.json: use, share, at; "many" for one region), 25 rocks and 10 logs (data/stone_picks.json for the map editor), and rocks and logs that lie around by biome (wild.gd, data/wild.json: on). The 8 biomes and my sorting: the page biomes_pick.html, made by pick/biomes.py (not in the repo). To try all: --plants_on=all --wild_on=1. A tree or rock on a new trail goes away by itself
 - 0.28: drawing on the big map is done flying (road_fly.gd, same hands as the map editor: WASD, right mouse, Space/C, Shift, controller). RoadEditor.fly.on says which view: flying (real light, trees, thin lines on the cut roads) or the map from above (F or the buttons). Test: --bigroads=fly; pictures: --bigroads=flypics:FOLDER.
+- 2026-12-24: the owner saved 23 trails of his own and asked for more than 100 in total. "Trails with Claudes 97.json" (next to the exe) = his 23 + 97 suggestions from tools/suggest (13 easy, 24 medium, 24 difficult, 36 extreme; with his: 15/25/25/35 percent, as he asked). "My own trails backup.json" = only his, to swap back. He moves and deletes, then Save for Claude; then build with tools/bigtrails.py (reads the difficulty from the end of the name). He wants EXTREME to make a fully built truck struggle, and says the hard trails on the small map are too easy: make the hard and extreme obstacles bigger in data/side.json before building, and test with built trucks.
+- 0.29: on the drawing map the truck is always the K10 with every upgrade (big_look.gd RIG; the save is not touched). The owner wants the fully built K10 as THE TEST RIG: judge the extreme trails with it. "K10 test.exe" in the folder was a quick copy of this, before the update was out; it can be deleted.
 - Waiting for the owner's pick: the biomes page (what grows and lies where, and how much), branches sound3 (sound page), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
 

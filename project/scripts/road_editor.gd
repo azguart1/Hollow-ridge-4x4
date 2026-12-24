@@ -389,6 +389,7 @@ func hit(at: Vector2):
 	if g == null: return null
 	var q := Vector2(g.x, g.z); var m := per_pixel(g); var best = null; var d := 15.0 * m
 	for l in plan.lines:
+		if not _close(l): continue
 		var c: PackedVector2Array = _facts_of(l).c; var w := maxf(d, 0.0)
 		for i in c.size() - 1: var e := q.distance_to(RoadPlan.near(q, c[i], c[i + 1])); if e < w: w = e; d = e; best = l
 	return best
@@ -396,6 +397,7 @@ func hit(at: Vector2):
 func snap(p: Vector3, skip = null) -> Variant:
 	var q := Vector2(p.x, p.z); var d := 13.0 * per_pixel(p); var best = null
 	for l in plan.lines:
+		if not _close(l): continue
 		if is_same(l, skip): continue
 		for e in [l.points[0], l.points[-1]]: var w := q.distance_to(Vector2(e[0], e[1])); if w < d: d = w * 0.6; best = Vector2(e[0], e[1])
 		var c: PackedVector2Array = _facts_of(l).c
