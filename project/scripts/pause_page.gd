@@ -24,7 +24,10 @@ static func show(m: Menu) -> void:
 	if main.trail >= 0 or main.net.in_run(): _add(m, a, "Leave this trail", "Stops this trail run. You stay where you are.", func(): main.quit_trail(); m.back())
 	_add(m, a, "Tow me back to camp", "Takes you and the truck to camp.", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); m.back())
 	_gap(v, 14)
-	if bare: _add(m, a, "Draw trails", "Back to the drawing screen.", main.roads.open)
+	if bare:
+		if main.pen.on(): _add(m, a, "Finish the trail", "Keeps the trail you are driving in.", func(): m.back(); main.pen.finish())
+		else: _add(m, a, "Start a trail here", "Draws a trail by driving it.", func(): m.back(); main.pen.start())
+		_add(m, a, "Drawing screen", "The map from above: change, name and share your trails.", main.roads.open)
 	else:
 		_add(m, a, "Players" if on else "Play together", "Who is in the game, and how to join." if on else "Drive with friends: start a game or join one.", m.show_together); _add(m, a, "Logbook", "Trails, objectives, trucks and places: what you have done and what is left.", m.show_log)
 	_add(m, a, "Settings", "Controls, sound, and how the triggers feel.", func(): settings(m))

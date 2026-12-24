@@ -62,7 +62,7 @@ func begin(m) -> void:
 	_build()
 	_main_roads.call_deferred()
 	if FileAccess.file_exists(AUTO) and not plan.take(FileAccess.get_file_as_string(AUTO)): DirAccess.copy_absolute(AUTO, AUTO + ".broken")
-	_all_lines()
+	_all_lines(); _looks()
 ## The main roads that are cut into the map are lines too, so they can be moved. They come in once for each new set; after that they are like any other line.
 func _main_roads() -> void:
 	var p := world.folder + "/main_roads.json"; var sum := FileAccess.get_md5(p)
@@ -76,6 +76,7 @@ func _main_roads() -> void:
 	if on: _all_lines(); sheet.queue_redraw()
 func open() -> void:
 	if on: return
+	if main.pen: main.pen.finish()
 	on = true; visible = true; _cover.visible = true; main.state = "roads"; get_tree().paused = false
 	if main.menu.is_open(): main.menu.page = ""; main.menu.holder.queue_free(); main.menu.holder = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; var c: Camera3D = main.cam; _saved = {"hour": main.hour, "near": c.near, "far": c.far, "fov": c.fov, "watch": world.watch}
@@ -102,12 +103,13 @@ func close() -> void:
 	for l in plan.lines: _mesh(l)
 func _looks() -> void:
 	var g: ShaderMaterial = world.mats[0]; g.set_shader_parameter("lines", 1.0 if on and show_lines else 0.0); g.set_shader_parameter("clear", 1.0 if on else 0.0); g.set_shader_parameter("steepness", 1.0 if on and show_steep else 0.0); world.show_woods(not on or show_trees)
+	for m in _mats: m.set_shader_parameter("thin", 1.0 if on else 0.16); m.set_shader_parameter("least", 3.0 if on else 1.5)
 	for k in _top: if _top[k][1] != "": _top[k][0].set_pressed_no_signal(get(_top[k][1]))
 var sent := ""; var sent_to := ""      # the last text and address we made
 func to_menu() -> void: close(); main.menu.show_title()
 ## Put the truck at this spot and drive. Tab comes back here, to the same view.
 func drive(p: Vector3) -> void:
-	close(); main.look.jump(p.x, p.z); main.play(); main.hud.toast("Driving", "Tab goes back to drawing roads", 6.0)
+	close(); main.look.jump(p.x, p.z); main.play(); main.hud.toast("Driving", "Tab goes back to the drawing screen. %s draws a trail by driving it" % main.say("P", "D-pad left"), 6.0)
 
 # ---------- the panels
 func _style(c: Color, edge := Color(0.24, 0.29, 0.2)) -> StyleBoxFlat:
@@ -252,7 +254,7 @@ func _mesh(l: Dictionary) -> void:
 		for e in [-1.0, 1.0]: v.append(p); nr.append(s); uv.append(Vector2(e, k.w * 0.5)); col.append(q)
 		if i > 0: var a := i * 2; ix.append_array([a - 2, a - 1, a, a - 1, a + 1, a])
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_COLOR] = col; arr[Mesh.ARRAY_INDEX] = ix; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	for q in 2: var i: MeshInstance3D = _nodes[l.id][q]; i.mesh = m; i.material_override = _mats[q * 2 + int(hot)]; i.extra_cull_margin = 60.0
+	for q in 2: var i: MeshInstance3D = _nodes[l.id][q]; i.mesh = m; i.visible = on or not str(l.id).begins_with("main"); i.material_override = _mats[q * 2 + int(hot)]; i.extra_cull_margin = 60.0
 func _hot() -> void: for m in _mats: m.set_shader_parameter("px", 2.0 * tan(deg_to_rad(main.cam.fov) * 0.5) / maxf(sheet.get_viewport_rect().size.y, 1.0))
 
 # ---------- the camera

@@ -49,6 +49,7 @@ var upkeep := Upkeep.new()
 var vehedit := VehicleEditor.new()      # scripts/editor. While `state` is "test" its test drive is on: nothing is saved or paid
 var obstacles: Obstacles        # rocks and logs
 var look: BigLook              # only on a bare map: flying and jumping around
+var pen: TrailPen               # and drawing a trail by driving it
 var roads: RoadEditor            # only on a bare map: drawing roads
 var side: SideTrails            # the narrow trails through the hills
 var signs: TrailSigns           # tags, posts and boards along all trails, and the guide under the compass
@@ -93,12 +94,13 @@ func _ready() -> void:
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
 	vehedit.main = self; add_child(vehedit)
-	if world.bare: roads = RoadEditor.new(); add_child(roads); roads.begin(self)
+	if world.bare: roads = RoadEditor.new(); add_child(roads); roads.begin(self); pen = TrailPen.new(); hud.get_parent().add_child(pen); hud.get_parent().move_child(pen, hud.get_index() + 1); pen.begin(self)
 	menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
 	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != "" or bot.arg("bigroads") in ["1", "late"]): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
 	if world.bare and (_to_roads or bot.arg("bigroads") == "1"): _to_roads = false; _open_roads.call_deferred()
+	elif world.bare and _to_wheel: _to_wheel = false; _start_wheel.call_deferred()
 
 # ---------- saving
 func fresh() -> Dictionary:
@@ -546,6 +548,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		var tr: Trailer = net.haul.seat
 		if tr == net.haul.mine and tr.rolled(): tr.put_on_ground(tr.global_position.x, tr.global_position.z, atan2(tr.global_basis.z.x, tr.global_basis.z.z)); snd.click.play()
 		return
+	if pen and (k == KEY_P or k == KEY_TAB and e is InputEventJoypadButton and not (at_camp() and not world.bare)): pen.press(); return
+	if pen and pen.on() and k == KEY_R: pen.back_up(); return
 	match k:
 		KEY_ESCAPE: menu.show_pause()
 		KEY_M: menu.show_map()
@@ -590,16 +594,22 @@ func _unhandled_input(e: InputEvent) -> void:
 
 static var _first := true
 static var _to_roads := false
+static var _to_wheel := false       # after the big map is loaded: straight to driving
+func _start_wheel() -> void:
+	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
+	menu._go()
 func _open_roads() -> void:
 	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
 	roads.open()
 ## Start over on another map. "" is the normal one.
-func change_map(folder: String, to_roads := false) -> void:
-	_to_roads = to_roads
+func change_map(folder: String, to_roads := false, to_wheel := false) -> void:
+	_to_roads = to_roads; _to_wheel = to_wheel
+	if pen: pen.finish()
 	if not world.bare and state == "play": store()
 	World.map_folder = folder; get_tree().paused = false; get_tree().reload_current_scene()
 ## From driving to the title screen. Everything is saved, and friends go on without us.
 func to_title() -> void:
+	if pen: pen.finish()
 	quit_trail(); store(); net.leave(); waypoint = null; truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; menu.show_title()
 func play() -> void:
 	state = "play"; get_tree().paused = false; Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

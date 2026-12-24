@@ -43,6 +43,52 @@ func main_roads() -> void:
 				all += 1; good += int(flat(main.truck.global_position, g[1]) < 160.0 and main.truck.global_basis.y.y > 0.7)
 	ok("dev tools go to every road and region", all > 80 and good == all, "%d of %d" % [good, all]); main.menu.show_dev(); main.menu.back(); main.menu.show_map(); main.menu.map_rect.jumping = true; main.menu.map_rect.mark(Vector2(0.5, 0.5)); ok("and to a spot on its map", flat(main.truck.global_position, Vector3.ZERO) < 160.0); main.menu.show_pause(); main.menu.back()
 	print("ROADS MAIN DONE %d bad" % bad); get_tree().quit(int(bad > 0))
+## A trail drawn by driving it.
+func _to(p: Vector2, limit := 25.0) -> bool:      # drives there, or says that it could not
+	var t: Truck = main.truck; var left := limit
+	while left > 0.0:
+		await get_tree().physics_frame; left -= 1.0 / 120.0; var loc: Vector3 = t.global_transform.affine_inverse() * Vector3(p.x, t.global_position.y, p.y); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.0, -1, 1); t.throttle = 0.6 if t.speed() < 7.0 else 0.0; t.brake = 0.0; t.handbrake = false; t.damage = 0.0
+		if Vector2(t.global_position.x, t.global_position.z).distance_to(p) < 4.0: return true
+	return false
+func _phys(n: int) -> void: for k in n: await get_tree().physics_frame
+func _halt() -> void: main.truck.throttle = 0.0; main.truck.brake = 0.0; main.truck.handbrake = true; await _phys(90)
+func penned() -> void:
+	ed.plan.take(FileAccess.get_file_as_string(main.world.folder + "/main_roads.json")); ed._back_to(ed.plan.state()); ed.undo_.clear(); var P := ed.plan; var pen: TrailPen = main.pen; var m: Menu = main.menu; m._go(); main.bot.active = true; var n := P.lines.size(); await frames(3)
+	var o := Vector2(-300, 420); main.look.jump(o.x, o.y); await _phys(200)
+	o = Vector2(main.truck.global_position.x, main.truck.global_position.z); main._key(KEY_P); ok("P starts a trail", pen.on() and P.lines.size() == n + 1); var way := [o + Vector2(40, 0), o + Vector2(80, 30), o + Vector2(80, 80), o + Vector2(30, 110)]
+	for q in way: var there := await _to(q); if not there: ok("drove there", false, str(q))
+	await _halt(); var before := pen._long(); ok("the trail follows the truck", before > 120.0 and before < 320.0, "%.0f m, %d points" % [before, pen.line.points.size()]); var at_ := main.truck.global_position as Vector3
+	main._key(KEY_R); await _phys(120)
+	ok("R goes back and rubs that out", pen.on() and pen._long() < before - 20.0 and flat(main.truck.global_position, at_) > 15.0 and main.truck.global_basis.y.y > 0.8, "%.0f m, moved %.0f m" % [pen._long(), flat(main.truck.global_position, at_)])
+	main._key(KEY_P); ok("P opens the page", m.page == "pen" and get_viewport().gui_get_focus_owner().text == "Finish the trail"); var low := 0.0; await frames(3)
+	for b in m._buttons(): low = maxf(low, b.get_global_rect().end.y)
+	ok("it fits the screen", low < 812.0, "%.0f" % low); var pressed := func(s: String):
+		for b in m._buttons():
+			if b.text == s: b.pressed.emit(); return
+	pressed.call("Deep mud"); ok("a note where we are", P.notes.size() == 1 and P.notes[0].text == "Deep mud here" and not m.is_open() and pen.on() and Vector2(P.notes[0].x, P.notes[0].z).distance_to(Vector2(main.truck.global_position.x, main.truck.global_position.z)) < 1.0)
+	main._key(KEY_P); pressed.call("Finish the trail"); var l: Dictionary = P.lines[-1]; ok("finished and kept, with few points", not pen.on() and P.lines.size() == n + 1 and l.kind == "trail" and l.points.size() < 30 and l.points.size() > 3 and SharePlan.count(P) == 1, "%s, %d points" % [l.kind, l.points.size()]); var off := 0.0; var c := RoadPlan.curve(l.points)
+	for q in way.slice(0, 3):
+		var best := 1e9
+		for e in c: best = minf(best, e.distance_to(q))
+		off = maxf(off, best)
+	ok("and where we drove", off < 7.0, "%.1f m" % off)
+	ok("written to the file", FileAccess.get_file_as_string(RoadEditor.AUTO).contains(l.id)); main.bot.active = false
+	# joins a road, a second try leaves no loop, too short, towed away, thrown away
+	var road: Array = P.lines[0].points; var r0 := Vector2(road[2][0], road[2][1]); main.look.jump(r0.x, r0.y); await _phys(200)
+	pen.start(); var j := Vector2(pen.line.points[0][0], pen.line.points[0][1]); var rc := RoadPlan.curve(road); var near_ := 1e9
+	for i in rc.size() - 1: near_ = minf(near_, RoadPlan.near(j, rc[i], rc[i + 1]).distance_to(j))
+	ok("it starts on the road next to us", near_ < 1.0 or flat(main.truck.global_position, Vector3(r0.x, 0, r0.y)) > 14.0, "%.1f m" % near_); pen.finish(); ok("too short is not kept", P.lines.size() == n + 1 and not pen.on())
+	pen.start(); var b0: Vector2 = pen._at
+	for q in [[0, 0], [5, 0], [10, 0], [15, 0], [20, 0], [25, 0], [22, 3], [17, 3], [12, 2], [12, 6], [12, 12], [12, 20], [12, 30], [12, 40]]:
+		var x: float = b0.x + q[0]; var z: float = b0.y + q[1]; main.truck.global_position = Vector3(x, main.world.height(x, z) + 1.0, z); main.truck.move_to = null; main.truck.freeze = true; await get_tree().physics_frame; await get_tree().physics_frame
+	main.truck.freeze = false; ok("a second try replaces the first", pen._long() < 75.0, "%.0f m" % pen._long()); pen.throw(); ok("thrown away: all as before", P.lines.size() == n + 1 and P.lines[-1].id == l.id and not pen.on())
+	pen.start()
+	for q in 12:
+		var x: float = pen._at.x + 4.0; var z: float = pen._at.y; main.truck.global_position = Vector3(x, main.world.height(x, z) + 1.0, z); main.truck.freeze = true; await get_tree().physics_frame; await get_tree().physics_frame
+	main.truck.freeze = false; main.look.jump(0, 0); await get_tree().physics_frame; await get_tree().physics_frame; ok("teleporting ends it", not pen.on() and P.lines.size() == n + 2); pen.start(); await ed.open(); ok("so does the drawing screen", not pen.on() and ed.on); ed.undo(); ok("Undo there takes the last trail out", P.lines.size() <= n + 1, "%d" % (P.lines.size() - n)); ed.to_menu()
+	# the controller
+	m._go(); main.using_pad = true; var e_ := InputEventJoypadButton.new(); e_.button_index = JOY_BUTTON_DPAD_LEFT; e_.pressed = true; main._unhandled_input(e_); ok("D-pad left starts one", pen.on()); main._unhandled_input(e_); ok("and opens the page", m.page == "pen"); m.pad_button(JOY_BUTTON_B); ok("B goes on driving", not m.is_open() and pen.on()); main.to_title(); ok("the title ends it", not pen.on() and m.page == "title")
+	print("ROADS PEN DONE %d bad" % bad); get_tree().quit(int(bad > 0))
 ## Two people draw, send, and end up with the same trails.
 func sharing() -> void:
 	await ed.open(); var P := ed.plan; var w: BigWorld = main.world; P.take(FileAccess.get_file_as_string(w.folder + "/main_roads.json")); ed._back_to(P.state()); ed.undo_.clear(); var n0 := P.lines.size()      # another check may have left a drawing here
@@ -96,6 +142,7 @@ func run(dir: String) -> void:
 	if dir == "drive": await drive(); return
 	if dir == "main": await main_roads(); return
 	if dir == "share": await sharing(); return
+	if dir == "pen": await penned(); return
 	await ed.open()
 	if dir != "test": await pictures(dir); get_tree().quit(); return
 	ed.plan.put("[[],[],[],[]]"); ed._back_to(ed.plan.state()); ed.undo_.clear()
