@@ -174,7 +174,9 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	for wh in wheels:
 		var c := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(0.3, radius * 1.5, radius * 1.5); c.shape = bx; c.disabled = true; c.set_meta("tip", true)
 		c.position = Vector3(wh.hard.x + signf(wh.hard.x) * 0.02, wh.hard.y - travel * 0.6, wh.hard.z); add_child(c); sides.append(c)
-	settle = 1.0
+	settle = 1.0; _process(0.0)      # the wheels to their places at once: in a menu everything stands still, and nothing else would do it
+## How high the middle of the truck is over the ground when it stands on its springs.
+func stands() -> float: return radius + travel * 0.58 - wheels[0].hard.y if wheels.size() else 1.1
 
 func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 	move_to = Transform3D(Basis(Quaternion(Vector3.UP, ground)) * Basis(Vector3.UP, yaw), pos)

@@ -83,7 +83,7 @@ func leave(quiet := false) -> void:
 	VehicleFiles.settle(main)      # the truck being driven may have been changed or deleted
 	if quiet: pass
 	elif _from == "title": menu.show_title()
-	else: menu.show_pause()
+	else: PausePage.tools(menu)
 ## Esc, B and the Back buttons.
 func back() -> void:
 	match mode:

@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.22 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.23 (2026-12-23). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| project_source_0.22.zip | Full source of 0.22 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| project_source_0.23.zip | Full source of 0.23 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -46,6 +46,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.20: dev tools for the owner and his brother (dev_tools.gd): pause menu or F9. Money, the two No-Roll trucks, teleport to any trail end, place, camp or spot on the map. `ON := false` at the top takes the page out of a release
 - 0.21: the big map is in the game (title screen, Big map) with 69 km of main roads made by Claude (tools/bigmap_mainroads.py). The road editor opens on it. The owner draws ALL side trails himself; do not draw those
 - 0.22: Share in the big map drawing screen (share_plan.gd): sends trails as a GitHub report, copies them as text, adds a friend's trails. The M map is plain again: green, orange, red, no tags (the owner found colors and signs too much to read; keep it simple). Big map row on the Map editor page
+- 0.23: new pause menu (pause_page.gd): 8 buttons in three groups, Settings and Tools one step away, a Main menu button, a card with truck and progress. Garage columns keep their width (controller names are longer and pushed the minus under the trucks), and the truck stands on its wheels while the garage is open. New pause buttons go in Settings or Tools, not on the first page
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
 
 ## Direction

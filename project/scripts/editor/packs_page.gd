@@ -12,7 +12,7 @@ static func back(m: Menu) -> bool:
 	said = ""
 	if m.page == "map_in": show(m)
 	elif m.main.state == "title": m.show_title()
-	else: m.show_pause()
+	else: PausePage.tools(m)
 	return true
 static func _small(b: Button, w: int) -> Button: b.custom_minimum_size.x = w; b.add_theme_font_size_override("font_size", 18); b.alignment = HORIZONTAL_ALIGNMENT_CENTER; return b
 static func show(m: Menu) -> void:

@@ -243,7 +243,7 @@ func water_depth(p): return world.water_depth(p)
 func find_anchor(a, b): return world.find_anchor(a, b)
 func to_camp() -> void:
 	var c: Array = world.data.camp
-	truck.place(Vector3(c[0], c[1] + 1.1, c[2] + 1.0), PI)
+	truck.place(Vector3(c[0], c[1] + (truck.stands() if get_tree().paused else 1.1), c[2] + 1.0), PI)      # in the garage it cannot drop onto its wheels, so it is put down
 	cam_pos = truck.global_position + Vector3(0, 3, -8)
 func at_camp() -> bool:
 	var c: Array = world.data.camp
@@ -598,6 +598,9 @@ func change_map(folder: String, to_roads := false) -> void:
 	_to_roads = to_roads
 	if not world.bare and state == "play": store()
 	World.map_folder = folder; get_tree().paused = false; get_tree().reload_current_scene()
+## From driving to the title screen. Everything is saved, and friends go on without us.
+func to_title() -> void:
+	quit_trail(); store(); net.leave(); waypoint = null; truck.steer_in = 0.0; truck.throttle = 0.0; truck.brake = 0.0; truck.handbrake = true; truck.winching = false; menu.show_title()
 func play() -> void:
 	state = "play"; get_tree().paused = false; Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	cam_pos = truck.global_position + truck.global_basis.z * 8 + Vector3.UP * 3; cam_look = truck.global_position

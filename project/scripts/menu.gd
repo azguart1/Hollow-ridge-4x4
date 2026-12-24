@@ -41,11 +41,12 @@ func back() -> void:
 	if page == "title": return
 	if PacksPage.back(self): return      # map packs
 	if page == "credits": show_sound(); return
-	if page == "triggers": show_help(); return
+	if page == "triggers": show_help() if _from_help else PausePage.settings(self); return
 	if page == "vehicles": main.vehedit.back(); return      # vehicle editor
 	if page == "own_trucks": show_garage(); return
 	if page in ["help", "sound"] and main.state == "title": show_title(); return
-	if page in ["help", "log", "sound"]: show_pause(); return
+	if page in ["help", "sound"]: PausePage.settings(self); return
+	if page in ["log", "settings", "tools"]: show_pause(); return
 	if page == "trailers": show_garage(); return
 	if page == "saves" or page == "together" or page == "big":
 		if page == "together": _keep_fields()
@@ -133,7 +134,9 @@ func show_sound() -> void:
 	var low := HBoxContainer.new(); low.add_theme_constant_override("separation", 14); v.add_child(low); _btn(low, "Back", back); _btn(low, "Reset all", func(): main.settings.sound = {}; Volume.apply(main.settings); show_sound()); _btn(low, "Credits", show_credits); first.grab_focus()
 	holder.tree_exiting.connect(main.keep_settings)
 ## How the triggers give gas, with a live picture. Left and right moves the slider that is lit.
+var _from_help := false
 func show_triggers() -> void:
+	if page != "triggers": _from_help = page != "settings"
 	_open("triggers"); _shade(0.82); var v := _col(120, 60, 800); _label(v, "Trigger feel", 44, Color(1, 0.86, 0.6)); _label(v, "For the gas and the brake on a controller. Changes work right away.", 19, Color(0.75, 0.85, 0.65)); var first: Button
 	var ready := HBoxContainer.new(); ready.add_theme_constant_override("separation", 14); v.add_child(ready)
 	for k in Pedals.READY:
@@ -167,23 +170,7 @@ func _trailer_help() -> void:
 func _flip_rumble() -> void:
 	main.settings.rumble = not main.settings.rumble; main.keep_settings(); show_help()
 	if main.settings.rumble and main.using_pad: Input.start_joy_vibration(main.pad, 0.4, 0.4, 0.3)
-func show_pause() -> void:
-	_open("pause"); _shade(0.6); main.store(); var v := _col(120, 36, 380); v.add_theme_constant_override("separation", 4); _label(v, "Paused", 48, Color(1, 0.86, 0.6)); _btn(v, "Keep driving", back).grab_focus()
-	if main.trail >= 0 and not main.net.held(): _btn(v, "Back to the last checkpoint", func(): main.use_checkpoint(); back())
-	if main.trail >= 0 or main.net.in_run(): _btn(v, "Leave this trail", func(): main.quit_trail(); back())
-	_btn(v, "Tow me back to camp", func(): main.jobs.towed(); main.quit_trail(); main.to_camp(); back())
-	if main.world.bare: _btn(v, "Draw trails", main.roads.open)
-	else: _btn(v, "Players" if main.net.on else "Play together", show_together); _btn(v, "Logbook", show_log)
-	if not main.net.on and not main.world.bare: _btn(v, "Change save", show_saves)
-	_btn(v, "Controls", show_help); _btn(v, "Sound", show_sound)
-	if not main.world.bare: _btn(v, "Map editor", show_maps); _btn(v, "Report a problem", report); _btn(v, "Vehicle editor", func(): main.vehedit.enter())
-	if DevTools.ON: _btn(v, "Dev tools", show_dev)
-	if main.world.bare: _btn(v, "Back to the normal map", main.change_map.bind(""))
-	_btn(v, "Save and quit", func(): main.store(); main.net.leave(); get_tree().quit())
-	var r := _col(620, 160, 600); _label(r, "Trails", 30, Color(1, 0.7, 0.35))
-	for t in main.world.data.trails:
-		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); row.add_child(main.signs.icon(main.signs.find(t.name), 32.0)); var d: Dictionary = main.save.trails.get(t.name, {}); _label(row, "%s  %s   %s" % ["★".repeat(int(t.stars)), t.name, "not done yet" if d.is_empty() else ["", "Bronze", "Silver", "Gold"][int(d.medal)] + (", best %d:%02d" % [int(d.time) / 60, int(d.time) % 60] if float(d.time) < 1e8 else "") + ("" if Pay.both_done(main.save, t.name) else ", one way")], 20)
-	_label(r, "\nPlaces found: %d of %d\nSupply crates: %d of %d" % [main.save.found.size(), main.world.data.landmarks.size(), main.save.crates.size(), main.world.data.crates.size()], 20)
+func show_pause() -> void: PausePage.show(self)      # pause_page.gd
 var log_page := 0
 func show_dev() -> void: DevTools.show(self)
 ## The big map: 6 km across, being built. Roads are in, trails are drawn by hand.
@@ -197,14 +184,14 @@ func _about(s: String) -> String:
 var _shop_said := ""
 func show_garage() -> void:
 	var was := _open("garage"); _shade(0.74); var id: String = main.save.truck; var money := int(main.save.money)
-	var v := _col(50, 40, 470); _label(v, "Garage", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); _label(v, "Upgrades for the " + Truck.TRUCKS[id].name, 23, Color(1, 0.7, 0.35))
+	var v := _col(40, 40, 500); _label(v, "Garage", 44, Color(1, 0.86, 0.6)); _label(v, "$%d" % money, 28, Color(0.75, 0.9, 0.6)); _label(v, "Upgrades for the " + Truck.TRUCKS[id].name, 23, Color(1, 0.7, 0.35))
 	_label(v, _shop_said if _shop_said != "" else "Minus takes a part off, free. Putting it back is free too.", 15, Color(1, 0.75, 0.4) if _shop_said != "" else Color(0.75, 0.85, 0.65)); _shop_said = ""
 	for k in Truck.UPGRADES:
 		var u: Dictionary = Truck.UPGRADES[k]; var lv := Shop.on(main.save, id, k); var q := Shop.next(main.save, id, k); var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 6); v.add_child(row)
 		var pips := "" if u.costs.size() == 1 else "   %d/%d" % [lv, u.costs.size()]; var state: String = {"full": "Installed", "locked": "Needs %s" % str(q.get("need", "")).to_lower(), "free": "Yours, put it on", "buy": "$%d" % q.cost}[q.state]
-		var b := _btn(row, "%s%s   %s\n%s" % [u.name, pips, state, _about(u.about)], func(): Shop.up(main.save, id, k); main.respawn_truck(true); main.store(); show_garage(), q.state in ["free", "buy"] and money >= q.cost); b.add_theme_font_size_override("font_size", 16); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := _btn(row, "%s%s   %s\n%s" % [u.name, pips, state, _about(u.about)], func(): Shop.up(main.save, id, k); main.respawn_truck(true); main.store(); show_garage(), q.state in ["free", "buy"] and money >= q.cost); b.add_theme_font_size_override("font_size", 16); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.clip_text = true; b.custom_minimum_size.y = 68
 		var less := _btn(row, "−", func(): _shop_said = Shop.down(main.save, id, k); main.respawn_truck(true); main.store(); show_garage(), lv > Shop.comes(id, k)); less.custom_minimum_size.x = 52; less.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var r := _col(545, 40, 520); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
+	var r := _col(585, 40, 505); _label(r, "Trucks", 30, Color(1, 0.7, 0.35))
 	for k in VehicleFiles.game:      # players' trucks have a page of their own
 		if Secrets.hidden(main.save, k): continue
 		var t: Dictionary = Truck.TRUCKS[k]; var own: bool = main.save.owned.has(k)
@@ -212,7 +199,8 @@ func show_garage() -> void:
 			if not own: main.save.money -= t.price; main.save.owned.append(k)
 			main.net.haul.pick(k); main.save.truck = k; main.respawn_truck(true); main.store(); show_garage(), k != id and (own or money >= t.price)).add_theme_font_size_override("font_size", 16)
 	VehicleGarage.row(self, r); _haul_row(r)
-	r = _col(1160, 40, 410); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
+	for b in r.get_children(): if b is Button: b.clip_text = true; b.custom_minimum_size.y = 68
+	r = _col(1135, 40, 425); _label(r, "Paint", 30, Color(1, 0.7, 0.35)); var hb := HBoxContainer.new(); r.add_child(hb)
 	for i in main.PAINTS.size():
 		if i >= main.PAINTS.size() - JobLibrary.paints().size() + Logbook.paints_for(main.save, id): continue      # still to be earned with this truck
 		var b := Button.new(); b.custom_minimum_size = Vector2(minf(47, 372.0 / (8 + Logbook.paints_for(main.save, id))), 46); var sb := StyleBoxFlat.new(); sb.bg_color = main.PAINTS[i]; sb.set_corner_radius_all(5); sb.set_border_width_all(2); sb.border_color = Color(0.9, 0.85, 0.7, 0.5)
