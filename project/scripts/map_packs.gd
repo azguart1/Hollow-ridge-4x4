@@ -59,7 +59,7 @@ static func list() -> Array:
 		var here := DirAccess.open(root)
 		if here == null: continue
 		for id in here.get_directories():
-			if seen.has(id) or out.size() >= MOST_PACKS or id.begins_with("."): continue
+			if seen.has(id) or out.size() >= MOST_PACKS or id.begins_with(".") or here.file_exists("%s/map.json" % id): continue      # with a map.json it is a whole map of its own (big_world.gd)
 			seen[id] = true; var got := read("%s/%s" % [root, id]); var p: Dictionary = got.pack
 			out.append({"id": id, "name": p.get("name", str(id).left(24)), "author": p.get("author", ""), "about": p.get("about", ""), "on": using.has(id) and got.wrong == "", "own": root == OWN, "wrong": got.wrong})
 	return out

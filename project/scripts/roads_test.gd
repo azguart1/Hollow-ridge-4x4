@@ -43,6 +43,35 @@ func main_roads() -> void:
 				all += 1; good += int(flat(main.truck.global_position, g[1]) < 160.0 and main.truck.global_basis.y.y > 0.7)
 	ok("dev tools go to every road and region", all > 80 and good == all, "%d of %d" % [good, all]); main.menu.show_dev(); main.menu.back(); main.menu.show_map(); main.menu.map_rect.jumping = true; main.menu.map_rect.mark(Vector2(0.5, 0.5)); ok("and to a spot on its map", flat(main.truck.global_position, Vector3.ZERO) < 160.0); main.menu.show_pause(); main.menu.back()
 	print("ROADS MAIN DONE %d bad" % bad); get_tree().quit(int(bad > 0))
+## Two people draw, send, and end up with the same trails.
+func sharing() -> void:
+	await ed.open(); var P := ed.plan; var w: BigWorld = main.world; var n0 := P.lines.size()
+	await press("Share"); ok("the window opens", ed._ask != null); await press("Copy as text, to paste in Discord or a message"); ok("nothing to send yet", ed.sent == "" and ed._asking.note.text.begins_with("There is nothing")); await press("Close"); ok("and closes", ed._ask == null)
+	await key(KEY_4); await click(at(-470, 170)); await click(at(-600, 100)); await click(at(-700, 300)); await key(KEY_ENTER); await key(KEY_5); await click(at(700, -2400)); await click(at(900, -2300)); await key(KEY_ENTER); P.lines[-1].name = "Ben's climb é"; P.notes.append({"text": "deep mud here", "x": 10.0, "z": 20.0}); P.lines[2].points[1][0] += 9.0; var gone_id: String = P.lines[5].id; P.lines.remove_at(5); ed.keep()
+	await press("Share"); ed._asking.box.text = "Ben"; await press("Copy as text, to paste in Discord or a message"); var code := ed.sent; ok("copied", code.begins_with("HRT1:") and code.ends_with(":END"), "%d letters" % code.length()); await press("Send on GitHub (needs a free account)"); ok("the web page has it filled in", ed.sent_to.length() < 6000 and ed.sent_to.contains(code.uri_encode()) and ed.sent_to.contains("Trails%20from%20Ben%20%282%29"), "%d letters" % ed.sent_to.length()); ok("the name is kept", main.settings.name == "Ben"); await press("Close")
+	if arg("out") != "": FileAccess.open(arg("out"), FileAccess.WRITE).store_string("Hi!\n```\n%s\n```\nbye" % code)
+	# the friend's side: his own drawing, another number
+	var F := RoadPlan.new(w); F.take(FileAccess.get_file_as_string(w.folder + "/main_roads.json")); F.lines.append({"id": "mine1", "kind": "trail", "name": "My own", "points": [[0.0, 0.0], [50.0, 50.0]]}); var me_ := "ffffffffff"; var msg := "Ben: here you go\n> ```\n> %s\n%s\n> ```" % [code.left(40), code.substr(40)]; var d := SharePlan.unpack(msg)
+	ok("found in a message with a line break in it", not d.is_empty() and d.by == "Ben"); var r := SharePlan.add(F, d, me_); ok("his trails come in", r.new == 2 and SharePlan.count(F) == 3 and F.notes.size() == 1, str(r)); var got = SharePlan._find(F.lines, P.lines[-1].id); ok("with name, kind, points and who drew it", got != null and got.name == "Ben's climb é" and got.kind == "climb" and got.by == "Ben" and JSON.stringify(got.points) == JSON.stringify(P.lines[-1].points), str(got))
+	ok("a main road he moved moves here too", JSON.stringify(SharePlan._find(F.lines, P.lines[2].id).points) == JSON.stringify(P.lines[2].points) and r.changed == 1); r = SharePlan.add(F, d, me_); ok("twice does not double", r.new + r.changed + r.gone + r.marks == 0 and SharePlan.count(F) == 3, str(r))
+	var kept := RoadPlan.new(w); kept.take(F.text()); ok("who drew it is kept in the file", SharePlan._find(kept.lines, got.id).by == "Ben" and not SharePlan._find(kept.lines, "mine1").has("who"))
+	# he changes one and takes one out, and sends again; then ours goes back to him
+	P.lines[-1].points[0][0] += 30.0; P.lines.remove_at(P.lines.size() - 2); P.notes.clear(); r = SharePlan.add(F, SharePlan.unpack(SharePlan.pack(P, SharePlan.me(), "Ben")), me_); ok("a new version replaces the old one", r.changed == 1 and r.gone == 1 and r.new == 0 and SharePlan.count(F) == 2 and F.notes.is_empty(), str(r))
+	var back_ := SharePlan.pack(F, me_, "Sam"); await press("Share"); var before := P.state(); ed.add_text(back_); ok("and ours comes to him, his own stay his", ed._ask == null and SharePlan.count(P) == 2 and SharePlan._find(P.lines, "mine1").by == "Sam" and not SharePlan._find(P.lines, got.id).has("who")); ed.undo(); await frames(4); ok("Undo takes it back", _same(P.state(), before))
+	# wrong things
+	var state := P.state(); await press("Share"); var bads := ["", "hello", code.left(code.length() / 2), code.replace("HRT1:", "HRT1:9"), code.left(90) + "A" + code.substr(91) if code[90] != "A" else code.left(90) + "B" + code.substr(91), "HRT1:99999999:aaaaaaaa:AAAA:END", "HRT1:::" + ":END", "HRT1:5:aaaaaaaa:!!:END"]
+	for b in bads:
+		ed.add_text(b)
+		if ed._ask == null or not _same(P.state(), state): ok("refuses " + b.left(30), false)
+	ok("a damaged message does no harm", ed._ask != null and _same(P.state(), state) and ed._asking.note.text.begins_with("No whole")); await press("Close")
+	var big := RoadPlan.new(w); big.take(FileAccess.get_file_as_string(w.folder + "/main_roads.json"))
+	for k in 60:
+		var pts := []
+		for q in 40: pts.append([k * 40.0 - 1200.0 + randf() * 20.0, q * 25.0 - 500.0 + randf() * 9.0])
+		big.lines.append({"id": "b%d" % k, "kind": "trail", "name": "Trail %d" % k, "points": pts})
+	var c2 := SharePlan.pack(big, "aaaaaaaaaa", "Ben"); var u2 := SharePlan.link(c2, "Ben", 60); ok("60 long trails fit in one report, by pasting", c2.length() < 60000 and u2.length() < 1000 and u2.contains("Ctrl%2BV") and not SharePlan.fits(c2, "Ben", 60), "%d letters" % c2.length()); var B2 := RoadPlan.new(w); B2.take(FileAccess.get_file_as_string(w.folder + "/main_roads.json")); ok("and come back whole", SharePlan.add(B2, SharePlan.unpack(c2), me_).new == 60)
+	ok("the pack list leaves whole maps out", MapPacks.list().all(func(p): return not str(p.id).begins_with("bigcountry")) and MapPacks.list().any(func(p): return p.id == "penny_loop")); ok("everything started from the main roads", n0 >= 30 and gone_id.begins_with("main"))
+	print("ROADS SHARE DONE %d bad" % bad); get_tree().quit(int(bad > 0))
 ## A truck drives every road that is cut in: --bigroads=drive --from=A --to=B
 func drive() -> void:
 	var R: Array = main.world.info.roads; main.menu._go(); main.bot.active = true; var t: Truck = main.truck; await frames(3); var a_ := int(TestDriver.option("from")) if TestDriver.option("from") != "" else 0; var b_ := int(TestDriver.option("to")) if TestDriver.option("to") != "" else R.size() - 1
@@ -66,6 +95,7 @@ func run(dir: String) -> void:
 	if dir == "late": await late(); get_tree().quit(); return
 	if dir == "drive": await drive(); return
 	if dir == "main": await main_roads(); return
+	if dir == "share": await sharing(); return
 	await ed.open()
 	if dir != "test": await pictures(dir); get_tree().quit(); return
 	ed.plan.put("[[],[],[],[]]"); ed._back_to(ed.plan.state()); ed.undo_.clear()

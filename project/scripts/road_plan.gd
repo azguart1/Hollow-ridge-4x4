@@ -60,7 +60,7 @@ func state() -> String: return JSON.stringify([lines, crossings, places, notes])
 func put(s: String) -> void: var a: Array = JSON.parse_string(s); lines = a[0]; crossings = a[1]; places = a[2]; notes = a[3]
 func text() -> String:
 	var L := []
-	for l in lines: var f := facts(l); L.append({"id": l.id, "kind": l.kind, "name": l.name, "points": l.points, "width": KIND[l.kind].w, "length": roundi(f.long), "steepest": snappedf(f.top, 0.001)})
+	for l in lines: var f := facts(l); L.append(_whose({"id": l.id, "kind": l.kind, "name": l.name, "points": l.points, "width": KIND[l.kind].w, "length": roundi(f.long), "steepest": snappedf(f.top, 0.001)}, l))
 	return JSON.stringify({"format": "hollow_ridge_roads", "version": 1, "map": world.info.id, "units": "metres, x east, z south, 0,0 in the middle", "lines": L, "crossings": crossings, "places": places, "notes": notes}, " ", false)
 ## Reads a drawing. False when it is something else; then nothing changes.
 func take(s: String) -> bool:
@@ -71,11 +71,15 @@ func take(s: String) -> bool:
 		if not l is Dictionary or not KIND.has(l.get("kind")) or not l.get("points") is Array: continue
 		var p := []
 		for q in l.points: if q is Array and q.size() >= 2 and _num(q[0]) and _num(q[1]): p.append([inside(q[0]), inside(q[1])])
-		if p.size() > 1: L.append({"id": _str(l.get("id"), 40) if l.get("id") else fresh_id(), "kind": l.kind, "name": _str(l.get("name")), "points": p})
-	for o in _list(d, "crossings"): C.append({"kind": "bridge" if o.get("kind") == "bridge" else "ford", "x": inside(o.x), "z": inside(o.z)})
-	for o in _list(d, "places"): P.append({"type": o.type if PLACES.has(o.get("type")) else "Other", "name": _str(o.get("name")), "x": inside(o.x), "z": inside(o.z)})
-	for o in _list(d, "notes"): if o.get("text"): N.append({"text": _str(o.text), "x": inside(o.x), "z": inside(o.z)})
+		if p.size() > 1: L.append(_whose({"id": _str(l.get("id"), 40) if l.get("id") else fresh_id(), "kind": l.kind, "name": _str(l.get("name")), "points": p}, l))
+	for o in _list(d, "crossings"): C.append(_whose({"kind": "bridge" if o.get("kind") == "bridge" else "ford", "x": inside(o.x), "z": inside(o.z)}, o))
+	for o in _list(d, "places"): P.append(_whose({"type": o.type if PLACES.has(o.get("type")) else "Other", "name": _str(o.get("name")), "x": inside(o.x), "z": inside(o.z)}, o))
+	for o in _list(d, "notes"): if o.get("text"): N.append(_whose({"text": _str(o.text), "x": inside(o.x), "z": inside(o.z)}, o))
 	lines = L; crossings = C; places = P; notes = N; return true
+## Who drew it: nothing for our own, a friend's number and name for his (share_plan.gd).
+static func _whose(o: Dictionary, from: Dictionary) -> Dictionary:
+	if from.get("who") is String and from.who != "": o.who = _str(from.who, 12); o.by = _str(from.get("by"), 24)
+	return o
 static func _num(v) -> bool: return (v is float or v is int) and is_finite(v)
 static func _str(v, most := 200) -> String: return str(v).left(most) if v != null else ""
 static func _list(d: Dictionary, k: String) -> Array: return d[k].filter(func(o): return o is Dictionary and _num(o.get("x")) and _num(o.get("z"))) if d.get(k) is Array else []

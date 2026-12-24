@@ -40,7 +40,7 @@ func _draw() -> void:
 	var d: Dictionary = main.world.data; var camp := to(Vector3(d.camp[0], 0, d.camp[2])); draw_rect(Rect2(camp - Vector2(7, 7), Vector2(14, 14)), Color(1, 0.75, 0.3))
 	if main.world.bare: t(camp + Vector2(12, 6), "Camp"); _plain(r); return
 	_trails()
-	for i in d.trails.size(): main.signs.draw_tag(self, to(main.starts[i]), 30.0, i)
+	for i in d.trails.size(): number(to(main.starts[i]), i)
 	for l in d.landmarks:
 		if main.save.found.has(l.name): var p := to(Vector3(l.pos[0], 0, l.pos[2])); draw_circle(p, 5, Color(0.6, 0.95, 1)); t(p + Vector2(9, 5), l.name, 14)
 	t(camp + Vector2(-20, -13), "Camp"); _trail_card(); _jobs()
@@ -57,7 +57,7 @@ func _draw() -> void:
 			for d2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]: draw_line(c + d2 * 7, c + d2 * 22, w[1], w[0])
 	var x := r.end.x + 34; t(Vector2(x, 62), "Hollow Ridge", 32, Color(1, 0.86, 0.6)); var y := 96
 	for i in d.trails.size():
-		var medal := int(main.save.trails.get(d.trails[i].name, {}).get("medal", 0)); main.signs.draw_tag(self, Vector2(x + 9, y - 6), 27.0, i)
+		var medal := int(main.save.trails.get(d.trails[i].name, {}).get("medal", 0)); number(Vector2(x + 9, y - 6), i)
 		t(Vector2(x + 28, y), d.trails[i].name, 18); t(Vector2(x + 190, y), "★".repeat(int(d.trails[i].stars)), 15, Color(1, 0.7, 0.35)); t(Vector2(x + 262, y), _ways_left(i) if medal == 0 else "%s   %s" % [["", "Bronze", "Silver", "Gold"][medal], _ways_left(i)], 16, Color(0.75, 0.9, 0.6)); y += 27
 	y += 22; t(Vector2(x, y), "Going on now", 23, Color(1, 0.86, 0.6)); y += 30; var J: Jobs = main.jobs; var over := _over()
 	for j in J.open():
@@ -67,8 +67,8 @@ func _draw() -> void:
 	if J.open().is_empty(): t(Vector2(x, y), "Quiet for now. Something will come up", 17, Color(0.8, 0.8, 0.75)); y += 30
 	var foot := r.end.y - 72
 	if main.using_pad: t(Vector2(x, foot - 24), "Left stick: move", 16)
-	var kx := x      # what the small marks next to the tags mean
-	for k in [1, 2, 3, 4]: draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 7.0, 0.0, Vector2(kx + 7, foot + 67)) * SideTrails.shape(k), SideTrails.COLOR[k].lightened(0.15)); t(Vector2(kx + 20, foot + 72), SideTrails.GRADE[k], 15); kx += 92
+	var kx := x      # what the colours mean
+	for k in 3: draw_line(Vector2(kx, foot + 67), Vector2(kx + 22, foot + 67), PLAIN[[1, 2, 3][k]], 5.0); t(Vector2(kx + 29, foot + 72), ["Easy", "Medium", "Hard"][k], 15); kx += 105
 	if jumping: t(Vector2(x, foot), "%s: teleport there" % main.say("Click", "A"), 20, Color(1, 0.7, 0.35)); t(Vector2(x, foot + 24), "%s: close" % main.say("M or Esc", "B"), 16); return
 	t(Vector2(x, foot), "%s: follow an objective or a trail, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d     Side trails done: %d of %d" % [main.save.found.size(), d.landmarks.size(), main.side.count(), main.side.list.size()], 16, Color(0.6, 0.95, 1))
 ## A bare map: only the names of the places and what can be done here.
@@ -76,62 +76,36 @@ func _plain(r: Rect2) -> void:
 	for g in main.world.info.regions: var p := to(Vector3(g.at[0], 0, g.at[1])); t(p - Vector2(ThemeDB.fallback_font.get_string_size(g.name, 0, -1, 17).x * 0.5, 0), g.name, 17)
 	var tp := to(main.truck.global_position); var f: Vector3 = -main.truck.global_basis.z; draw_set_transform(tp, atan2(f.x, -f.z)); draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(9, 10), Vector2(0, 5), Vector2(-9, 10)]), Color.WHITE); draw_set_transform(Vector2.ZERO)
 	if main.using_pad: draw_arc(r.position + aim * r.size, 12, 0, TAU, 24, Color.WHITE, 3)
-	var x := r.end.x + 34; t(Vector2(x, 62), str(main.world.info.name), 32, Color(1, 0.86, 0.6)); t(Vector2(x, 96), "Only the ground so far. No trails or jobs yet.", 17)
+	var x := r.end.x + 34; t(Vector2(x, 62), str(main.world.info.name), 32, Color(1, 0.86, 0.6)); t(Vector2(x, 96), "The roads are in. Trails and jobs come later.", 17)
 	t(Vector2(x, r.end.y - 48), "%s: put the truck there" % main.say("Click", "A"), 16); t(Vector2(x, r.end.y - 24), "%s: close" % main.say("M or Esc", "B"), 16); t(Vector2(x, r.end.y), "F8: fly", 16)
-## Every trail in the colour of its tag, with the tag on it. The small mark beside a tag says how hard, a tick that it has been driven.
+## The trails, plain: the colour only says how hard, a light edge that it has been driven. The big ones are the roads of the picture, with a number.
+const PLAIN := [Color.WHITE, Color(0.36, 0.82, 0.4), Color(1.0, 0.63, 0.18), Color(0.92, 0.2, 0.15), Color(0.92, 0.2, 0.15)]
 var _lines := []
-var _dash := []                 # and where two trails share the ground, the other one shows through in stripes: [trail, line]
-var _spots := []                # [trail, place] for each tag
 var _lines_for := Rect2()
-func _lay(S: TrailSigns, r: Rect2) -> void:
-	_lines_for = r; _lines = []; _spots = []; _dash = []; var taken := []
-	for u in S.trails.size(): if S.trails[u].big: taken.append(to(main.starts[u]))
-	for a in S.trails:
+func number(p: Vector2, i: int) -> void: draw_circle(p, 9, Color(1, 0.42, 0.06)); draw_string(ThemeDB.fallback_font, p + Vector2(-4, 5), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+func lay() -> void:
+	_lines_for = _r(); _lines = []
+	for a in main.signs.trails:
 		var l := PackedVector2Array()
-		for k in range(0, a.pts.size(), 1 if a.big else 2): l.append(to(a.pts[k]))
+		for k in range(0, a.pts.size(), 2): l.append(to(a.pts[k]))
 		l.append(to(a.pts[-1])); _lines.append(l)
-	for q in S.shared:
-		var under_ := {}
-		for k in range(q[1], q[2] + 1): for v in S.near(S.point(q[0], k), 5.0): if v < q[0]: under_[v] = under_.get(v, 0) + 1
-		if under_.is_empty(): continue
-		var v: int = under_.keys().reduce(func(a, b): return a if under_[a] >= under_[b] else b); var n := 4 if S.trails[q[0]].big else 7
-		for k in range(q[1], q[2] - n / 2, n):
-			var l := PackedVector2Array(); for e in n / 2 + 1: l.append(to(S.point(q[0], k + e)))
-			_dash.append([v, l])
-	for u in S.trails.size():      # where there is most room for them
-		var n: int = clampi(roundi(S.length(u) / 700.0), 1, 5); var l: PackedVector2Array = _lines[u]
-		for q in n:
-			var best := -1.0; var at := Vector2.ZERO
-			for k in range(l.size() * q / n, l.size() * (q + 1) / n, 2):
-				var d := 60.0
-				for o in taken: d = minf(d, l[k].distance_to(o))
-				var mid := 1.0 - absf((k - l.size() * q / n) / float(l.size() / n) - 0.5)
-				if d + mid * 12.0 > best: best = d + mid * 12.0; at = l[k]
-			taken.append(at); _spots.append([u, at])
 func _trails() -> void:
 	var S: TrailSigns = main.signs; var r := _r()
 	if not S.known: return      # still being worked out
-	if _lines_for != r or _lines.size() != S.trails.size(): _lay(S, r)
-	var hot := trail_under(); var mine := S.guide.chosen if S.guide.chosen >= 0 else -1
+	if _lines_for != r or _lines.size() != S.trails.size(): lay()
+	var hot := trail_under(); var mine: int = S.guide.chosen
 	for pass_ in 2:
 		for u in _lines.size():
-			var c: Color = TrailSigns.COLORS[S.trails[u].color]; var big := 1.5 if S.trails[u].big else 0.0; var up := 1.6 if u == hot or u == mine else 0.0
-			if pass_ == 0: draw_polyline(_lines[u], Color(1, 0.6, 0.15) if u == mine else Color.WHITE if u == hot else Color(1, 1, 1, 0.75) if S.trails[u].color > 3 else Color(0, 0, 0, 0.6), 5.0 + big + up * 2.4, true)
-			else: draw_polyline(_lines[u], c, 2.8 + big + up, true)
-	for q in _dash: draw_polyline(q[1], TrailSigns.COLORS[S.trails[q[0]].color], 4.4, true)
-	for q in _spots:
-		var t_: Dictionary = S.trails[q[0]]; var on: bool = q[0] == hot or q[0] == mine; var h := (27.0 if t_.big else 23.0) + (7.0 if on else 0.0); S.draw_tag(self, q[1], h, q[0])
-		if not t_.big:
-			draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 6.6, 0.0, q[1] + Vector2(h * 0.4 + 5, -h * 0.25)) * SideTrails.shape(t_.stars), Color.BLACK); draw_colored_polygon(Transform2D(0.0, Vector2.ONE * 5.0, 0.0, q[1] + Vector2(h * 0.4 + 5, -h * 0.25)) * SideTrails.shape(t_.stars), SideTrails.COLOR[t_.stars].lightened(0.15))
-			if main.side.done(t_.i) == 0: continue      # amber: one way done, green: both
-			var e: Vector2 = q[1] + Vector2(h * 0.4 + 1, h * 0.28)
-			for w in [[5.0, Color.BLACK], [2.4, Color(0.6, 1, 0.6) if main.side.both(t_.i) else Color(1, 0.75, 0.3)]]: draw_polyline(PackedVector2Array([e, e + Vector2(3.5, 3.5), e + Vector2(10, -4.5)]), w[1], w[0], true)
+			var a: Dictionary = S.trails[u]; var on: bool = u == hot or u == mine
+			if a.big and not on: continue      # its road is on the picture
+			if pass_ == 0: draw_polyline(_lines[u], Color.WHITE if on else Color(1, 0.95, 0.75, 0.95) if main.side.done(a.i) > 0 else Color(0, 0, 0, 0.45), 7.5 if on else 5.2, true)
+			else: draw_polyline(_lines[u], PLAIN[a.stars], 4.2 if on else 3.0, true)
 func _trail_card() -> void:
 	var S: TrailSigns = main.signs; var hot := trail_under(); var r := _r()
 	if hot < 0 or hot >= _lines.size(): return
 	var a: Dictionary = S.trails[hot]; var q := r.position + aim * r.size if main.using_pad else get_local_mouse_position(); var p := q + Vector2(24, -34); p.x = p.x if p.x < r.end.x - 292 else q.x - 316; p.y = maxf(p.y, r.position.y + 26)
 	var worth: String = _ways_left(a.i) if a.big else main.side.left(a.i)
-	draw_rect(Rect2(p + Vector2(-8, -22), Vector2(294, 72)), Color(0.04, 0.05, 0.05, 0.88)); S.draw_tag(self, p + Vector2(20, 14), 52.0, hot); t(p + Vector2(50, 0), a.name, 19); t(p + Vector2(50, 21), "%s   %d m   %s" % [SideTrails.GRADE[a.stars], roundi(S.length(hot) / 10.0) * 10, worth], 14, Color(0.9, 0.9, 0.82)); t(p + Vector2(50, 40), "%s: %s" % [main.say("Click", "A"), "teleport here" if jumping else "stop following" if S.guide.chosen == hot else "follow it"], 14, Color(1, 0.78, 0.4))
+	draw_rect(Rect2(p + Vector2(-8, -22), Vector2(294, 72)), Color(0.04, 0.05, 0.05, 0.88)); draw_line(p + Vector2(4, -10), p + Vector2(4, 40), PLAIN[a.stars], 6.0); t(p + Vector2(18, 0), a.name, 19); t(p + Vector2(18, 21), "%s   %d m   %s" % [SideTrails.GRADE[a.stars], roundi(S.length(hot) / 10.0) * 10, worth], 14, Color(0.9, 0.9, 0.82)); t(p + Vector2(18, 40), "%s: %s" % [main.say("Click", "A"), "teleport here" if jumping else "stop following" if S.guide.chosen == hot else "follow it"], 14, Color(1, 0.78, 0.4))
 ## What each way of a big trail pays now, or the one that is still to do.
 func _ways_left(i: int) -> String:
 	var name_: String = main.world.data.trails[i].name; var on := Pay.trail(main.world, main.save, i, 3); var back := Pay.trail(main.world, main.save, i, 3, ["reverse"]); var a := Pay.medal_of(main.save, name_, false); var b := Pay.medal_of(main.save, name_, true)
@@ -140,7 +114,7 @@ func _ways_left(i: int) -> String:
 func trail_under() -> int:
 	if _over() != 0: return -1
 	var q := _r().position + aim * _r().size if main.using_pad else get_local_mouse_position(); var near := 7.0; var out := -1
-	for o in _spots: if o[1].distance_to(q) < 12.0: return o[0]
+	for u in _lines.size(): if main.signs.trails[u].big and to(main.starts[main.signs.trails[u].i]).distance_to(q) < 12.0: return u
 	for i in _lines.size():
 		for k in range(1, _lines[i].size()): var e := Geometry2D.get_closest_point_to_segment(q, _lines[i][k - 1], _lines[i][k]).distance_to(q); if e < near: near = e; out = i
 	return out

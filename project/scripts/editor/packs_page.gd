@@ -4,7 +4,7 @@ class_name PacksPage
 const TITLE := Color(1, 0.86, 0.6); const AMB := Color(1, 0.7, 0.35); const SOFT := Color(0.75, 0.85, 0.65); const RED := Color(1, 0.6, 0.45)
 static var said := ""           # what the last button did
 static var from := 0            # first pack shown
-const SHOW := 6
+const SHOW := 5
 
 ## True when Back was meant for one of our pages.
 static func back(m: Menu) -> bool:
@@ -23,6 +23,9 @@ static func show(m: Menu) -> void:
 	var note := m._label(v, said if said != "" else ("Opening the editor saves your game and puts your truck back at camp." if m.main.state == "play" else "") if alone else "You are playing with friends. Leave that game first to change map packs.", 19, AMB); note.custom_minimum_size.y = 26; note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for p in MapPacks.unsaved():      # the game stopped before these were ever saved
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); v.add_child(row); var l := m._label(row, "%s   was never saved" % p.name, 21, AMB); l.custom_minimum_size.x = 640; _small(m._btn(row, "Go on with it", func(): edit(m, MapPacks.read("%s/%s" % [MapPacks.AUTO, p.id]).pack, true), alone), 150); _small(m._btn(row, "Throw away", func(): MapPacks.erase(p.id, MapPacks.AUTO); show(m)), 150)
+	if BigWorld.exists(BigWorld.MAP):      # not a pack: it has its own drawing screen
+		var big := HBoxContainer.new(); big.add_theme_constant_override("separation", 8); v.add_child(big); var bt := VBoxContainer.new(); bt.add_theme_constant_override("separation", 0); bt.custom_minimum_size.x = 640; big.add_child(bt); m._label(bt, "Big map", 23, Color(0.96, 0.93, 0.85)); m._label(bt, "Six kilometers across. The roads are in, the trails are yours to draw.", 17, SOFT)
+		_small(m._btn(big, "Draw trails", func(): m.main.store(); m.main.change_map(BigWorld.MAP, true), alone), 248)
 	from = clampi(from, 0, maxi(0, (list.size() - 1) / SHOW * SHOW))
 	for p in list.slice(from, from + SHOW):
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 8); v.add_child(row); var txt := VBoxContainer.new(); txt.add_theme_constant_override("separation", 0); txt.custom_minimum_size.x = 640; row.add_child(txt)

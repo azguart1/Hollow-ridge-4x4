@@ -88,8 +88,12 @@ func guide() -> void:
 	ok("leaving a trail is said once", was == u and told == 1, "%d times" % told); G.free()
 	# picked on the map
 	var M: TrailGuide = S.guide; main.menu.show_map(); await get_tree().process_frame; await get_tree().process_frame; var V: MapView = main.menu.map_rect; main.using_pad = true
-	if V._lines.is_empty(): V._lay(S, V._r())
-	V.aim = (V._spots.filter(func(q): return q[0] == u)[0][1] - V._r().position) / V._r().size; V.mark(V.aim); ok("a click on a trail follows it", M.chosen == u and main.waypoint == null and main.jobs.tracked == 0, str(M.chosen)); M.step(main.truck.global_position, Vector3.FORWARD, 0.1); ok("from far away too", M.cur == u and M.why == "map" and M.away > 12.0, "%d m" % M.away)
+	if V._lines.is_empty(): V.lay()
+	V.aim = (V.to(main.starts[1]) - V._r().position) / V._r().size; V.mark(V.aim); ok("a click on the number of a big trail follows that one", M.chosen >= 0 and S.trails[M.chosen].big and S.trails[M.chosen].i == 1, str(M.chosen)); M.follow(-1)
+	for q in V._lines[u]:
+		V.aim = (q - V._r().position) / V._r().size
+		if V.trail_under() == u: break
+	V.mark(V.aim); ok("a click on a trail follows it", M.chosen == u and main.waypoint == null and main.jobs.tracked == 0, str(M.chosen)); M.step(main.truck.global_position, Vector3.FORWARD, 0.1); ok("from far away too", M.cur == u and M.why == "map" and M.away > 12.0, "%d m" % M.away)
 	V.mark(V.aim); ok("a second click lets go", M.chosen == -1); V.mark(V.aim); main.menu.pad_button(JOY_BUTTON_X); ok("X lets go too", M.chosen == -1); main.menu.back(); main.using_pad = false
 	M.follow(u); main.trail = 0; main.gates = main.gates_of(0); M.step(main.starts[0], Vector3.FORWARD, 0.1); ok("a trail run comes before everything", M.cur == 0 and M.why == "run"); main.trail = -1; M.follow(u); var n := 0.0
 	while n < S.length(u): M.step(S.along(u, n), S.way(u, n), 0.1); n += 0.5

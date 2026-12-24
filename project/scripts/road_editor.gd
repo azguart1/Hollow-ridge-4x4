@@ -103,6 +103,7 @@ func close() -> void:
 func _looks() -> void:
 	var g: ShaderMaterial = world.mats[0]; g.set_shader_parameter("lines", 1.0 if on and show_lines else 0.0); g.set_shader_parameter("clear", 1.0 if on else 0.0); g.set_shader_parameter("steepness", 1.0 if on and show_steep else 0.0); world.show_woods(not on or show_trees)
 	for k in _top: if _top[k][1] != "": _top[k][0].set_pressed_no_signal(get(_top[k][1]))
+var sent := ""; var sent_to := ""      # the last text and address we made
 func to_menu() -> void: close(); main.menu.show_title()
 ## Put the truck at this spot and drive. Tab comes back here, to the same view.
 func drive(p: Vector3) -> void:
@@ -126,7 +127,7 @@ func _build() -> void:
 	for q in [["lines", "Height lines", "show_lines"], ["steep", "Steepness", "show_steep"], ["easy", "Easy ways", "show_easy"], ["trees", "Trees", "show_trees"]]:
 		var b := _btn(h, q[1], func(): pass); b.toggle_mode = true; b.toggled.connect(func(v): set(q[2], v); _looks(); sheet.queue_redraw(); if q[0] == "steep" and v: say("Green is gentle, yellow is steep, red is very steep")); _top[q[0]] = [b, q[2]]
 	var gap := Control.new(); gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(gap)
-	_btn(h, "Open", _open_file); _btn(h, "Save a copy", _save_copy); _btn(h, "Save for Claude", save_for_claude, true); _btn(h, "Menu", to_menu)
+	_btn(h, "Open", _open_file); _btn(h, "Share", share); _btn(h, "Save for Claude", save_for_claude, true); _btn(h, "Menu", to_menu)
 	var left := PanelContainer.new(); left.position = Vector2(0, 74); sheet.add_child(left); var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 5); left.add_child(v)
 	for t in TOOLS:
 		if t.is_empty(): var s := HSeparator.new(); v.add_child(s); continue
@@ -157,7 +158,7 @@ func _card_now() -> void:
 	if l == null: _card_for = null; return
 	var line := _is_line(l); _side.visible = line
 	if line:
-		var k: Dictionary = RoadPlan.KIND[l.kind]; var f: Dictionary = _facts_of(l); _big.text = "%s: %s" % [l.name if l.get("name", "") != "" else k.long, RoadPlan.metres(f.long)]
+		var k: Dictionary = RoadPlan.KIND[l.kind]; var f: Dictionary = _facts_of(l); _big.text = "%s: %s%s" % [l.name if l.get("name", "") != "" else k.long, RoadPlan.metres(f.long), "   by " + l.by if l.get("by", "") != "" else ""]
 		_small.text = "Click the next point" if l.points.size() < 2 else "Steepest %d° (%d%%)   climbs %d m" % [roundi(rad_to_deg(atan(f.top))), roundi(f.top * 100.0), roundi(f.up)] + ("   %s too steep" % RoadPlan.metres(f.red) if f.red > 8.0 else ""); _small.add_theme_color_override("font_color", RoadPlan.tint(f.top, k) if l.points.size() > 1 else INK); _side.f = f; _side.k = k; _side.queue_redraw()
 		var w: Array = f.water.filter(func(q): return not plan.crossings.any(func(c): return Vector2(c.x, c.z).distance_to(q.at) < q.long * 0.5 + 30.0)); _warn.visible = not w.is_empty()
 		if _warn.visible: _warn.text = "Crosses water: " + ", ".join(w.slice(0, 3).map(func(q): return "%.1f m deep, %s" % [q.deep, "fine to drive through" if q.deep <= 0.6 else "needs a bridge"]))
@@ -192,7 +193,7 @@ func push() -> void:
 	undo_.append(plan.state()); redo_.clear()
 	if undo_.size() > 200: undo_.pop_front()
 func keep() -> void:
-	if not RoadPlan.write(AUTO, plan.text()): say("The drawing could not be kept by itself. Use Save a copy")
+	if not RoadPlan.write(AUTO, plan.text()): say("The drawing could not be kept by itself. Use Share, then Save a copy")
 	_buttons_now(); sheet.queue_redraw()
 func _back_to(s: String) -> void: sel = null; cur = null; point = -1; over = null; plan.put(s); _facts.clear(); _all_lines(); keep(); _card_now()
 func undo() -> void:
@@ -459,6 +460,7 @@ func ask(kind: String, at: Vector2, old = null) -> void:
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); v.add_child(h); _btn(h, "Put it here" if old == null else "OK", _ask_done.bind(true), true); _btn(h, "Cancel", _ask_done.bind(false)); e.grab_focus()
 func _ask_done(yes: bool) -> void:
 	if _ask == null: return
+	if _asking.kind == "share": _ask.queue_free(); _ask = null; return
 	var s: String = _asking.box.text.strip_edges(); var place: bool = _asking.kind == "place"
 	if yes and not place and s == "": _asking.box.grab_focus(); return
 	_ask.queue_free(); _ask = null
@@ -468,6 +470,32 @@ func _ask_done(yes: bool) -> void:
 	if place: o.type = _asking.type; o.name = s
 	else: o.text = s
 	_card_for = null; _choose(o); keep()
+
+# ---------- sending trails to each other
+func share() -> void:
+	finish(); _choose(null); _asking = {"kind": "share"}; _ask = ColorRect.new(); _ask.color = Color(0, 0, 0, 0.6); _ask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); sheet.add_child(_ask)
+	var mid := CenterContainer.new(); mid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ask.add_child(mid); var p := PanelContainer.new(); mid.add_child(p); var v := VBoxContainer.new(); v.custom_minimum_size.x = 760; v.add_theme_constant_override("separation", 12); p.add_child(v)
+	var says := func(s: String, size_ := 20): var l := Label.new(); l.text = s; l.add_theme_font_size_override("font_size", size_); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); return l
+	var n := SharePlan.count(plan); says.call("Share trails", 30); says.call("You have %d trail%s. The main roads everyone has already are left out." % [n, "" if n == 1 else "s"])
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); v.add_child(h); var l_ := Label.new(); l_.text = "Your name"; h.add_child(l_); var e := LineEdit.new(); e.max_length = 16; e.text = main.settings.name; e.custom_minimum_size = Vector2(300, 46); h.add_child(e); _asking.box = e; e.text_submitted.connect(func(_t): e.release_focus())
+	_btn(v, "Send on GitHub (needs a free account)", func(): _send(true), true); _btn(v, "Copy as text, to paste in Discord or a message", func(): _send(false)); _btn(v, "Add a friend's trails (copy his whole message first)", add_from_clipboard); _btn(v, "Save a copy as a file", func(): _ask_done(false); _save_copy())
+	_asking.note = says.call(""); _asking.note.add_theme_color_override("font_color", Color(1, 0.8, 0.45)); _btn(v, "Close", _ask_done.bind(false))
+func _my_name() -> String: var s: String = _asking.box.text.strip_edges(); return s if s != "" else "Driver"
+func _send(github: bool) -> void:
+	if plan.empty() or SharePlan.count(plan) + plan.notes.size() + plan.crossings.size() == 0 and SharePlan.unpack(SharePlan.pack(plan, SharePlan.me(), "")).drawing.contains('"lines":[]'): _asking.note.text = "There is nothing to send yet. Draw a trail first."; return
+	main.settings.name = _my_name(); main.keep_settings(); var code := SharePlan.pack(plan, SharePlan.me(), _my_name()); sent = code; DisplayServer.clipboard_set(code); var n := SharePlan.count(plan)
+	if not github: _asking.note.text = "Copied. Go to Discord or your message, press Ctrl+V and send it."; return
+	var u := SharePlan.link(code, _my_name(), n); sent_to = u; _asking.note.text = "Your browser is opening. Sign in if it asks, then press the green button." if SharePlan.fits(code, _my_name(), n) else "Your browser is opening. Click in the big text box, press Ctrl+V, then press the green button."
+	if DisplayServer.get_name() != "headless": OS.shell_open(u)
+func add_from_clipboard() -> void: add_text(DisplayServer.clipboard_get())
+func add_text(s: String) -> void:
+	var d := SharePlan.unpack(s)
+	if d.is_empty(): _asking.note.text = "No whole trail message is copied. Copy all of it, from %s to %s, and try again." % [SharePlan.HEAD.trim_suffix(":"), SharePlan.TAIL.trim_prefix(":")]; return
+	if d.map != world.info.id: _asking.note.text = "Those trails are for another map."; return
+	var was := plan.state(); var n := SharePlan.add(plan, d, SharePlan.me())
+	if plan.state() == was: _asking.note.text = "You have all of it already."; return
+	undo_.append(was); redo_.clear(); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now()
+	_ask_done(false); say("From %s: %d new, %d changed, %d taken out. Undo brings your old drawing back" % [d.by if d.by != "" else "a friend", n.new, n.changed, n.gone], 10.0)
 
 # ---------- files
 func folder_for_claude() -> String: return OS.get_executable_path().get_base_dir() if OS.has_feature("template") else ProjectSettings.globalize_path("user://")
@@ -480,7 +508,7 @@ func save_for_claude() -> void:
 		if d == "" or not DirAccess.dir_exists_absolute(d): continue
 		if FileAccess.file_exists(p) and FileAccess.get_file_as_string(p) != s: DirAccess.copy_absolute(p, d.path_join("hollow_ridge_roads_before.json"))
 		if RoadPlan.write(p, s): last_saved = p; break
-	if last_saved == "": say("It could not be saved here. Use Save a copy and pick a folder", 12.0); return
+	if last_saved == "": say("It could not be saved here. Use Share, then Save a copy and pick a folder", 12.0); return
 	say("Saved: %s" % last_saved.replace("/", "\\" if OS.has_feature("windows") else "/"), 14.0)
 	if OS.has_feature("windows") and OS.has_feature("template") and DisplayServer.get_name() != "headless": OS.shell_show_in_file_manager(last_saved)
 func _open_file() -> void: finish(); _file.file_mode = FileDialog.FILE_MODE_OPEN_FILE; _file.title = "Open a road drawing"; _file.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS); _file.popup_centered()
