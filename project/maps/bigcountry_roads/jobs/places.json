@@ -1,0 +1,270 @@
+{
+ "about": "As data/jobs/places.json, for this map. Made by tools/bigmap_places.py.",
+ "landmarks": {
+  "Airstrip Shack": {
+   "id": "stripshack",
+   "near": "by the airstrip",
+   "stop": true
+  },
+  "Homestead Wagon": {
+   "id": "homestead",
+   "near": "out in Home Valley",
+   "stop": false
+  },
+  "Granite Camp": {
+   "id": "granitecamp",
+   "near": "up in the granite",
+   "stop": true
+  },
+  "Mirror Lake Dock": {
+   "id": "mirrordock",
+   "near": "down at Mirror Lake",
+   "stop": true
+  },
+  "Dome Stones": {
+   "id": "domestones",
+   "near": "up on the granite domes",
+   "stop": false
+  },
+  "Ridge Relay": {
+   "id": "relay",
+   "near": "up on North Ridge",
+   "stop": false
+  },
+  "Snowline Cairn": {
+   "id": "cairn",
+   "near": "near the snow on North Ridge",
+   "stop": false
+  },
+  "Meadow Camp": {
+   "id": "meadowcamp",
+   "near": "over in the High Meadows",
+   "stop": true
+  },
+  "Lost Mail Plane": {
+   "id": "mailplane",
+   "near": "at the far end of the High Meadows",
+   "stop": false
+  },
+  "Timber Lookout": {
+   "id": "timberlook",
+   "near": "up in the Timber Hills",
+   "stop": false
+  },
+  "Old Pine Mill": {
+   "id": "pinemill",
+   "near": "by the old mill in the Timber Hills",
+   "stop": true
+  },
+  "Moonshine Cabin": {
+   "id": "moonshine",
+   "near": "deep in the Hollows",
+   "stop": false
+  },
+  "Hollow Giant": {
+   "id": "giant",
+   "near": "in the big woods of the Hollows",
+   "stop": false
+  },
+  "Gravel Bar Camp": {
+   "id": "barcamp",
+   "near": "along Gravel Bar Creek",
+   "stop": true
+  },
+  "Big Lake Dock": {
+   "id": "lakedock",
+   "near": "down on the Big Lake",
+   "stop": true
+  },
+  "Red Dog Mine": {
+   "id": "reddog",
+   "near": "in the Red Rock Canyons",
+   "stop": false
+  },
+  "Canyon Rim": {
+   "id": "canyonrim",
+   "near": "up on the canyon rim",
+   "stop": false
+  },
+  "Mesa Stones": {
+   "id": "mesastones",
+   "near": "on Rattlesnake Mesa",
+   "stop": false
+  },
+  "Mesa Tower": {
+   "id": "mesatower",
+   "near": "high on Rattlesnake Mesa",
+   "stop": false
+  },
+  "Buried Wagon": {
+   "id": "buried",
+   "near": "somewhere in the Sand Hills",
+   "stop": false
+  },
+  "Desert Plane": {
+   "id": "desertplane",
+   "near": "out by the Sand Hills",
+   "stop": false
+  },
+  "Swamp Cabin": {
+   "id": "swampcabin",
+   "near": "in the Blackwater Swamp",
+   "stop": false
+  },
+  "Quarry Works": {
+   "id": "quarryworks",
+   "near": "down in the quarry",
+   "stop": true
+  }
+ },
+ "posts": [
+  {
+   "id": "camp",
+   "name": "Camp",
+   "say": "camp",
+   "near": "close to camp",
+   "at": [
+    -455.0,
+    227.0
+   ]
+  },
+  {
+   "id": "strip",
+   "name": "Airstrip Office",
+   "near": "by the airstrip",
+   "at": [
+    339,
+    -569
+   ],
+   "say": "the airstrip"
+  },
+  {
+   "id": "granitelanding",
+   "name": "Granite Landing",
+   "near": "over at Granite Lake",
+   "at": [
+    -1703,
+    -1385
+   ]
+  },
+  {
+   "id": "passhut",
+   "name": "Middle Pass Hut",
+   "near": "up on the middle pass",
+   "at": [
+    779,
+    -2245
+   ],
+   "say": "the pass hut"
+  },
+  {
+   "id": "meadowfarm",
+   "name": "High Meadow Farm",
+   "near": "in the High Meadows",
+   "at": [
+    717,
+    -2475
+   ]
+  },
+  {
+   "id": "westmeadow",
+   "name": "West Meadow Barn",
+   "near": "at the west end of the High Meadows",
+   "at": [
+    -499,
+    -2439
+   ]
+  },
+  {
+   "id": "mirroryard",
+   "name": "Mirror Lake Yard",
+   "near": "by Mirror Lake",
+   "at": [
+    -1791,
+    -499
+   ]
+  },
+  {
+   "id": "timberyard",
+   "name": "South Timber Yard",
+   "near": "in the south of the Timber Hills",
+   "at": [
+    -1659,
+    151
+   ]
+  },
+  {
+   "id": "hollowstore",
+   "name": "Hollow Creek Store",
+   "near": "in the Hollows",
+   "at": [
+    -1937,
+    1001
+   ]
+  },
+  {
+   "id": "beach",
+   "name": "Big Lake Beach",
+   "near": "down on the Big Lake",
+   "at": [
+    -499,
+    2215
+   ],
+   "say": "the beach"
+  },
+  {
+   "id": "creekfarm",
+   "name": "Creek Farm",
+   "near": "along Gravel Bar Creek",
+   "at": [
+    -147,
+    1313
+   ]
+  },
+  {
+   "id": "swamplanding",
+   "name": "Swamp Landing",
+   "near": "in the Blackwater Swamp",
+   "at": [
+    615,
+    2131
+   ]
+  },
+  {
+   "id": "quarryoffice",
+   "name": "Quarry Office",
+   "near": "by the quarry",
+   "at": [
+    425,
+    1167
+   ]
+  },
+  {
+   "id": "canyongate",
+   "name": "Canyon Gate",
+   "near": "at the mouth of the canyons",
+   "at": [
+    931,
+    585
+   ]
+  },
+  {
+   "id": "mesastation",
+   "name": "Mesa Station",
+   "near": "on Rattlesnake Mesa",
+   "at": [
+    2271,
+    -1079
+   ]
+  },
+  {
+   "id": "dunestop",
+   "name": "Dune Stop",
+   "near": "by the Sand Hills",
+   "at": [
+    1647,
+    1907
+   ]
+  }
+ ]
+}

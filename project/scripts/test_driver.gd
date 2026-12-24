@@ -74,6 +74,11 @@ func _ready() -> void:
 		if arg("mapedit") != "": me.run.call_deferred()
 		elif arg("mapnet") != "": me.duo.call_deferred()
 		else: me.pictures.call_deferred(arg("mapeditpics"))
+	if arg("mudkinds") + arg("mudpics") != "":      # the four kinds of wet places
+		var mt := MudTest.new(); mt.main = main; mt.bot = self; add_child(mt); set_physics_process(false)
+		if arg("mudkinds") != "": mt.run.call_deferred()
+		else: mt.shots.call_deferred(arg("mudpics"))
+		return
 	if arg("wet") + arg("wetpics") + arg("mud2") != "":      # mud and water have their own test file
 		var wt := WetTest.new(); wt.main = main; wt.bot = self; add_child(wt); set_physics_process(false)
 		if arg("wet") != "": wt.run.call_deferred()
@@ -84,6 +89,7 @@ func _ready() -> void:
 		if arg("vehedit") != "": vt.run.call_deferred()
 		elif arg("vehnet") != "": vt.duo.call_deferred()
 		else: vt.pictures.call_deferred(arg("vehpics"))
+	if arg("trails2") + arg("trails3") != "": var tt := TrailSyncTest.new(); tt.main = main; add_child(tt); set_physics_process(false); tt.duo.call_deferred()
 	if arg("perf") != "":
 		var pt := PerfTest.new(); pt.main = main; pt.bot = self; add_child(pt); set_physics_process(false); pt.run.call_deferred()
 	if arg("cost") != "":      # what the game costs
@@ -94,9 +100,15 @@ func _ready() -> void:
 		var bt := BigTest.new(); bt.main = main; bt.bot = self; add_child(bt); set_physics_process(false); bt.run.call_deferred(arg("bigmap"))
 	if arg("bigroads") != "" and arg("bigroads") != "1":      # the road editor: --bigroads=test, or --bigroads=FOLDER for pictures
 		var rt := RoadsTest.new(); rt.main = main; add_child(rt); set_physics_process(false); rt.run.call_deferred(arg("bigroads"))
+	if arg("bigplay") != "":      # playing on the big map
+		var bp := BigPlayTest.new(); bp.main = main; bp.bot = self; add_child(bp); set_physics_process(false); bp.run.call_deferred(arg("bigplay"))
 	if arg("settle") != "": _settle.call_deferred()
 	if arg("dev") != "" or arg("devpics") != "":
 		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return
+	if arg("looks") != "": var lt := LooksTest.new(); lt.main = main; add_child(lt); set_physics_process(false); lt.run.call_deferred()      # places, trailers and trucks: only their looks changed
+	if arg("lookpics") != "": var lp := LooksPics.new(); lp.main = main; lp.bot = self; add_child(lp); set_physics_process(false); lp.run.call_deferred(arg("lookpics"))
+	if arg("bigtrails") != "":      # side trails on a big map have their own test file
+		var bs := BigTrailsTest.new(); bs.main = main; bs.bot = self; add_child(bs); set_physics_process(false); bs.run.call_deferred(arg("bigtrails"))
 	if arg("qa") + arg("qa2") != "" and not QaTest.second:      # odd cases
 		var qa := QaTest.new(); qa.main = main; qa.bot = self; add_child(qa); set_physics_process(false)
 		if arg("qa") != "": qa.run.call_deferred()

@@ -190,7 +190,10 @@ func build() -> void:
 			if o.stamp in ["tires", "loose"]: _pick_row("Tire", "tire", tires)
 			elif not o.stamp in ["clear", "erase"]: _slide_row("Rock height", "high", 0.05, 0.8, 0.01); _pick_row("Turned", "stamp_wild", [[false, "A little"], [true, "Any way up, sunk in"]])
 		"ground": _pick_row("Brush", "ground", [["up", "Raise"], ["down", "Lower"], ["smooth", "Smooth"], ["flat", "Flatten"], ["back", "Put back as it was"]]); _slide_row("Size", "ground_size", 3.0, 40.0, 1.0); _slide_row("Strength", "power", 0.0, 1.0, 0.05, "%", 100.0)
-		"mud": _pick_row("Brush", "mud", [[true, "Add mud"], [false, "Take mud away"]]); _slide_row("Size", "mud_size", 2.5, 20.0, 0.5); _slide_row("How deep", "mud_deep", 0.05, 0.6, 0.05, " cm", 100.0); rows.append({"name": "Depth colours", "kind": "pick", "get": func(): return ed.depth_on(), "set": func(v): if v != ed.depth_on(): ed.depth(), "list": [[true, "Shown"], [false, "Off"]]})
+		"mud":
+			_pick_row("Brush", "mud", [[true, "Add mud"], [false, "Take mud away"]])
+			if o.mud: _pick_row("Kind", "mud_kind", Mud.PLACES.keys().map(func(k): return [k, Mud.PLACES[k]]))
+			_slide_row("Size", "mud_size", 2.5, 20.0, 0.5); _slide_row("How deep", "mud_deep", 0.05, 0.6, 0.05, " cm", 100.0); rows.append({"name": "Depth colours", "kind": "pick", "get": func(): return ed.depth_on(), "set": func(v): if v != ed.depth_on(): ed.depth(), "list": [[true, "Shown"], [false, "Off"]]})
 		"water": _pick_row("Brush", "water", [[true, "Dig a pond"], [false, "Take water away"]]); _slide_row("Size", "water_size", 4.0, 25.0, 0.5); _slide_row("How deep", "water_deep", 0.2, 2.0, 0.1)
 		"trail": _rows_for_trail()
 	row = clampi(row, 0, maxi(rows.size() - 1, 0))
@@ -513,7 +516,7 @@ class Marks extends Control:
 		if ed.tool == "mud":
 			if ed.brush.on: lines.append(["was %s, now %s" % [MudDepth.cm(i.was), MudDepth.cm(i.mud)], 19, AMB])
 			elif roundi(i.after * 100.0) != roundi(i.mud * 100.0): lines.append(["the brush makes it %s" % MudDepth.cm(i.after), 19, AMB])
-		if i.mud >= 0.005: lines.append([MudDepth.word(i.mud), 17, INK]); lines.append(["a parked tire sinks %s" % MudDepth.cm(i.sink), 16, SOFT])
+		if i.mud >= 0.005: lines.append([MudDepth.word(i.mud) if i.kind == "mud" else Mud.PLACES[i.kind], 17, INK]); lines.append(["a parked tire sinks %s" % MudDepth.cm(i.sink), 16, SOFT])
 		var tall := 20.0; var wide := 0.0
 		for l in lines: tall += l[1] * 1.32; wide = maxf(wide, f.get_string_size(l[0], 0, -1, l[1]).x)
 		var pic: bool = i.mud >= 0.005 or i.water >= 0.01; var box := Vector2(wide + 26 + (112 if pic else 0), maxf(tall, 118.0 if pic else 0.0)); var at_ := ui.ed.pointer() + Vector2(34, 26)

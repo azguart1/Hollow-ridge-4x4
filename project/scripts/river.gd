@@ -54,9 +54,13 @@ func _find(x: float, z: float) -> void:
 	if _lv < world.water and world.height(x, z) < world.water: _lv = world.water
 ## High water fades out where the creek runs into the lake.
 func _lift(lv: float) -> float: return raised * clampf((lv - world.water) / 0.6, 0.0, 1.0)
-func level_at(p: Vector3) -> float: _find(p.x, p.z); return _lv
+## The same with the soup and brown water of mud.gd in it.
+func _look(x: float, z: float) -> void:
+	_find(x, z)
+	if world.mud and not world.mud.soups.is_empty(): var lv := world.mud.filled(x, z, _lv); if lv > _lv: _lv = lv; _dir = Vector3.ZERO
+func level_at(p: Vector3) -> float: _look(p.x, p.z); return _lv
 ## How far under water this spot is. 0 when it is dry.
-func depth_at(p: Vector3) -> float: _find(p.x, p.z); return maxf(0.0, _lv - p.y)
+func depth_at(p: Vector3) -> float: _look(p.x, p.z); return maxf(0.0, _lv - p.y)
 func flow_at(p: Vector3) -> Vector3: _find(p.x, p.z); return _dir
 ## Raise the creek for a "high water" day, 0 to 0.4 m. It comes up slowly. The lake stays.
 func raise(metres: float, now := false) -> void:
@@ -72,7 +76,7 @@ func _show_raise() -> void:
 func push(b: RigidBody3D, spots: PackedVector3Array) -> PackedFloat32Array:
 	var out := PackedFloat32Array(); var any := false; var share := b.mass / spots.size(); var com := b.global_transform * b.center_of_mass; var f := -b.global_basis.z; var most: float = rules.most
 	for s in spots:
-		var p := b.global_transform * s; _find(p.x, p.z); var d := minf(_lv - p.y, most)
+		var p := b.global_transform * s; _look(p.x, p.z); var d := minf(_lv - p.y, most)
 		if d <= 0.0: out.append(0.0); continue
 		any = true; out.append(d)
 		var v := b.linear_velocity + b.angular_velocity.cross(p - com) - _dir; var along := f * v.dot(f)
@@ -84,7 +88,7 @@ func push(b: RigidBody3D, spots: PackedVector3Array) -> PackedFloat32Array:
 ## Muddy water in the bottom of the tire pits: "pools" in data/world.json, made by tools/sidegen.py.
 var murk: ShaderMaterial        # map packs draw their water with it too
 func _pools() -> void:
-	var m := ShaderMaterial.new(); m.shader = load("res://shaders/murk.gdshader"); m.set_shader_parameter("heights", world.height_tex)
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/murk.gdshader"); m.set_shader_parameter("heights", world.height_tex); m.set_shader_parameter("N", world.half + 1.0)
 	murk = m
 	for d in world.data.get("pools", []):
 		var c := Vector3(d.pos[0], d.pos[1], d.pos[2]); var w := Vector2(d.way[0], d.way[1]); var p := [c, w, float(d.long) * 0.5, float(d.wide) * 0.5]; var r: float = maxf(p[2], p[3]) + 1.0
@@ -116,7 +120,6 @@ func _draw_water() -> void:
 
 ## Posts at every ford. Green, yellow and red bands stand for the depth in the middle: what is still above the water tells how deep it is.
 func _posts() -> void:
-	var green := TruckModel.mat(Color(0.2, 0.5, 0.25), 0.8); var yellow := TruckModel.mat(Color(0.88, 0.68, 0.12), 0.8); var red := TruckModel.mat(Color(0.75, 0.12, 0.08), 0.8); var white := TruckModel.mat(Color(0.9, 0.89, 0.84), 0.8); var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
 	for f in world.data.get("fords", []):
 		var all := Node3D.new(); var l0: Array = f.lines[0].mid; all.position = Vector3(l0[0], world.height(l0[0], l0[1]), l0[1]); add_child(all)
 		for l in f.lines:
@@ -125,22 +128,9 @@ func _posts() -> void:
 				if depth_at(Vector3(q[0], world.height(q[0], q[1]), q[1])) > 0.05: bed = minf(bed, world.height(q[0], q[1]))
 			for q in l.posts:
 				var n := Vector3(q[0], 0, q[1]) - all.position; var g := world.height(q[0], q[1]); var y := bed - all.position.y
-				TruckModel.rod(all, n * Vector3(1, 0, 1) + Vector3.UP * (minf(g, bed) - all.position.y - 0.4), n * Vector3(1, 0, 1) + Vector3.UP * y, 0.06, white)
-				for b in [[0.0, 0.5, green], [0.5, 0.56, white], [0.56, 1.0, yellow], [1.0, 1.06, white], [1.06, 1.7, red], [1.7, 2.0, white]]: TruckModel.rod(all, n * Vector3(1, 0, 1) + Vector3.UP * (y + b[0]), n * Vector3(1, 0, 1) + Vector3.UP * (y + b[1]), 0.065, b[2])
-				TruckModel.box(all, Vector3(0.24, 0.24, 0.24), n * Vector3(1, 0, 1) + Vector3.UP * (y + 2.08), red if deep else green, Vector3(0, 0.6, 0))
+				Boards.depth_post(all, n, minf(g, bed) - all.position.y - 0.4, y, deep)
 			for e in ["start", "end"]:      # a small board on the way in, from both sides
 				var a := Vector2(l[e][0], l[e][1]); var d := (Vector2(l.mid[0], l.mid[1]) - a).normalized(); var p := a + Vector2(-d.y, d.x) * 4.2; var at := Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Vector3(p.x, world.height(p.x, p.y), p.y) - all.position)
-				var r := TruckModel.rod(all, Vector3(0, -0.5, 0), Vector3(0, 1.5, 0), 0.05, wood); r.transform = at * r.transform; var x := TruckModel.box(all, Vector3(1.25, 0.42, 0.05), Vector3(0, 1.45, 0.03), wood); x.transform = at * x.transform
+				Boards.ford(all, at)
 				var t := Label3D.new(); t.text = "DEEP" if deep else "SHALLOW"; t.font_size = 64; t.pixel_size = 0.0038; t.outline_size = 8; t.modulate = Color(1, 0.55, 0.4) if deep else Color(0.75, 1, 0.7); t.transform = at * Transform3D(Basis.IDENTITY, Vector3(0, 1.45, 0.065)); t.visibility_range_end = 120.0; all.add_child(t)
-		_merge(all, 320.0)
-## Many small parts become one mesh, so a ford costs a handful of draw calls instead of a hundred.
-static func _merge(n: Node3D, seen: float) -> void:
-	var by := {}
-	for c in n.get_children():
-		if not c is MeshInstance3D: continue
-		var m: Material = c.mesh.material
-		if not by.has(m): by[m] = SurfaceTool.new()
-		by[m].append_from(c.mesh, 0, c.transform); c.free()
-	var am := ArrayMesh.new()
-	for m in by: by[m].set_material(m); by[m].commit(am)
-	var i := MeshInstance3D.new(); i.mesh = am; i.visibility_range_end = seen; n.add_child(i)
+		Boards.done(all, 320.0)

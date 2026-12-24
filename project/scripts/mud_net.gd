@@ -34,7 +34,7 @@ func _physics_process(dt: float) -> void:
 	_t += dt
 	if _t >= EVERY and mud.out.size() > 0:
 		_t = 0.0
-		for k in range(0, mud.out.size(), MOST): var b := pack(mud.out.slice(k, k + MOST)); _count(b); _slots.rpc(b)
+		for k in range(0, mud.out.size(), MOST): var b := pack(mud.out.slice(k, k + MOST), mud.world.half); _count(b); _slots.rpc(b)
 		mud.out.clear()
 	var n := mini(_todo.size(), maxi(8, _todo.size() / 12))      # a few on each step, so a full message is no hiccup
 	for i in n: var s: Array = _todo[i]; mud.slot(s[0], s[1], s[2], s[3], s[4], s[5])
@@ -62,24 +62,24 @@ func _exit_tree() -> void:
 func _count(b: PackedByteArray) -> void: sent += b.size(); biggest = maxi(biggest, b.size())
 
 # ---------- slots
-## 7 bytes: 15 + 15 bits place (6 cm steps), 8 bits depth, 6 angle, 4 width, 4 how much it spins (15 is an axle).
-static func pack(l: Array) -> PackedByteArray:
+## 7 bytes: 15 + 15 bits place (6 cm steps), 8 bits depth, 6 angle, 4 width, 4 how much it spins (15 is an axle), 2 + 2 more bits place for a big map.
+static func pack(l: Array, half := World.HALF) -> PackedByteArray:
 	var b := PackedByteArray(); b.resize(l.size() * 7)
 	for i in l.size():
-		var s: Array = l[i]; var v: int = clampi(roundi((s[0] + World.HALF) * 16.0), 0, 32767) | clampi(roundi((s[1] + World.HALF) * 16.0), 0, 32767) << 15 | clampi(roundi(s[2] / Mud.UNIT), 0, 255) << 30 | posmod(roundi(s[4] / TAU * 64.0), 64) << 38 | clampi(roundi((s[3] - 0.08) * 80.0), 0, 15) << 44 | (15 if s[5] < 0.0 else clampi(roundi(s[5] * 14.0), 0, 14)) << 48
+		var s: Array = l[i]; var px := clampi(roundi((s[0] + half) * 16.0), 0, 131071); var pz := clampi(roundi((s[1] + half) * 16.0), 0, 131071); var v: int = (px & 32767) | (pz & 32767) << 15 | (px >> 15) << 52 | (pz >> 15) << 54 | clampi(roundi(s[2] / Mud.UNIT), 0, 255) << 30 | posmod(roundi(s[4] / TAU * 64.0), 64) << 38 | clampi(roundi((s[3] - 0.08) * 80.0), 0, 15) << 44 | (15 if s[5] < 0.0 else clampi(roundi(s[5] * 14.0), 0, 14)) << 48
 		for q in 7: b[i * 7 + q] = v >> (q * 8) & 255
 	return b
-static func unpack(b: PackedByteArray) -> Array:
+static func unpack(b: PackedByteArray, half := World.HALF) -> Array:
 	var l := []
 	for i in b.size() / 7:
 		var v := 0
 		for q in 7: v |= b[i * 7 + q] << (q * 8)
-		var c := v >> 48 & 15; l.append([(v & 32767) / 16.0 - World.HALF, (v >> 15 & 32767) / 16.0 - World.HALF, (v >> 30 & 255) * Mud.UNIT, (v >> 44 & 15) / 80.0 + 0.08, (v >> 38 & 63) / 64.0 * TAU, -1.0 if c == 15 else c / 14.0])
+		var c := v >> 48 & 15; l.append([(v & 32767 | (v >> 52 & 3) << 15) / 16.0 - half, (v >> 15 & 32767 | (v >> 54 & 3) << 15) / 16.0 - half, (v >> 30 & 255) * Mud.UNIT, (v >> 44 & 15) / 80.0 + 0.08, (v >> 38 & 63) / 64.0 * TAU, -1.0 if c == 15 else c / 14.0])
 	return l
 @rpc("any_peer", "call_remote", "reliable", 3)
 func _slots(b: PackedByteArray) -> void:
 	if not net.on or not net.players.has(multiplayer.get_remote_sender_id()) or b.size() > MOST * 7 or b.size() % 7 != 0 or _todo.size() > 4000: return
-	got += b.size(); _todo.append_array(unpack(b))
+	got += b.size(); _todo.append_array(unpack(b, _mud().world.half))
 
 # ---------- what was there before you came
 @rpc("any_peer", "call_remote", "reliable", 3)
@@ -90,7 +90,7 @@ func _want(x: float, z: float) -> void:
 	for k in mud._used:
 		var b: Mud.Block = mud._used[k]; var deep := 0
 		for i in range(b.box.position.y * Mud.W, b.box.end.y * Mud.W, 7): deep = maxi(deep, 128 - b.ruts[i * 4])
-		if deep > 6: l.append([deep * Mud.UNIT / (20.0 + Vector2(k.x * Mud.BLOCK - World.HALF - x, k.y * Mud.BLOCK - World.HALF - z).length()), k])
+		if deep > 6: l.append([deep * Mud.UNIT / (20.0 + Vector2(k.x * Mud.BLOCK - mud.world.half - x, k.y * Mud.BLOCK - mud.world.half - z).length()), k])
 	l.sort(); l.reverse()
 	for q in l.slice(0, SQUARES): _give.append([id, q[1]])
 ## Heights in 2 cm steps, then how worked and which way in coarse steps: that packs into 1 or 2 KB a square.

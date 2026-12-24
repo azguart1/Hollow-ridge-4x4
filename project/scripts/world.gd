@@ -6,9 +6,11 @@ const N := 1024
 const S := 2.0
 const HALF := (N - 1) * S * 0.5
 static var map_folder := ""      # a big map from tools/bigmap.py; empty is the normal map in data/
+static var drawing := true        # a big map is opened for drawing roads and looking around. false: for playing, see big_play.gd
 var half := HALF                 # metres from the middle to the edge
 var fog := 0.0007                # how thick the air is on a clear day
 var bare := false                # a map with only ground, water and trees: no trails, jobs or rocks
+var big := false                 # not the map in data/, but one from a folder: big_world.gd
 var h: PackedFloat32Array
 var splat: Image
 var paths: Image                 # how close the middle of a side trail is: 1 in the middle, 0 from 4 m away. 1 m to a pixel
@@ -51,6 +53,21 @@ func ground_at(p: Vector3) -> Array:
 	return [mu, drag]
 
 func path_at(p: Vector3) -> float: return paths.get_pixel(clampi(int((p.x + HALF + 1.0) * 1.0), 0, 2047), clampi(int((p.z + HALF + 1.0) * 1.0), 0, 2047)).r
+## What the ground looks like here: red is a worn road, green is mud, blue is snow.
+func look_at_ground(p: Vector3) -> Color: return splat.get_pixel(clampi(roundi((p.x + HALF) / S), 0, N - 1), clampi(roundi((p.z + HALF) / S), 0, N - 1))
+func snowy(p: Vector3) -> bool: return p.y > 240.0
+## Trees with their trunk closer than this. Here they are solid, so the physics finds them; a big map only makes them solid close to a truck.
+func trees_at(_p: Vector3, _r: float) -> bool: return false
+# only a big map has these
+func lake_at(_x: float, _z: float) -> float: return -999.0
+func woods(_x: float, _z: float) -> float: return 0.0
+func roads() -> Array: return []
+func mud_map() -> PackedByteArray: return PackedByteArray()
+## Something is about to stand here: make sure there is ground under it.
+func hold(_p: Vector3) -> void: pass
+func loose_stones() -> PackedFloat32Array: return FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array()
+## The ground itself, so a search for things in the way can leave it out.
+func ground_rids() -> Array: return [ground_body.get_rid()] if ground_body else []
 func water_level(p: Vector3) -> float: return river.level_at(p)
 func water_depth(p: Vector3) -> float: return river.depth_at(p)
 
@@ -217,7 +234,7 @@ func _scatter(mesh: Mesh, tf: Array[Transform3D], org: Vector3, m: Material, fro
 	add_child(n)
 
 ## Loose stones all over the map, drawn and made solid by obstacles.gd together with the rock gardens.
-func _rocks() -> void: obstacles.stones(FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array())
+func _rocks() -> void: obstacles.stones(loose_stones())
 
 func _grass() -> void:
 	var g := obstacles.thin(FileAccess.get_file_as_bytes("res://data/grass.bin").to_float32_array(), 4)
@@ -247,7 +264,8 @@ func grass_cell(c: Vector2i) -> void:
 
 func _places() -> void:
 	for l in data.landmarks:
-		var n := Places.make(l.kind); n.position = Vector3(l.pos[0], height(l.pos[0], l.pos[2]) if l.kind != "dock" else l.pos[1], l.pos[2]); n.rotation.y = l.get("rot", fmod(absf(l.pos[0]) * 0.37, TAU)); add_child(n); landmark_nodes.append(n)
+		var at := Transform3D(Basis(Vector3.UP, l.get("rot", fmod(absf(l.pos[0]) * 0.37, TAU))), Vector3(l.pos[0], height(l.pos[0], l.pos[2]) if l.kind != "dock" else l.pos[1], l.pos[2]))
+		var n := Places.make(l.kind, func(x: float, z: float) -> float: var p := at * Vector3(x, 0, z); return height(p.x, p.z) - at.origin.y); n.transform = at; add_child(n); landmark_nodes.append(n)
 	for c in data.crates:
-		var n := Places.make("crate"); n.position = Vector3(c[0], c[1], c[2]); add_child(n); crate_nodes.append(n)
+		var n := Places.make("crate"); n.position = Vector3(c[0], c[1], c[2]); n.basis = Basis(Quaternion(Vector3.UP, normal(c[0], c[2]))) * Basis(Vector3.UP, c[0]); add_child(n); crate_nodes.append(n)
 	var camp := Places.make("garage"); camp.position = Vector3(data.camp[0], data.camp[1], data.camp[2]); add_child(camp); camp_node = camp

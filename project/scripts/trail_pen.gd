@@ -89,7 +89,7 @@ func finish() -> void:
 	main.hud.toast("%s kept: %s" % [RoadPlan.KIND[l.kind].long, RoadPlan.metres(f.long)], "Steepest %d°. You have %d now. %s starts the next one" % [roundi(rad_to_deg(atan(f.top))), n, main.say("P", "D-pad left")], 6.0)
 func throw() -> void:
 	if not on(): return
-	var id: String = line.id; line = {}; ed._back_to(ed.undo_.pop_back() if not ed.undo_.is_empty() else ed.plan.state()); ed._drop_node(id); ed.redo_.clear(); _written(); forget_bit()
+	var id: String = line.id; line = {}; ed._back_to(ed._took(ed.undo_, 0) if not ed.undo_.is_empty() else ed.plan.state()); ed._drop_node(id); ed.redo_.clear(); _written(); forget_bit()
 func wish(s: String) -> void:
 	if s.strip_edges() == "": return
 	var p := _here(); ed.plan.notes.append({"text": s.strip_edges().left(60), "x": ed.plan.inside(p.x), "z": ed.plan.inside(p.y)}); _notes += 1; ed.keep(); main.hud.toast("Noted", s.strip_edges().left(60), 2.5)
@@ -113,7 +113,8 @@ func _process(_dt: float) -> void:
 func _draw() -> void:
 	var f := ThemeDB.fallback_font; var w := size.x
 	if not on():
+		if not main.world.bare: return      # while playing the screen has enough on it; the pause menu says how
 		var s: String = "%s: draw a trail by driving it" % main.say("P", "D-pad left"); draw_string_outline(f, Vector2(w * 0.5 - 300, 84), s, HORIZONTAL_ALIGNMENT_CENTER, 600, 18, 6, Color(0, 0, 0, 0.6)); draw_string(f, Vector2(w * 0.5 - 300, 84), s, HORIZONTAL_ALIGNMENT_CENTER, 600, 18, Hud.INK); return
-	var r := Rect2(w * 0.5 - 200, 62, 400, 62); draw_rect(r, Color(0.05, 0.065, 0.055, 0.8)); draw_circle(r.position + Vector2(24, 24), 8, Color(0.92, 0.2, 0.15, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.005)))
+	var r := Rect2(w * 0.5 - 200, 62 if main.world.bare else 100, 400, 62); draw_rect(r, Color(0.05, 0.065, 0.055, 0.8)); draw_circle(r.position + Vector2(24, 24), 8, Color(0.92, 0.2, 0.15, 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.005)))
 	var up := rad_to_deg(asin(clampf(-main.truck.global_basis.z.y, -1.0, 1.0))); draw_string(f, r.position + Vector2(44, 31), "Drawing: %s" % RoadPlan.metres(_long()), HORIZONTAL_ALIGNMENT_LEFT, 220, 21, Hud.INK)
 	draw_string(f, r.position + Vector2(250, 31), "Slope %d°" % roundi(absf(up)), HORIZONTAL_ALIGNMENT_RIGHT, 134, 21, RoadPlan.tint(tan(deg_to_rad(absf(up))), RoadPlan.KIND.trail)); draw_string(f, r.position + Vector2(44, 53), "%s: finish or note     %s: go back a bit" % [main.say("P", "D-pad left"), main.say("R", "D-pad down")], HORIZONTAL_ALIGNMENT_LEFT, 350, 15, Color(Hud.INK, 0.8))

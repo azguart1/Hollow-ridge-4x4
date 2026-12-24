@@ -45,6 +45,7 @@ func run() -> void:
 	if bot.arg("only") == "gone": await gone(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "together": await together(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "build": await build(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
+	if bot.arg("only") == "kinds": await kinds(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	if bot.arg("only") == "big": await big(); print("MAPEDIT DONE ", fails, " failed"); get_tree().quit(int(fails > 0)); return
 	var start: Dictionary = print_of(true); var W: World = main.world; var money: int = main.save.money
 	ok("no packs, nothing changed", MapPacks.on().is_empty() and not main.packs.awake)
@@ -238,6 +239,21 @@ func playing(snap: Callable) -> void:
 func dab(n: int) -> void:
 	for q in n: ed.brush.paint(0.03)
 	await frames(2)
+
+## The kinds of mud: painted, undone, kept, refused when wrong, and two packs together: -- --mapedit --only=kinds
+func kinds() -> void:
+	var W: World = main.world; var M: Mud = W.mud; var start: Dictionary = print_of(true); var wet0 := M.soups.size(); var home := M.points.size(); await edit(MapPacks.fresh("Kinds")); var L := ed.layer; L.set_bare([[30.0, -58.0, 30.0]]); L.finish()
+	ed.use("mud"); ok("the Mud tool has a row for the kind", ed.ui.rows.any(func(r): return r.name == "Kind" and r.list.size() == Mud.NAMES.size())); var card := func(x: float, z: float) -> String: return ed.depth_info(ground(x, z)).kind
+	ed.opt.mud_size = 6.0; ed.opt.mud_deep = 0.55; ed.opt.mud_kind = "sticky"; await stroke("mud", [[20, -58]], 14); ok("sticky mud is painted", M.place(20, -58).x > 0.9 and M.hole(20, -58) > 0.4 and card.call(20, -58) == "sticky", str(M.place(20, -58)))
+	ed.opt.mud_kind = "puddle"; await stroke("mud", [[42, -58]], 14); var deep: float = W.water_depth(Vector3(42, W.height(42, -58), -58)); ok("a thick puddle fills itself", M.place(42, -58).y > 0.9 and deep > 0.15 and M.thick(42, -58) < M.hole(42, -58) * 0.6, "%.2f m of it stands over the hard ground" % deep)
+	ed.step(true); ok("undo takes it away", M.place(42, -58).y == 0.0 and M.soups.size() == wet0 and M.hole(42, -58) == 0.0); ed.step(false); ok("redo brings it back", M.place(42, -58).y > 0.9 and M.soups.size() > wet0)
+	var P := L.pack(ed.info); var files := MapPacks.to_files(P); var back := MapPacks.parse(files); ok("kept in the pack", back.wrong == "" and back.pack.mud_kinds == P.mud_kinds and P.mud_kinds.size() > 20 and words(back.pack) == words(P), "%s, %d points" % [back.wrong, P.mud_kinds.size()]); ok("such a pack is format 5, others stay as they were", MapPacks.format_of(P) == 5 and words(MapPacks.read("res://maps/penny_loop").pack) == "6e98f15d61d9e497")
+	ed.opt.mud_kind = "mud"; await stroke("mud", [[42, -58]], 14); ok("painting plain mud over it makes it plain", M.place(42, -58).y < 0.05, str(M.place(42, -58)))
+	for bad in [["a name nobody knows", {"quicksand": [[1, 1, 1, 1]]}], ["outside the map", {"sticky": [[1020, 5, 9, 1]]}], ["too much", {"sticky": [[0, 0, 200, 200]]}], ["no list", {"sticky": 4}], ["words", ["sticky"]], ["half a block", {"sticky": [[1, 2]]}]]:
+		var t: Dictionary = JSON.parse_string(files["things.json"].get_string_from_utf8()); t.mud_kinds = bad[1]; var f := files.duplicate(); f["things.json"] = JSON.stringify(t).to_utf8_buffer(); ok("refused: " + bad[0], MapPacks.parse(f).wrong != "", MapPacks.parse(f).wrong)
+	var A: Dictionary = P.duplicate(true); A.id = "aa_one"; var B := MapPacks.fresh("Two"); B.id = "bb_two"; var k: Vector2i = P.mud_kinds.keys()[0]; B.mud_kinds = {k: 5}; var T := PackCombine.in_order([A, B]); var sp := PackCombine.look(T); ok("two packs that want another kind in one spot are found", sp.size() == 1 and "mud" in sp[0].what, str(sp.size()))
+	if sp.size() == 1: ok("and the one that is kept wins", PackCombine.make(T, sp, [0]).pack.mud_kinds.get(k) == A.mud_kinds[k] and PackCombine.make(T, sp, [1]).pack.mud_kinds.get(k) == 5)
+	ed.leave(); await wait(3); ok("leaving puts the map back", M.points.size() == home and M.soups.size() == wet0 and differ(start, print_of(true)) in ["", "logs", "solid", "solid, logs"], differ(start, print_of(true)))
 
 ## How a plain truck does in mud of every depth. The words in the editor's legend come from this: -- --mapedit --only=sink
 func sink() -> void:

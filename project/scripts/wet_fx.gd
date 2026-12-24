@@ -81,6 +81,9 @@ func _process(dt: float) -> void:
 			looks[t] = Look.new()
 			if not t.tree_exiting.is_connected(bare.bind(t)): t.tree_exiting.connect(bare.bind(t))
 		_dress(t, looks[t], dt)
+	if not main.world.mud.soups.is_empty():      # trailers part the soup too
+		for tr in [main.net.haul.mine] + main.net.haul.rigs.values().map(func(r): return r.trailer):
+			if tr: for f in tr.wheels: var at: Vector3 = tr.global_transform * (f.at - Vector3.UP * (f.length + tr.radius)); if main.world.mud.filled(at.x, at.z, -999.0) > at.y + 0.03: main.world.mud.soup.dip(f, at, 0.8)
 	_draw_foam(dt)
 	if main.state == "play": _own(dt)
 func _forget(t) -> void:
@@ -92,17 +95,23 @@ func _forget(t) -> void:
 func _dress(t: Truck, l: Look, dt: float) -> void:
 	var river: River = main.world.river; var v := t.last_vel if t.freeze else t.linear_velocity; var speed := v.length()
 	var muddy := 0.0; var deep := 0.0; var throw := 0.0; var clods := PackedVector3Array(); var spray := PackedVector3Array(); var into := t.global_transform.affine_inverse()
-	var chunks := PackedVector3Array(); var slop := PackedVector3Array(); var lost := PackedVector3Array(); var mud: Mud = main.world.mud; var fling := 0.0; var turns := 0.0; var bog := 0.0; var clog := 0.0
+	var chunks := PackedVector3Array(); var slop := PackedVector3Array(); var lost := PackedVector3Array(); var mud: Mud = main.world.mud; var fling := 0.0; var turns := 0.0; var bog := 0.0; var clog := 0.0; var soupy := 0.0; var brown := 0.0
 	for w in t.wheels:
 		var at := t.global_transform * (w.hard - Vector3.UP * w.length); var low := Vector3(at.x, at.y - t.radius, at.z); var spin := absf(w.spin) * t.radius
 		if t.freeze:
 			w.water = river.depth_at(low); var m := mud.depth_at(low); w.mud = m; w.sink = clampf(main.world.height(low.x, low.z) + m - low.y, 0.0, m) if m > 0.0 else 0.0; spin = maxf(spin, speed); w.churn = clampf((spin - speed - 1.0) / 5.0, 0.0, 1.0)
 			if m > 0.0: w.soil = mud.soil(m, low.x, low.z, w.water)
+			w.own = mud.place(low.x, low.z)
 			w.clog = clampf(w.clog + (0.4 if w.sink > 0.05 else -0.5) * dt, 0.0, 1.0)
 		deep = maxf(deep, w.water); clog += w.clog * 0.25
+		if w.water > 0.03 and w.own.y + w.own.z > 0.1:
+			mud.soup.dip(w, low, 1.0 if spin > 0.5 or w.own.y > 0.1 else 0.3); soupy = maxf(soupy, w.own.y); brown = maxf(brown, w.own.y + w.own.z)
+			if w.own.y > 0.3 and maxf(speed, spin) > 0.8:      # soup clings and flies in gobs
+				var tail := into * (low + Vector3.UP * minf(w.water + 0.05, t.radius)) + Vector3(0, 0, t.radius * 0.6 * (signf(w.spin) if absf(w.spin) > 0.5 else 1.0)); slop.append(tail); clods.append(tail); muddy = maxf(muddy, 0.14 * w.own.y); throw = maxf(throw, maxf(spin, speed)); turns += signf(w.spin) if absf(w.spin) > 0.5 else 0.0
+				if spin > 4.0: chunks.append(tail); fling = maxf(fling, spin)
 		if w.water > 0.06: spray.append(into * (low + Vector3.UP * minf(w.water, t.radius)))
 		elif w.sink > 0.03 and (t.freeze or w.grounded) and maxf(speed, spin) > 1.2:
-			muddy = maxf(muddy, w.sink); throw = maxf(throw, maxf(spin, speed)); bog = maxf(bog, w.soil.z); turns += signf(w.spin) if absf(w.spin) > 0.5 else 0.0
+			muddy = maxf(muddy, w.sink); throw = maxf(throw, maxf(spin, speed)); bog = maxf(bog, maxf(w.soil.z, w.own.x)); turns += signf(w.spin) if absf(w.spin) > 0.5 else 0.0
 			var tail := into * low + Vector3(0, 0.1 + w.sink * 0.8, t.radius * 0.75 * (signf(w.spin) if absf(w.spin) > 0.5 else 1.0))      # it leaves the tire at the back, at the top of the mud
 			clods.append(tail)
 			if w.churn > 0.15 or spin > 5.0: chunks.append(tail); chunks.append(tail + Vector3(0.1, 0.12, 0)); fling = maxf(fling, spin)
@@ -111,7 +120,7 @@ func _dress(t: Truck, l: Look, dt: float) -> void:
 	# dirt goes on in mud and comes off in water, or slowly in the rain
 	var gain := muddy * clampf(throw / 6.0, 0.0, 1.5) * dt
 	l.cake = lerpf(l.cake, clog * l.wheels, 1.0 - exp(-dt * 3.0)); l.dirt = clampf(l.dirt + gain * 0.4, 0.0, 1.0); l.wheels = clampf(l.wheels + gain * 6.0, 0.0, 1.0)
-	if deep > 0.1: var wash := dt * (0.05 + minf(speed, 6.0) * 0.035) * clampf(deep * 1.6, 0.0, 1.6); l.wheels = maxf(0.0, l.wheels - wash * 2.5); l.dirt = maxf(0.0, l.dirt - wash * clampf(deep - 0.15, 0.0, 1.0) * 1.6)
+	if deep > 0.1: var wash := dt * (0.05 + minf(speed, 6.0) * 0.035) * clampf(deep * 1.6, 0.0, 1.6) * (1.0 - soupy) * (1.0 - 0.6 * brown); l.wheels = maxf(0.0, l.wheels - wash * 2.5); l.dirt = maxf(0.0, l.dirt - wash * clampf(deep - 0.15, 0.0, 1.0) * 1.6)
 	l.dirt = maxf(0.0, l.dirt - dt * 0.006 * main.world.weather.falling)
 	l.gloss = maxf(maxf(l.gloss - dt / 25.0, clampf(muddy * 8.0, 0.0, 1.0)), main.world.weather.falling)
 	_paint(t, l)
@@ -122,13 +131,14 @@ func _dress(t: Truck, l: Look, dt: float) -> void:
 	_emit(t, l, "slop", slop, slop.size() > 0 and throw > 1.8, out, throw)
 	for k in ["clods", "chunks", "slop"]: if l.fx.has(k): (l.fx[k].mesh.material as ShaderMaterial).set_shader_parameter("tint", (CLAY if k != "slop" else SOUP).lerp(BOG if k != "slop" else Color(0.1, 0.075, 0.05, 0.5), bog))
 	_emit(t, l, "spray", spray, spray.size() > 0 and maxf(speed, _spin(t)) > 1.6, back)
+	if l.fx.has("spray"): (l.fx.spray.mesh.material as ShaderMaterial).set_shader_parameter("tint", Color(0.86, 0.9, 0.9, 0.42).lerp(Color(0.42, 0.31, 0.2, 0.5), brown).lerp(Color(0.2, 0.145, 0.09, 0.75), soupy))
 	if deep > 0.55: l.drip = 6.0; l.steam = 7.0 if t.rpm > 1000.0 else l.steam
 	elif deep < 0.1: l.drip -= dt; l.steam -= dt
 	_emit(t, l, "drips", PackedVector3Array([Vector3(-0.8, -0.1, 0.9), Vector3(0.8, -0.1, 0.9), Vector3(-0.8, -0.1, -0.9), Vector3(0.8, -0.1, -0.9), Vector3(0, -0.15, 1.9), Vector3(0.5, -0.15, -1.6)]), deep < 0.1 and l.drip > 0.0, 0.0)
 	_emit(t, l, "steam", PackedVector3Array([Vector3(-0.4, 0.75, -t.spec.base * 0.5), Vector3(0.4, 0.75, -t.spec.base * 0.5), Vector3(0, 0.7, -t.spec.base * 0.5 - 0.4)]), deep < 0.5 and l.steam > 0.0 and l.steam < 6.9, 0.0)
 	_bow(t, l, v, deep, dt)
 	# foam patches left behind on the water
-	if deep > 0.1 and (speed > 0.9 or _spin(t) > 3.0) and (t.global_position.distance_to(l.foam_at) > 0.45 or randf() < dt * 5.0):
+	if deep > 0.1 and brown < 0.3 and (speed > 0.9 or _spin(t) > 3.0) and (t.global_position.distance_to(l.foam_at) > 0.45 or randf() < dt * 5.0):
 		l.foam_at = t.global_position
 		for w in t.wheels:
 			if w.water < 0.08 or randf() < 0.35: continue
@@ -213,7 +223,7 @@ func _draw_foam(dt: float) -> void:
 	var n := 0; var river: River = main.world.river
 	for b in _bits:
 		if b[1] >= b[2]: continue
-		b[1] += dt; var k: float = b[1] / b[2]; river._find(b[0].x, b[0].z)
+		b[1] += dt; var k: float = b[1] / b[2]; river._look(b[0].x, b[0].z)
 		if river._lv < -900.0: b[1] = 9.0; continue
 		b[0] += river._dir * dt * 0.8; var s: float = b[3] * (0.6 + 1.7 * sqrt(k))
 		_foam.set_instance_transform(n, Transform3D(Basis(Vector3.UP, b[2] * 40.0).scaled(Vector3(s, 1, s)), Vector3(b[0].x, river._lv + 0.015, b[0].z))); _foam.set_instance_custom_data(n, Color(k, b[2], 0, 0)); n += 1

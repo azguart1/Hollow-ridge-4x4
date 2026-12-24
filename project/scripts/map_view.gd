@@ -8,7 +8,7 @@ func to(p: Vector3) -> Vector2:
 	var r := _r(); return r.position + Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2) * r.size
 var aim := Vector2(0.5, 0.5)     # the controller's crosshair, 0 to 1 across the map
 func _ready() -> void:
-	tex = load("res://data/map.png") if not main.world.bare else main.world.map_picture()
+	tex = load("res://data/map.png") if not main.world.big else main.world.map_picture()
 	var p: Vector3 = main.truck.global_position; aim = Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2); texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 func _process(dt: float) -> void:
 	if main.using_pad:
@@ -39,6 +39,7 @@ func _draw() -> void:
 	var r := _r(); draw_texture_rect(tex, r, false); draw_rect(r, Color(0.8, 0.7, 0.5), false, 3)
 	var d: Dictionary = main.world.data; var camp := to(Vector3(d.camp[0], 0, d.camp[2])); draw_rect(Rect2(camp - Vector2(7, 7), Vector2(14, 14)), Color(1, 0.75, 0.3))
 	if main.world.bare: t(camp + Vector2(12, 6), "Camp"); _plain(r); return
+	if main.world.big: _roads()
 	_trails()
 	for i in d.trails.size(): number(to(main.starts[i]), i)
 	for l in d.landmarks:
@@ -55,7 +56,7 @@ func _draw() -> void:
 		var c := r.position + aim * r.size
 		for w in [[7.0, Color(0, 0, 0, 0.8)], [3.0, Color.WHITE]]:
 			for d2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]: draw_line(c + d2 * 7, c + d2 * 22, w[1], w[0])
-	var x := r.end.x + 34; t(Vector2(x, 62), "Hollow Ridge", 32, Color(1, 0.86, 0.6)); var y := 96
+	var x := r.end.x + 34; t(Vector2(x, 62), "Hollow Ridge" if not main.world.big else "Big map", 32, Color(1, 0.86, 0.6)); var y := 96
 	for i in d.trails.size():
 		var medal := int(main.save.trails.get(d.trails[i].name, {}).get("medal", 0)); number(Vector2(x + 9, y - 6), i)
 		t(Vector2(x + 28, y), d.trails[i].name, 18); t(Vector2(x + 190, y), "★".repeat(int(d.trails[i].stars)), 15, Color(1, 0.7, 0.35)); t(Vector2(x + 262, y), _ways_left(i) if medal == 0 else "%s   %s" % [["", "Bronze", "Silver", "Gold"][medal], _ways_left(i)], 16, Color(0.75, 0.9, 0.6)); y += 27
@@ -63,14 +64,30 @@ func _draw() -> void:
 	for j in J.open():
 		var L: JobType = J.of(j); var mine: bool = j.id == J.tracked; var hot: bool = over == j.id; var c: Color = L.def.color
 		if mine or hot: draw_rect(Rect2(x - 8, y - 20, r.position.x + size.x - x - 60, 46), Color(c, 0.2 if mine else 0.1))
-		badge(Vector2(x + 9, y - 5), L, 10.0); t(Vector2(x + 28, y), L.title(j), 18, Color.WHITE if mine or hot else Color(0.97, 0.94, 0.86)); t(Vector2(x + 28, y + 19), "$%d   %d m   %s" % [J.quote(j), roundi(Jobs.flat(L.spot(j), main.truck.global_position)), L.about(j)], 14, Color(c.lerp(Color.WHITE, 0.35), 0.95)); y += 49
+		badge(Vector2(x + 9, y - 5), L, 10.0); t(Vector2(x + 28, y), L.title(j), 18, Color.WHITE if mine or hot else Color(0.97, 0.94, 0.86)); t(Vector2(x + 28, y + 19), "$%d   %s   %s" % [J.quote(j), _far(Jobs.flat(L.spot(j), main.truck.global_position)), L.about(j)], 14, Color(c.lerp(Color.WHITE, 0.35), 0.95)); y += 49
 	if J.open().is_empty(): t(Vector2(x, y), "Quiet for now. Something will come up", 17, Color(0.8, 0.8, 0.75)); y += 30
 	var foot := r.end.y - 72
 	if main.using_pad: t(Vector2(x, foot - 24), "Left stick: move", 16)
 	var kx := x      # what the colours mean
-	for k in 3: draw_line(Vector2(kx, foot + 67), Vector2(kx + 22, foot + 67), PLAIN[[1, 2, 3][k]], 5.0); t(Vector2(kx + 29, foot + 72), ["Easy", "Medium", "Hard"][k], 15); kx += 105
+	for k in 3 if d.trails.size() + main.side.list.size() > 0 else 0: draw_line(Vector2(kx, foot + 67), Vector2(kx + 22, foot + 67), PLAIN[[1, 2, 3][k]], 5.0); t(Vector2(kx + 29, foot + 72), ["Easy", "Medium", "Hard"][k], 15); kx += 105
 	if jumping: t(Vector2(x, foot), "%s: teleport there" % main.say("Click", "A"), 20, Color(1, 0.7, 0.35)); t(Vector2(x, foot + 24), "%s: close" % main.say("M or Esc", "B"), 16); return
-	t(Vector2(x, foot), "%s: follow an objective or a trail, or set a marker" % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d     Side trails done: %d of %d" % [main.save.found.size(), d.landmarks.size(), main.side.count(), main.side.list.size()], 16, Color(0.6, 0.95, 1))
+	t(Vector2(x, foot), ("%s: follow an objective or a trail, or set a marker" if main.side.list.size() + d.trails.size() > 0 else "%s: follow an objective, or set a marker") % main.say("Click", "A"), 16); t(Vector2(x, foot + 24), "%s: clear    %s: close" % [main.say("Right click", "X"), main.say("M or Esc", "B")], 16); t(Vector2(x, foot + 48), "Places found: %d of %d" % [main.save.found.size(), d.landmarks.size()] + ("     Side trails done: %d of %d" % [main.side.count(), main.side.list.size()] if main.side.list.size() > 0 else ""), 16, Color(0.6, 0.95, 1))
+func _far(m: float) -> String: return "%d m" % roundi(m) if not main.world.big or m < 1000.0 else "%.1f km" % (m / 1000.0)
+## The roads of a big map, one plain color, and the names of its regions, quietly.
+const ROADS := ["highway", "dirt"]
+var _road_lines := []
+var _road_for := Rect2()
+func _roads() -> void:
+	if _road_for != _r():
+		_road_for = _r(); _road_lines = []
+		for r in main.world.roads():
+			if not r.kind in ROADS: continue      # a finished trail is a road too, and is drawn with the trails
+			var l := PackedVector2Array()
+			for k in range(0, r.pts.size(), 4): l.append(to(Vector3(r.pts[k][0], 0, r.pts[k][2])))
+			l.append(to(Vector3(r.pts[-1][0], 0, r.pts[-1][2]))); _road_lines.append([l, 1.0 if r.kind == "highway" else 0.0])
+	for l in _road_lines: draw_polyline(l[0], Color(0.1, 0.08, 0.05, 0.6), 4.0 + l[1], true)
+	for l in _road_lines: draw_polyline(l[0], Color(0.93, 0.87, 0.72), 2.0 + l[1], true)
+	for g in main.world.info.regions: var p := to(Vector3(g.at[0], 0, g.at[1])); t(p - Vector2(ThemeDB.fallback_font.get_string_size(g.name, 0, -1, 14).x * 0.5, 0), g.name, 14, Color(0.97, 0.94, 0.86, 0.6))
 ## A bare map: only the names of the places and what can be done here.
 func _plain(r: Rect2) -> void:
 	for g in main.world.info.regions: var p := to(Vector3(g.at[0], 0, g.at[1])); t(p - Vector2(ThemeDB.fallback_font.get_string_size(g.name, 0, -1, 17).x * 0.5, 0), g.name, 17)

@@ -34,6 +34,7 @@ static func look(packs: Array) -> Array:
 					if u == v: continue
 					for q in 256: if u[q] != 0 and v[q] != 0 and u[q] != v[q]: mark.call(Vector2i((k.x * 16 + q % 16) / SQ, (k.y * 16 + q / 16) / SQ), part, a, b)
 			for k in packs[a].water: if packs[b].water.has(k) and packs[b].water[k] != packs[a].water[k]: mark.call(k / SQ, "water", a, b)
+			for k in packs[a].get("mud_kinds", {}): if packs[b].get("mud_kinds", {}).get(k, packs[a].mud_kinds[k]) != packs[a].mud_kinds[k]: mark.call(k / SQ, "mud", a, b)
 			for c in grid[a]:
 				for o in grid[a][c]:
 					var wide := ceili((CLOSE + _reach(o) + (REACH if big[b] else 0.0)) / 4.0)      # buildings are in the way of more
@@ -88,13 +89,14 @@ static func make(packs: Array, spots: Array, keep: Array, name_ := "") -> Dictio
 		for c in p.clear: if not out.clear.has(c): out.clear.append(c.duplicate())
 		var dry := _ponds(p.water, gone)
 		for k in p.water: if not dry.has(k): out.water[k] = p.water[k]
+		for k in p.get("mud_kinds", {}): if not gone.has(k / SQ): out.mud_kinds[k] = p.mud_kinds[k]
 	for part in [["ground", MapPacks.HIGH], ["mud", 255]]:
 		for k in out[part[0]].keys():
 			var v: PackedInt32Array = out[part[0]][k]; var any := false
 			for q in 256: v[q] = clampi(v[q], -part[1], part[1]); any = any or v[q] != 0
 			if any: out[part[0]][k] = v
 			else: out[part[0]].erase(k)
-	var n := {"trail": out.trails.size(), "clear": out.clear.size(), "gone": out.gone.size(), "water": out.water.size(), "ground": out.ground.size(), "mud": MapPacks.mud_squares(out)}
+	var n := {"trail": out.trails.size(), "clear": out.clear.size(), "gone": out.gone.size(), "water": out.water.size(), "ground": out.ground.size(), "mud": MapPacks.mud_squares(out), "mud_kind": out.mud_kinds.size()}
 	for o in out.things: n[o.k] = n.get(o.k, 0) + 1
 	for k in n:
 		if n[k] <= MapPacks.LIMITS[k]: continue

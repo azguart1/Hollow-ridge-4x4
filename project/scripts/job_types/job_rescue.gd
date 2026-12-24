@@ -47,9 +47,9 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 		var near := jobs.stops.keys(); near.sort_custom(func(a, b): return Jobs.flat(jobs.stops[a].at, p) < Jobs.flat(jobs.stops[b].at, p))
 		for id in near:
 			var d: float = Jobs.flat(jobs.stops[id].at, p)
-			if best.size() < 2 and d > def.home[0] and d < def.home[1]: var m := metres(p, jobs.stops[id].at); if m > def.home[0] and m < def.home[1]: best.append([m, id])
+			if best.size() < 2 and d > def.home[0] and d < def.home[1]: var way := jobs.ground.route(p, jobs.stops[id].at); var m := Ground.length(way); if m > def.home[0] and m < def.home[1]: best.append([jobs.ground.secs(way), id])
 		if best.is_empty(): return {}
-		var b: Array = best[rng.randi() % best.size()]; out.to = Jobs.arr(jobs.stops[b[1]].at); out.dest = b[1]; out.par += b[0] / Pay.D.par.tow_speed / 60.0
+		var b: Array = best[rng.randi() % best.size()]; out.to = Jobs.arr(jobs.stops[b[1]].at); out.dest = b[1]; out.par += b[0] * Pay.D.par.speed / Pay.D.par.tow_speed / 60.0
 	var yaw := rng.randf() * TAU; var n: Vector3 = main.world.normal(p.x, p.z); var basis_ := Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, yaw)
 	var y := 0.95
 	if k.start == "rolled": var roof := rng.randf() < 0.35; basis_ = basis_ * Basis(Vector3.BACK, PI if roof else PI * 0.5 * (1 if rng.randf() < 0.5 else -1)); y = 1.5

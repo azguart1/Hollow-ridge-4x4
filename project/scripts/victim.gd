@@ -25,14 +25,14 @@ func take_over() -> void:      # the host is gone, so it is ours now
 	ours = true; freeze_mode = RigidBody3D.FREEZE_MODE_STATIC; collision_layer = 2; collision_mask = 1 | 2 | 8; wake()
 func pose() -> Array: var q := global_basis.get_rotation_quaternion(); var p := global_position; return [snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001), snappedf(q.x, 0.0001), snappedf(q.y, 0.0001), snappedf(q.z, 0.0001), snappedf(q.w, 0.0001)]
 func to_pose(a: Array) -> void:
-	var x := Transform3D(Basis(Quaternion(a[3], a[4], a[5], a[6]).normalized()), Vector3(a[0], a[1], a[2])); global_transform = x; _was = x.origin; last_vel = Vector3.ZERO; turn = Vector3.ZERO; reset_physics_interpolation()
+	var x := Transform3D(Basis(Quaternion(a[3], a[4], a[5], a[6]).normalized()), Vector3(a[0], a[1], a[2])); jobs.main.world.hold(x.origin); global_transform = x; _was = x.origin; last_vel = Vector3.ZERO; turn = Vector3.ZERO; reset_physics_interpolation()
 	if ours: move_to = x; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; settle = 1.0; wake()
 func hurt(_amount: float) -> void: pass      # it has been through enough
 func stalled() -> bool: return blown and not fixed or super.stalled()
 func awake() -> bool: return ours and not freeze or riding
 func wake() -> void:
 	quiet_for = 0.0
-	if ours and freeze and not riding: freeze = false; last_vel = Vector3.ZERO; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; settle = 1.0
+	if ours and freeze and not riding: jobs.main.world.hold(global_position); freeze = false; last_vel = Vector3.ZERO; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; settle = 1.0
 func state() -> PackedFloat32Array:
 	var q := global_basis.get_rotation_quaternion(); var p := global_position; var v := Vector3.ZERO if freeze else linear_velocity; var a := Vector3.ZERO if freeze else angular_velocity
 	return PackedFloat32Array([vic, p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, a.x, a.y, a.z, wheels[0].length, wheels[1].length, wheels[2].length, wheels[3].length, steer_now])

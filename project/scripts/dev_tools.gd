@@ -21,7 +21,7 @@ static func show(m: Menu) -> void:
 	m._btn(v, "Back to where I was", func(): back(main); m.shut(), not _was.is_empty())
 	m._btn(v, "Close", m.shut)
 	var r := m._col(560, 48, 980); m._label(r, "Teleport to", 30, Color(1, 0.7, 0.35)); h = HBoxContainer.new(); h.add_theme_constant_override("separation", 8); r.add_child(h)
-	for k in 3: var b := m._btn(h, ["Roads" if main.world.bare else "Trails", "Side trails", "Places"][k], func(): _all = k; show(m)); if k == _all: b.add_theme_color_override("font_color", Color(1, 0.7, 0.35))
+	for k in 3: var b := m._btn(h, ["Roads" if main.world.big else "Trails", "Side trails", "Places"][k], func(): _all = k; show(m)); if k == _all: b.add_theme_color_override("font_color", Color(1, 0.7, 0.35))
 	var s := ScrollContainer.new(); s.custom_minimum_size = Vector2(960, 700); s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; s.follow_focus = true; r.add_child(s); var l := GridContainer.new(); l.columns = 2; l.add_theme_constant_override("h_separation", 22); l.add_theme_constant_override("v_separation", 6); s.add_child(l)
 	for q in spots(main, _all):
 		var row := HBoxContainer.new(); row.custom_minimum_size.x = 455; row.add_theme_constant_override("separation", 6); l.add_child(row)
@@ -45,11 +45,12 @@ static func _camp(main: Node) -> Vector3: var c: Array = main.world.data.camp; r
 ## What the page lists: [{name, tag, go: [[button, place, which way]]}].
 static func spots(main: Node, which: int) -> Array:
 	var W: Dictionary = main.world.data; var out := []
-	if main.world.bare:      # the big map: its roads, and its regions
+	if main.world.big and which != 1:      # the big map: its roads, and its regions and places
 		if which == 0: for r in main.world.info.get("roads", []): var a: Array = r.pts[0]; var b: Array = r.pts[-1]; out.append({"name": r.name, "tag": -1, "go": [["Start", Vector3(a[0], a[1], a[2]), 0.0], ["End", Vector3(b[0], b[1], b[2]), 0.0]]})
 		if which == 2: for r in main.world.info.regions: out.append({"name": r.name, "tag": -1, "go": [["Go", Vector3(r.at[0], 0, r.at[1]), 0.0]]})
-		return out
+		if which == 0 or W.landmarks.is_empty(): return out
 	if which == 2:
+		if main.net and not main.net.on or MapPacks.on().has(YARD): out.append({"name": "Mud test yard", "tag": -1, "go": [["Go", YARD_AT, PI]]})      # it is a map pack, switched on by going there
 		for q in W.landmarks: out.append({"name": q.name, "tag": -1, "go": [["Go", Vector3(q.pos[0], q.pos[1], q.pos[2]), 0.0]]})
 		return out
 	for t in (W.trails if which == 0 else main.side.list):
@@ -65,9 +66,17 @@ static func on_map(m: Menu) -> void: m.show_map(); m.map_rect.jumping = true
 static func jump(main: Node, p: Vector3, yaw: float, on_trail := false) -> void:
 	if main.net.haul.riding(): main.hud.toast("You are strapped on a trailer", "Get off it first"); return
 	if main.trail >= 0 or main.net.in_run(): main.quit_trail()
+	if p == YARD_AT and not yard(main): main.hud.toast("That did not work", "The mud yard pack is missing"); return
 	_was = [main.truck.global_position, main.truck.global_rotation.y]
-	if main.world.bare: main.look.jump(p.x, p.z); return
+	if main.world.big: main.look.jump(p.x, p.z); return
 	_stand(main, good(main, p, on_trail), yaw); main.hud.toast("Teleported", "")
+## Six pits next to each other behind camp, one for each kind of mud: maps/mud_yard. It stays until it is switched off on the Map editor page.
+const YARD := "mud_yard"
+const YARD_AT := Vector3(21, 17, -86)
+static func yard(main: Node) -> bool:
+	if MapPacks.on().has(YARD): return true
+	if main.net.on or MapPacks.dir_of(YARD) == "": return false
+	MapPacks.set_on("penny_loop", false); MapPacks.set_on(YARD, true); main.packs.play(); return main.packs.awake      # Penny Loop lies in the same field
 static func back(main: Node) -> void: if not _was.is_empty(): jump(main, _was[0], _was[1])
 static func _stand(main: Node, p: Vector3, yaw: float) -> void:
 	var t: Truck = main.truck; var q := Vector3(p.x, maxf(main.world.height(p.x, p.z), p.y - 1.0) + 1.2, p.z); t.place(q, yaw, main.world.normal(p.x, p.z)); main.cam_pos = q + Vector3(sin(yaw), 0, cos(yaw)) * 8.0 + Vector3.UP * 3.0; main.cam_look = q; main.cam_yaw = 0.0

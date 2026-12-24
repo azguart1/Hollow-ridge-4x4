@@ -23,6 +23,8 @@ var hs: PackedFloat32Array      # height / 2: what the solid shape wants
 var dq: PackedInt32Array
 var dm: PackedInt32Array
 var water := {}                 # 2 m square -> how high the water stands there
+var mud_kinds := {}             # point of the ground -> what kind of mud it is (Mud.NAMES), where a pack asks for one
+var their_kinds := {}
 var things := {}                # number -> thing, as in things.json
 var bare: Array = []            # circles without trees: [x, z, radius]
 var gone := {}                  # things of the map that are taken away: name -> [kind, type, x, z]. See map_own.gd
@@ -70,6 +72,7 @@ func add_packs(packs: Array) -> void:
 	for p in packs:
 		sum_up(p, dq, dm)
 		for k in p.mud: _mud_zones[k] = true
+		mud_kinds.merge(p.get("mud_kinds", {}), true)
 		for k in p.ground.keys() + p.mud.keys(): touch(Rect2i(k * 16, Vector2i(16, 16)))
 		for k in p.water: if water.size() < MapPacks.LIMITS.water * 2: water[k] = p.water[k]; touch(Rect2i(k, Vector2i(2, 2)))
 	limit(dq, dm, packs)
@@ -131,6 +134,8 @@ func show_theirs(packs: Array, show_ := true) -> void:
 	set_bare(bare, []); their_water = {}; their_edges = {}
 	for p in theirs + packs:
 		for k in p.ground.keys() + p.mud.keys(): touch(Rect2i(k * 16, Vector2i(16, 16))); _mud_zones[k] = true
+	their_kinds = {}
+	for p in packs: their_kinds.merge(p.get("mud_kinds", {}), true)
 	theirs = packs; h0 = h00.duplicate(); b0 = b00.duplicate(); oq = PackedInt32Array(); var circles := []
 	if packs.size() > 0:
 		oq.resize(N * N); var om := PackedInt32Array(); om.resize(N * N); var s := mud.step; var f := mud.full / 255.0; var zones := {}
@@ -179,11 +184,11 @@ func clear() -> void:
 	set_bare([], []); set_gone({}, {})
 	for k in water: touch(Rect2i(k, Vector2i(2, 2)))
 	for k in _zones: touch(Rect2i(k * 16, Vector2i(16, 16)))
-	dq.fill(0); dm.fill(0); water.clear(); _all_ground(); _zones.clear(); _mud_zones.clear(); fill_water(); draw_trails(); finish(); tile(false); river.pools = _pools0; obs._cells = _cells0; world.paths = _paths0
+	dq.fill(0); dm.fill(0); water.clear(); mud_kinds.clear(); _all_ground(); _zones.clear(); _mud_zones.clear(); fill_water(); draw_trails(); finish(); tile(false); river.pools = _pools0; obs._cells = _cells0; world.paths = _paths0
 	for m in world.mats: m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("paths", load("res://data/paths.png"))
 	mud.splat_tex = load("res://data/splat.png")
 	for m in mud.mats: m.set_shader_parameter("splat", mud.splat_tex)
-	awake = false
+	mud.set_places({}); awake = false
 ## Objectives read the height of the ground in the background. Nothing may change while they do.
 func _hush() -> void:
 	var j: Jobs = main.jobs; j.ground.cancel()
@@ -268,7 +273,8 @@ func _fit_boxes() -> void:      # the box each piece of ground is drawn in
 		for i in world.ground_tiles[k.y * 16 + k.x]: i.custom_aabb = AABB(Vector3(0, lo - 15, 0), Vector3(128, hi - lo + 30, 128))
 	_boxes.clear()
 ## Mud: new squares where there is some now, none where it went, and what the wheels feel. `r` in points of the ground.
-func _show_mud() -> void: world.splat = Image.create_from_data(N, N, false, world.splat.get_format(), mud.bytes); _splat_tex.update(world.splat)
+func _show_mud() -> void: world.splat = Image.create_from_data(N, N, false, world.splat.get_format(), mud.bytes); _splat_tex.update(world.splat); show_kinds()
+func show_kinds() -> void: mud.set_places(their_kinds.merged(mud_kinds, true) if not their_kinds.is_empty() else mud_kinds)
 func wet_ground(r: Rect2i, show_ := true) -> void:
 	r = r.intersection(Rect2i(0, 0, N, N)); var b := mud.bytes; mud.bytes = PackedByteArray(); var s := mud.step
 	for z in range(r.position.y, r.end.y):
@@ -466,9 +472,7 @@ func _list_trees() -> void:
 static func sign_of(o: Dictionary, signs: TrailSigns) -> Node3D: return PlankSign.build(o, signs) if o.has("planks") else sign_board(o.text)
 ## A wooden board on two posts, like the ones at the playgrounds.
 static func sign_board(text: String) -> Node3D:
-	var n := Node3D.new(); var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
-	for x in [-1.0, 1.0]: TruckModel.rod(n, Vector3(x, -0.6, 0), Vector3(x, 2.3, 0), 0.08, wood)
-	TruckModel.box(n, Vector3(2.7, 0.95, 0.1), Vector3(0, 1.8, 0), wood)
+	var n := Node3D.new(); Boards.big(n, 0.95, 1.8, 2.3)
 	for s in [1.0, -1.0]: var l := Label3D.new(); l.text = text; l.font_size = 72 if text.length() < 34 else 52; l.pixel_size = 0.0042; l.outline_size = 10; l.modulate = Color(1, 0.9, 0.68); l.width = 2.55 / l.pixel_size; l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.line_spacing = -12.0; l.position = Vector3(0, 1.8, 0.07 * s); l.rotation.y = 0.0 if s > 0 else PI; n.add_child(l)
 	for x in n.get_children(): if x is GeometryInstance3D: x.visibility_range_end = 220.0
 	return n
@@ -627,7 +631,7 @@ func _show_grass(c: Vector2i) -> void: for n in world.grass_nodes[c]: n.visible 
 func _grass_square(c: Vector2i) -> void: world.grass_cell(c); if mud.depth_view: _show_grass(c)
 ## The pack as it is in the map now, ready to be written. `info` gives id, name, author and about.
 func pack(info: Dictionary) -> Dictionary:
-	var p := info.duplicate(); var ks := things.keys(); ks.sort(); p.things = ks.map(func(k): return things[k].duplicate(true)); ks = trails.keys(); ks.sort(); p.trails = ks.map(func(k): return trails[k].duplicate(true)); p.clear = bare.duplicate(true); ks = gone.keys(); ks.sort(); p.gone = ks.map(func(k): return gone[k].duplicate()); p.water = water.duplicate(); p.ground = {}; p.mud = {}
+	var p := info.duplicate(); var ks := things.keys(); ks.sort(); p.things = ks.map(func(k): return things[k].duplicate(true)); ks = trails.keys(); ks.sort(); p.trails = ks.map(func(k): return trails[k].duplicate(true)); p.clear = bare.duplicate(true); ks = gone.keys(); ks.sort(); p.gone = ks.map(func(k): return gone[k].duplicate()); p.water = water.duplicate(); p.mud_kinds = mud_kinds.duplicate(); p.ground = {}; p.mud = {}
 	for q in [[dq, p.ground], [dm, p.mud]]:
 		var a: PackedInt32Array = q[0]; var bytes := a.to_byte_array(); var none := PackedByteArray(); none.resize(N * 4)
 		for z in N:

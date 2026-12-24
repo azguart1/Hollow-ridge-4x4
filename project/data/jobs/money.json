@@ -14,7 +14,7 @@
   "start": 200,
   "place": 200,
   "crate": 100,
-  "par": {"speed": 5.0, "slack": 1.25, "tow_speed": 3.0, "stop": 0.5},
+  "par": {"road": {"highway": 11.0, "dirt": 8.5}, "speed": 5.0, "slack": 1.25, "tow_speed": 3.0, "stop": 0.5},
   "trail_par": {"Lakeshore Loop": 182, "Timber Run": 120, "Muddy Creek": 145, "Boulder Alley": 236, "Ridge Line": 1063, "Summit Climb": 787},
   "help_share": 0.1,
   "help_most": 150,

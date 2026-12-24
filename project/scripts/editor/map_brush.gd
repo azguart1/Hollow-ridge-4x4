@@ -11,6 +11,7 @@ var ed: MapEditor
 var on := false
 var live := {}                  # point of the ground -> metres above the map's own
 var mud0 := {}                  # point -> mud before the stroke
+var kind0 := {}                 # point -> kind of mud before the stroke, null for none
 var water0 := {}                # square -> water before the stroke, null for none
 var rect := Rect2i()
 var part := Rect2i()            # what changed since mud was last shown
@@ -42,7 +43,7 @@ func guard(x: float, z: float) -> float:
 	return g
 
 func start() -> void:
-	_met = false; on = true; live = {}; mud0 = {}; water0 = {}; rect = Rect2i(); part = Rect2i(); bare0 = null; tick = 0.0; said = false; wet = false; var p: Vector3 = ed.aim.pos; level = _l().top(p.x, p.z)
+	_met = false; on = true; live = {}; mud0 = {}; kind0 = {}; water0 = {}; rect = Rect2i(); part = Rect2i(); bare0 = null; tick = 0.0; said = false; wet = false; var p: Vector3 = ed.aim.pos; level = _l().top(p.x, p.z)
 	if ed.tool == "water":
 		var k := _square(p.x, p.z)
 		if _l().water_at(k) != null: level = _l().water_at(k)      # go on with a pond that is there
@@ -105,6 +106,13 @@ func _set_mud(i: int, v: int) -> void:      # v is how much more than the map's 
 	if v == _l().dm[i]: return
 	if not mud0.has(i): mud0[i] = _l().dm[i]
 	_l().dm[i] = v
+	if v <= 0 and _l().mud_kinds.has(Vector2i(i % N, i / N)): _set_kind(i, null)
+func _set_kind(i: int, v) -> void:      # null: as the map has it
+	var k := Vector2i(i % N, i / N); var was = _l().mud_kinds.get(k)
+	if was == v: return
+	if not kind0.has(k): kind0[k] = was
+	if v == null: _l().mud_kinds.erase(k)
+	else: _l().mud_kinds[k] = v
 ## How deep the mud was here before this stroke, metres.
 func mud_was(x: float, z: float) -> float:
 	var L := _l(); var fx := clampf((x + HALF) / S, 0.0, N - 1.001); var fz := clampf((z + HALF) / S, 0.0, N - 1.001); var i := int(fz) * N + int(fx); fx -= int(fx); fz -= int(fz); var v := []
@@ -119,6 +127,7 @@ func _mud(p: Vector3, dt: float) -> void:
 			var i := z * N + x; var own := L.b0[i * L.mud.step + 1]; var now := own + L.dm[i]; var v := maxi(now, roundi(most * f)) if ed.opt.mud else mini(now, roundi(now * (1.0 - f)))
 			if v < 6: v = 0
 			if v != now: _set_mud(i, v - own); any = true
+			if ed.opt.mud and v > 0: var kind: int = Mud.NAMES.find(ed.opt.mud_kind); var had := kind0.size(); _set_kind(i, null if kind == L.mud.home(Vector2i(x, z)) else kind); any = any or kind0.size() != had
 	_grow(b); part = b if part.size == Vector2i.ZERO else part.merge(b); tick -= dt; wet = wet or any
 	if wet and tick <= 0.0: tick = 0.1; wet = false; L.reshape(part, live); L.wet_ground(part); part = Rect2i()
 func _set_water(k: Vector2i, v) -> void:
@@ -175,17 +184,20 @@ func finish() -> void:
 	for i in mud0: if mud0[i] != L.dm[i]: pts.append(i); a.append(mud0[i]); b.append(L.dm[i])
 	ch.mud = [pts, a, b]; ch.water = {}
 	for k in water0: if water0[k] != L.water.get(k): ch.water[k] = [water0[k], L.water.get(k)]
+	ch.kinds = {}
+	for k in kind0: if kind0[k] != L.mud_kinds.get(k): ch.kinds[k] = [kind0[k], L.mud_kinds.get(k)]
 	if bare0 != null: ch.bare = [bare0, L.bare]; bare0 = null
-	live = {}; mud0 = {}; water0 = {}
-	if ch.ground[0].is_empty() and ch.mud[0].is_empty() and ch.water.is_empty() and not ch.has("bare"): if rect.size != Vector2i.ZERO: L.reshape(rect); return
+	live = {}; mud0 = {}; kind0 = {}; water0 = {}
+	if ch.ground[0].is_empty() and ch.mud[0].is_empty() and ch.water.is_empty() and ch.kinds.is_empty() and not ch.has("bare"): if rect.size != Vector2i.ZERO: L.reshape(rect); return
 	_tally(ch, 1); show(rect, ch); var name_: String = {"ground": {"up": "raise the ground", "down": "lower the ground", "smooth": "smooth the ground", "flat": "flatten the ground", "back": "put the ground back"}.get(ed.opt.ground), "mud": "paint mud" if ed.opt.mud else "take mud away", "water": "dig a pond" if ed.opt.water else "take water away"}.get(ed.tool, "shape the ground")
 	ed.did(name_, ch)
-	for k in ["ground", "mud", "water"]:
+	for k in ["ground", "mud", "mud_kind", "water"]:
 		if ed.used(k) > MapPacks.LIMITS[k]: ed.step(true); ed.redo.clear(); ed.ui.note("That is too much %s for one pack, so it was taken back" % MapPacks.WORDS[k]); return
 func show(r: Rect2i, ch: Dictionary) -> void:
 	var L := _l()
 	if r.size != Vector2i.ZERO: L.touch(r); L.reshape(r)
 	if ch.mud[0].size() > 0 or r.size != Vector2i.ZERO: L.wet_ground(r)
+	elif ch.get("kinds", {}).size() > 0: L.show_kinds()
 	if ch.water.size() > 0:
 		L.fill_water()
 		for k in ch.water: L.touch(Rect2i(k, Vector2i(2, 2)))
@@ -203,7 +215,7 @@ func put_back(ch: Dictionary, i: int) -> void:
 	_tally(ch, i); show(Rect2i(lo, hi - lo + Vector2i.ONE) if hi.x >= lo.x and hi.y >= lo.y else Rect2i(), ch)
 ## Make a trail level from side to side and take the bumps out of its climb, with soft banks. One step.
 func level_trail(k: int) -> void:
-	var L := _l(); var l: Array = L.lines[k].pts; var wide: float = L.trails[k].width * 0.5; var y := PackedFloat32Array(); on = true; live = {}; mud0 = {}; water0 = {}; rect = Rect2i(); said = false
+	var L := _l(); var l: Array = L.lines[k].pts; var wide: float = L.trails[k].width * 0.5; var y := PackedFloat32Array(); on = true; live = {}; mud0 = {}; kind0 = {}; water0 = {}; rect = Rect2i(); said = false
 	for p in l: y.append(L.top(p[0], p[2]))
 	var ends := [y[0], y[-1]]
 	for pass_ in 14: var o := y.duplicate(); for i in range(1, y.size() - 1): y[i] = (o[i - 1] + o[i] * 2.0 + o[i + 1]) * 0.25

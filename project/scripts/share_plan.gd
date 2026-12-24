@@ -101,7 +101,7 @@ static func add(plan: RoadPlan, d: Dictionary, who: String) -> Dictionary:
 		if d.who != who: a = a.filter(func(o): return o.get("who", who) != d.who)
 		for o in other.get(k):
 			if o.get("who", "") == who or near.call(a, o): continue
-			a.append(o); n.marks += int(not near.call(had, o))
+			a = a.filter(func(q): return q.get("id", "") != o.get("id", "-")); a.append(o); n.marks += int(not near.call(had, o))
 		plan.set(k, a)
 	return n
 static func count(plan: RoadPlan) -> int: return plan.lines.filter(func(l): return not is_main(l)).size()

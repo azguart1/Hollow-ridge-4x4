@@ -63,6 +63,10 @@ class Wheel:
 	var churn := 0.0       # how much it spins in it, 0 to 1
 	var weight := 0.0      # the load as the mud feels it: smoother
 	var held := 0.0        # mud that took hold of a tire standing still, 0 to 1
+	var own := Vector4()   # deep sticky mud, thick puddle, muddy water, and how much of the stronger sort (mud.gd place)
+	var rocked := 0.0      # rocking back and forth works the mud loose around it, 0 to 1
+	var went := 0.0        # which way it rolled last
+	var bind := 0.0        # sticky mud around the wheel: this much twist is lost turning it
 	var water := 0.0       # how deep this tire stands in water
 
 var world                       # the main script: tells us ground type and water
@@ -163,7 +167,7 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 		wh.front = i < 2
 		var side := -1.0 if i % 2 == 0 else 1.0
 		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base)
-		wh.node = VehicleKit.wheel(spec, side, radius, level("tires")) if kit else TruckGlb.wheel(spec, i, radius) if spec.has("model") else TruckModel.wheel(radius, side, level("tires"), spec.kind == "army")
+		wh.node = VehicleKit.wheel(spec, side, radius, level("tires")) if kit else TruckGlb.wheel(spec, i, radius) if spec.has("model") else VehicleKit.wheel(TruckModel.kit(spec), side, radius, level("tires"))
 		add_child(wh.node)
 		wh.length = travel * 0.6
 		wheels.append(wh)
@@ -179,12 +183,13 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 func stands() -> float: return radius + travel * 0.58 - wheels[0].hard.y if wheels.size() else 1.1
 
 func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
+	world.world.hold(pos)
 	move_to = Transform3D(Basis(Quaternion(Vector3.UP, ground)) * Basis(Vector3.UP, yaw), pos)
 	global_transform = move_to
 	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; last_vel = Vector3.ZERO
 	for w in wheels:
-		w.spin = 0.0; w.hold = Vector2.ZERO; w.sink = 0.0; w.clog = 0.0; w.held = 0.0
+		w.spin = 0.0; w.hold = Vector2.ZERO; w.sink = 0.0; w.clog = 0.0; w.held = 0.0; w.rocked = 0.0; w.went = 0.0
 	settle = 1.0; reverse = false; gear = 0; steer_now = 0.0; winch_on = false; hook = 0; roped = false; flooded = false; flood_time = 0.0
 	if world and world.net and world.net.haul: world.net.haul.placed(self)
 
@@ -329,7 +334,7 @@ func _physics_process(dt: float) -> void:
 			bt = maxf(bt, mass * 1.6)
 		elif throttle < 0.05 and brake < 0.05 and (not winching or hook != 0 or roped) and absf(v_fwd) < (9.0 if mode == 2 else 5.0):
 			bt = maxf(bt, mass * (1.6 if mode == 2 and absf(v_fwd) < 1.5 else 0.62))      # foot off the pedals: creeps to a stop, even on a hill
-		_tire(w, t, bt, dt, b)
+		_tire(w, t, bt + w.bind, dt, b)
 	if not use_lock:
 		for a in [0, 2]:      # brakes nip a wheel that runs away, like modern traction control
 			var l := wheels[a]; var r := wheels[a + 1]

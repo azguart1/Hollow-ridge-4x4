@@ -10,7 +10,7 @@ const STEP := 5                 # every fifth point has to be driven, 10 m apart
 signal driven(i: int)
 var main
 var list: Array = []
-var pay := {"first": 200.0, "speed": [3.4, 3.0, 2.6, 2.3]}
+var pay := {"first": [100, 250, 600, 1100], "speed": [3.4, 3.0, 2.6, 2.3]}
 var near := 5.0
 var at := -1
 var runs := {}                  # trail -> {seen: the points we have been over, away: seconds since we were on it}
@@ -18,8 +18,12 @@ var _cells := {}                # 16 m squares -> trails that pass through
 var _tick := 0.0
 
 func start() -> void:
-	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json"))
-	if d is Dictionary: near = float(d.get("near", near)); pay.merge(d.get("pay", {}), true)
+	for f in ["res://data/side.json"] + ([World.map_folder + "/side.json"] if World.map_folder != "" else []):      # a map's own numbers go on top of ours
+		var d = JSON.parse_string(FileAccess.get_file_as_string(f)) if FileAccess.file_exists(f) else null
+		if not d is Dictionary: continue
+		near = float(d.get("near", near)); var p = d.get("pay", {})
+		if not p is Dictionary: continue
+		for k in p: if not (pay.get(k) is Array and not (p[k] is Array and p[k].size() == pay[k].size())): pay[k] = p[k]      # one number where we have four, one for each star: ours stays
 	list = main.world.data.get("paths", []).duplicate()      # a list of its own: map packs add to it
 	for i in list.size(): _enter(i)
 func _enter(i: int) -> void:
@@ -135,7 +139,7 @@ func _sign(i: int, far_end: bool) -> void:
 	var n: int = list[i].pts.size(); var e := n - 1 if far_end else 0; var s := -1 if far_end else 1; var stars := int(list[i].stars); var k := e + 5 * s
 	var p := point(i, k); var way := (point(i, k + 2 * s) - point(i, k - 2 * s)); way.y = 0.0; way = way.normalized(); var side := way.cross(Vector3.UP)
 	var q := p + side * 2.9; q.y = main.world.height(q.x, q.z); var o := Node3D.new(); o.position = q; o.rotation.y = atan2(-way.x, -way.z); o.scale = Vector3.ONE * 1.3; add_child(o)
-	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95); TruckModel.rod(o, Vector3(0, -0.6, 0), Vector3(0, 1.75, 0), 0.06, wood); TruckModel.box(o, Vector3(1.5, 0.36, 0.05), Vector3(0.12, 1.5, 0.05), wood)
+	Boards.small(o, Vector2(1.5, 0.36), Vector3(0.12, 1.5, 0.05), 1.75)
 	var m := MeshInstance3D.new(); m.mesh = badge(stars); m.position = Vector3(-0.42, 1.5, 0.09); m.material_override = TruckModel.mat(COLOR[stars], 0.6); o.add_child(m)
 	var l := Label3D.new(); l.text = list[i].name; l.font_size = 64; l.pixel_size = minf(0.0034, 0.98 / maxf(l.text.length() * 34.0, 1.0)); l.outline_size = 8; l.modulate = Color(1, 0.93, 0.75); l.position = Vector3(0.24, 1.5, 0.09); o.add_child(l)
 	for x in o.get_children(): if x is GeometryInstance3D: x.visibility_range_end = 150.0

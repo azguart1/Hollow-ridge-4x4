@@ -156,6 +156,7 @@ func run(dir: String) -> void:
 	if dir == "main": await main_roads(); return
 	if dir == "share": await sharing(); return
 	if dir == "pen": await penned(); return
+	if dir == "sync": var t := TrailSyncTest.new(); t.main = main; add_child(t); await t.alone(); return
 	await ed.open()
 	if dir != "test": await pictures(dir); get_tree().quit(); return
 	ed.plan.put("[[],[],[],[]]"); ed._back_to(ed.plan.state()); ed.undo_.clear()

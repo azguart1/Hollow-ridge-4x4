@@ -50,8 +50,9 @@ func read() -> void:
 	for k in ["rocks", "fixed", "spots", "places", "clear", "gardens"]: data.get_or_add(k, [])
 	data.clear.append(VehicleYard.CLEAR)      # the builder's field, where the vehicle editor tests trucks
 	places = data.places; gardens = data.gardens; LogModel.looks = types.looks
-## A bare map has none of these.
-func forget() -> void:
+## Another map: a bare one has none of these, one to play on brings its own.
+func forget(folder := "", half := World.HALF) -> void:
+	if folder != "": data = BigPlay.obstacles(folder, types, half); places = data.places; gardens = data.gardens; return
 	data = {"rocks": [], "fixed": [], "spots": [], "places": [], "clear": [], "gardens": [], "tires": []}; places = []; gardens = []
 ## Trees, grass and loose stones are left out where a playground is. `step` numbers make one of them.
 func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:
@@ -64,6 +65,7 @@ func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:
 		if gone: out.append_array(a.slice(from, i)); from = i + step
 	out.append_array(a.slice(from)); return out
 func build() -> void:
+	RockModel.mat().set_shader_parameter("high", 0.0 if World.map_folder == "" else 9000.0)
 	_rocks(); _fixed(); _signs(); tires = SoftTires.new(); tires.o = self; add_child(tires); tires.build()
 	_fx = ObstacleFx.new(); _fx.o = self; add_child(_fx)
 	scatter_logs(new_seed())
@@ -138,20 +140,18 @@ func add_fixed(d: Dictionary, pieces: Array = LogModel.build(d, "pieces").pieces
 	var i := MeshInstance3D.new(); _bare.append([i, d]); _soon_of = -1; i.material_override = LogModel.mat(d.get("look", "pine")); i.visibility_range_end = 420.0; b.add_child(i); add_child(b); mark(b.position, d.length * 0.5 + 2.6); return b
 ## A board at each playground.
 func _signs() -> void:
-	var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
 	for p in places:
 		_soil(Vector3(p.pos[0], 0, p.pos[2]), p.radius + 2.0)
 		if not p.has("sign"): continue
 		var n := Node3D.new(); n.position = Vector3(p.sign[0], main.world.height(p.sign[0], p.sign[1]), p.sign[1]); n.rotation.y = p.sign[2]; add_child(n)
-		for x in [-1.0, 1.0]: TruckModel.rod(n, Vector3(x, -0.6, 0), Vector3(x, 2.3, 0), 0.08, wood)
-		TruckModel.box(n, Vector3(2.7, 0.8, 0.1), Vector3(0, 1.85, 0), wood)
+		Boards.big(n, 0.8, 1.85, 2.3)
 		for s in [1.0, -1.0]: var l := Label3D.new(); l.text = str(p.name).to_upper(); l.font_size = 72; l.pixel_size = 0.0042; l.outline_size = 10; l.modulate = Color(1, 0.9, 0.68); l.position = Vector3(0, 1.85, 0.07 * s); l.rotation.y = 0.0 if s > 0 else PI; n.add_child(l)
 ## Bare ground under a playground: a sheet that uses the same 2 m squares as the terrain, so it lies flat on it.
 func _soil(c: Vector3, r: float) -> void:
-	var w: World = main.world; var n := ceili(r * 2.4 / World.S); var x0 := floori((c.x + World.HALF) / World.S) - n / 2; var z0 := floori((c.z + World.HALF) / World.S) - n / 2; var v := PackedVector3Array(); var nr := PackedVector3Array(); var ix := PackedInt32Array()
+	var w: World = main.world; var n := ceili(r * 2.4 / World.S); var x0 := floori((c.x + w.half) / World.S) - n / 2; var z0 := floori((c.z + w.half) / World.S) - n / 2; var v := PackedVector3Array(); var nr := PackedVector3Array(); var ix := PackedInt32Array()
 	for z in n + 1:
 		for x in n + 1:
-			var px := (x0 + x) * World.S - World.HALF; var pz := (z0 + z) * World.S - World.HALF; v.append(Vector3(px, w.height(px, pz) + 0.035, pz)); nr.append(w.normal(px, pz))
+			var px := (x0 + x) * World.S - w.half; var pz := (z0 + z) * World.S - w.half; v.append(Vector3(px, w.height(px, pz) + 0.035, pz)); nr.append(w.normal(px, pz))
 			if x < n and z < n: var a := z * (n + 1) + x; ix.append_array([a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1])
 	var arr := []; arr.resize(Mesh.ARRAY_MAX); arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nr; arr[Mesh.ARRAY_INDEX] = ix; var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var k := ShaderMaterial.new(); k.shader = load("res://shaders/bare.gdshader"); k.set_shader_parameter("dirt_t", load("res://tex/dirt.png")); k.set_shader_parameter("stone_t", load("res://tex/stone.png")); k.set_shader_parameter("middle", Vector2(c.x, c.z)); k.set_shader_parameter("radius", r)
@@ -383,17 +383,17 @@ func _claim(id: int, serial: int) -> void:
 	if rope.get("log") == l: let_go(); main.hud.toast("%s has that log" % main.net.who(who), "")
 	l.follow(who)
 ## Where a log is now: [place 3, turned 4]. Checked, because it came from another PC.
-static func good_pose(f: PackedFloat32Array, i := 0) -> bool:
+static func good_pose(f: PackedFloat32Array, i := 0, half := World.HALF) -> bool:
 	for k in 7:
 		if not is_finite(f[i + k]): return false
-	return absf(f[i]) < World.HALF and absf(f[i + 2]) < World.HALF and f[i + 1] > -60.0 and f[i + 1] < 900.0 and absf(Quaternion(f[i + 3], f[i + 4], f[i + 5], f[i + 6]).length() - 1.0) < 0.1
+	return absf(f[i]) < half and absf(f[i + 2]) < half and f[i + 1] > -60.0 and f[i + 1] < 900.0 and absf(Quaternion(f[i + 3], f[i + 4], f[i + 5], f[i + 6]).length() - 1.0) < 0.1
 static func to_pose(f: PackedFloat32Array, i := 0) -> Transform3D: return Transform3D(Basis(Quaternion(f[i + 3], f[i + 4], f[i + 5], f[i + 6]).normalized()), Vector3(f[i], f[i + 1], f[i + 2]))
 func _say_rest(l: DownedLog) -> void:
 	if main.net.on: _rest.rpc(l.id, l.serial, PackedFloat32Array(l.pose()))
 @rpc("any_peer", "call_remote", "reliable")
 func _rest(id: int, serial: int, f: PackedFloat32Array) -> void:
 	var who := multiplayer.get_remote_sender_id(); var l: DownedLog = logs.get(id)
-	if not main.net.on or l == null or f.size() != 7 or not good_pose(f) or serial < l.serial or serial > l.serial + 1000: return
+	if not main.net.on or l == null or f.size() != 7 or not good_pose(f, 0, main.world.half) or serial < l.serial or serial > l.serial + 1000: return
 	if who != l.owner_id and who != 1 or l.ours and serial == l.serial: return
 	l.serial = serial; l.rest(to_pose(f))
 func _send(list: Array) -> void:
@@ -407,7 +407,7 @@ func _move(ms: int, ids: PackedInt32Array, f: PackedFloat32Array) -> void:
 	if not main.net.on or ids.is_empty() or ids.size() > 8 or f.size() != ids.size() * 13: return
 	for i in ids.size():
 		var l: DownedLog = logs.get(ids[i]); var j := i * 13
-		if l == null or l.owner_id != who or l.ours or not good_pose(f, j) or l.feed.get("ms", -1) >= ms: continue
+		if l == null or l.owner_id != who or l.ours or not good_pose(f, j, main.world.half) or l.feed.get("ms", -1) >= ms: continue
 		var v := Vector3(f[j + 7], f[j + 8], f[j + 9]); var a := Vector3(f[j + 10], f[j + 11], f[j + 12])
 		if v.is_finite() and a.is_finite(): l.feed = {"ms": ms, "at": to_pose(f, j), "vel": v.limit_length(12.0), "turn": a.limit_length(16.0)}
 ## A log that a friend moves: drawn where it should be right now, like friends' trucks in net.gd.
@@ -435,7 +435,7 @@ func _all(seed_: int, list: Array) -> void:
 	round_ = seed_; var good := {}
 	for x in list:
 		if not (x is Array) or x.size() != 7 or not (x[0] is int and x[1] is String and x[2] is int and x[3] is int and x[4] is int and x[5] is int and x[6] is PackedFloat32Array): return
-		if not DownedLog.known(self, x[1]) or x[6].size() != 7 or not good_pose(x[6]) or x[2] < -1 or x[2] >= main.world.data.trails.size(): return
+		if not DownedLog.known(self, x[1]) or x[6].size() != 7 or not good_pose(x[6], 0, main.world.half) or x[2] < -1 or x[2] >= main.world.data.trails.size(): return
 		good[x[0]] = x
 	scatter_logs(seed_)
 	for id in logs.keys(): if id < LOOSE or good.has(id): drop(id)
@@ -446,7 +446,7 @@ func _all(seed_: int, list: Array) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _new(id: int, type: String, trail: int, f: PackedFloat32Array) -> void:
 	var who := multiplayer.get_remote_sender_id()
-	if not main.net.on or not main.net.players.has(who) or logs.has(id) or not DownedLog.known(self, type) or f.size() != 7 or not good_pose(f) or trail < 0 or trail >= main.world.data.trails.size() or id >> 12 != who & 0xffff: return
+	if not main.net.on or not main.net.players.has(who) or logs.has(id) or not DownedLog.known(self, type) or f.size() != 7 or not good_pose(f, 0, main.world.half) or trail < 0 or trail >= main.world.data.trails.size() or id >> 12 != who & 0xffff: return
 	if logs.values().filter(func(l): return l.extra and l.by == who).size() >= MOST_EXTRA: return
 	var l := _add(id, type, to_pose(f)); l.extra = true; l.by = who; l.trail = trail; l.clear = _is_clear(l)
 @rpc("any_peer", "call_remote", "reliable")

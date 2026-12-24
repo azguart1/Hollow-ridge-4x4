@@ -33,7 +33,7 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 		var b: Array = far[rng.randi() % far.size()]; var c := draw(rng, bag, str(jobs._last[1]) if jobs._last.size() > 1 else ""); var bits := []
 		var way := jobs._away(jobs.stops[a].at); var base: Vector3 = jobs.stops[a].at + way * 3.6 + way.cross(Vector3.UP) * 2.6
 		for i in c.pieces: var p: Vector3 = base + way * (i / 2) * (minf(c.size.z, 1.0) + 0.12) + way.cross(Vector3.UP) * (i % 2) * (c.size.x + 0.12); bits.append([0] + Jobs.arr(jobs.ground.on(p.x, p.z)))
-		return {"kind": c.id, "at": Jobs.arr(jobs.stops[a].at), "to": Jobs.arr(jobs.stops[b[1]].at), "from": a, "dest": b[1], "stars": c.stars, "par": Pay.trip(b[0]) + Pay.D.par.stop * 2.0, "conds": ["trailer"] if c.trailer else [], "data": {"cargo": c.id, "cond": 1.0, "bits": bits}}
+		return {"kind": c.id, "at": Jobs.arr(jobs.stops[a].at), "to": Jobs.arr(jobs.stops[b[1]].at), "from": a, "dest": b[1], "stars": c.stars, "par": Pay.calm(jobs.takes(a, b[1])) + Pay.D.par.stop * 2.0, "conds": ["trailer"] if c.trailer else [], "data": {"cargo": c.id, "cond": 1.0, "bits": bits}}
 	return {}
 
 # ---------- where the pieces are

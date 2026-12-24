@@ -1,6 +1,6 @@
 class_name BigWorld
 extends World
-## A big map from a folder (made by tools/bigmap.py): ground, water and trees only. No trails, jobs, mud or rocks yet.
+## A big map from a folder (made by tools/bigmap.py). `World.drawing`: ground, water and trees only, for drawing roads. Otherwise it is played on: camp, places, trails, mud, rocks and jobs come in through big_play.gd.
 ## The ground is cut in tiles. Far tiles are coarser, and only the tiles near a truck are solid. Trees and grass come from
 ## a density map and are made in the background when the camera gets near, so 6 km costs about the same as 2 km.
 ## Everything about the folder is in map.json. Useful from outside: load_map(folder) -> bool, info, half, surface_at(pos).
@@ -95,7 +95,7 @@ func load_map(f: String) -> bool:
 	if not d is Dictionary or not d.has("cells"): return false
 	info = d; n = int(d.cells); wn = int(d.water_cells); half = (n - 1) * S * 0.5; return true
 func build() -> void:
-	bare = true; fog = 0.00022; var t0 := [Time.get_ticks_usec()]; var lap := func(what: String): took[what] = (Time.get_ticks_usec() - t0[0]) / 1000.0; t0[0] = Time.get_ticks_usec()
+	big = true; bare = World.drawing; fog = 0.00022; var t0 := [Time.get_ticks_usec()]; var lap := func(what: String): took[what] = (Time.get_ticks_usec() - t0[0]) / 1000.0; t0[0] = Time.get_ticks_usec()
 	var files := [["height.bin", n * n * 4], ["surface.bin", n * n * 3], ["look_a.bin", wn * wn * 4], ["look_b.bin", wn * wn * 4], ["level.bin", wn * wn * 4], ["flow.bin", wn * wn * 4], ["water.bin", wn * wn * 4]]
 	var got := []; got.resize(files.size()); WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(func(i): got[i] = _bytes(files[i][0], files[i][1]), files.size(), -1, true)); for i in files.size(): _read[files[i][0]] = got[i]
 	var raw := _bytes("height.bin", n * n * 4); h = raw.to_float32_array(); surf = _bytes("surface.bin", n * n * 3); levels = _bytes("water.bin", wn * wn * 4).to_float32_array(); flow = _bytes("flow.bin", wn * wn * 4); lap.call("read")
@@ -103,8 +103,44 @@ func build() -> void:
 	height_tex = _picture(raw, n, Image.FORMAT_RF); splat = Image.create_empty(N, N, false, Image.FORMAT_RGB8); paths = Image.create_empty(4, 4, false, Image.FORMAT_R8); lap.call("height picture")
 	var s: Array = info.start; var y := height(s[0], s[1])
 	data = {"camp": [s[0], y, s[1]], "trails": [], "landmarks": [], "crates": [], "creek": [], "fords": [], "water": -999.0}; water = -999.0
+	if not bare: data = BigPlay.read(self, folder, info); _make_room(); lap.call("places")
 	_ground(); lap.call("ground"); _wet(); lap.call("water"); _woods_start(); lap.call("trees")
-
+	if not bare: _rocks(); _places(); _hide_far(); lap.call("camp and rocks")
+## 6 km is far: a cabin on the other side of the map would still be drawn, piece by piece.
+func _hide_far() -> void:
+	for q in [[landmark_nodes, 1700.0], [crate_nodes, 320.0], [[camp_node], 1700.0]]:
+		for n_ in q[0]: for g in n_.find_children("*", "GeometryInstance3D", true, false): if g.visibility_range_end == 0.0: g.visibility_range_end = q[1]
+## No trees or grass where something stands, and packed dirt around the garage. Only here in memory, before anything is drawn from it.
+func _make_room() -> void:
+	for p in obstacles.places: data.landmarks.append({"name": p.name, "kind": "rocks", "pos": [p.pos[0], height(p.pos[0], p.pos[2]), p.pos[2]]})
+	for l in data.landmarks: _clear(l.pos[0], l.pos[2], 9.0 if l.kind != "stones" else 13.0)
+	for c in data.crates: _clear(c[0], c[2], 3.5)
+	for c in obstacles.data.clear: _clear(c[0], c[1], c[2])
+	_clear(data.camp[0], data.camp[2] - 1.0, 34.0); _clear(data.camp[0] - 2.0, data.camp[2] + 1.0, 26.0, true)
+func _clear(x: float, z: float, r: float, yard := false) -> void:
+	for iz in range(maxi(0, ceili((z - r + half) / S)), mini(n - 1, floori((z + r + half) / S)) + 1):
+		for ix in range(maxi(0, ceili((x - r + half) / S)), mini(n - 1, floori((x + r + half) / S)) + 1):
+			var o := Vector2(ix * S - half - x, iz * S - half - z); var d := o.length()
+			if yard: d *= 1.12 + 0.1 * sin(o.angle() * 3.0 + 0.7) + 0.06 * sin(o.angle() * 7.0)      # worn by trucks, not drawn with a compass
+			if d > r: continue
+			var i := (iz * n + ix) * 3; surf[i + 1] = 0
+			if yard: surf[i + 2] = maxi(surf[i + 2], int(255.0 * smoothstep(r, r - 7.0, d)))
+func lake_at(x: float, z: float) -> float: return _level(x, z)
+func woods(x: float, z: float) -> float: return surf[_cell(x, z) * 3 + 1] / 255.0 * 1.5
+func roads() -> Array: return info.get("roads", [])
+func region_at(p: Vector3) -> String:
+	var best := 1e9; var out := ""
+	for r in info.regions: var d := Vector2(r.at[0] - p.x, r.at[1] - p.z).length(); if d < best: best = d; out = r.name
+	return out
+func snowy(p: Vector3) -> bool: return surface_at(p) == 5
+func look_at_ground(p: Vector3) -> Color: var i := _cell(p.x, p.z) * 3; return Color(maxf(surf[i + 2] / 255.0, 0.9 if surf[i] in [3, 4, 8] else 0.0), 0.0, 1.0 if surf[i] == 5 else 0.0)
+func trees_at(p: Vector3, r: float) -> bool: return trees_in(p.x - r - 0.5, p.z - r - 0.5, r * 2.0 + 1.0).any(func(t): return Vector2(t[0] - p.x, t[2] - p.z).length() < r)
+func ground_rids() -> Array: return _solid.values().filter(func(b): return b != null).map(func(b): return b.get_rid())
+func loose_stones() -> PackedFloat32Array: return FileAccess.get_file_as_bytes(folder + "/rocks.bin").to_float32_array() if FileAccess.file_exists(folder + "/rocks.bin") else PackedFloat32Array()
+## How deep the mud is, one byte for each cell, 255 is data.mud_full. The ground under it is already dug out by that much. Nothing when the map has none.
+func mud_map() -> PackedByteArray:
+	if bare or not FileAccess.file_exists(folder + "/mud.bin"): return PackedByteArray()
+	var out := _bytes("mud.bin", n * n); return out if out.size() == n * n else PackedByteArray()
 func _ground() -> void:
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground_big.gdshader"); mats = [m]
 	m.set_shader_parameter("heights", height_tex); m.set_shader_parameter("heights_smooth", height_tex); m.set_shader_parameter("cells", float(n))
@@ -187,7 +223,8 @@ func follow(p: Vector3, most: int) -> void:
 func _physics_process(_dt: float) -> void:
 	if n == 0 or h.is_empty(): return
 	var t0 := Time.get_ticks_usec(); solid_near(false); worst = maxf(worst, (Time.get_ticks_usec() - t0) / 1000.0)
-var watch: Array = []           # nodes that need solid ground under them: main.gd puts the trucks here
+var watch: Array = []           # nodes that need solid ground around them: the trucks
+var stand: Array = []           # nodes that only need ground under them: big_play.gd
 var _solid_turn := 0
 ## Ground and tree trunks become solid around everything in `watch`. At most one new piece a step, unless `all`: then at once.
 func solid_near(all: bool) -> void:
@@ -203,6 +240,8 @@ func solid_near(all: bool) -> void:
 			var t := Vector2i(floori(q.x / 32.0), floori(q.z / 32.0))
 			for z in range(-1, 2):
 				for x in range(-1, 2): want_t[t + Vector2i(x, z)] = true
+	for w in stand:
+		if is_instance_valid(w): _under(w.global_position, want, want_t); if w.linear_velocity.length() > 1.0: _under(w.global_position + w.linear_velocity * 0.7, want, want_t)
 	for k in want:
 		if not _solid.has(k) and (all or not made): var t := Time.get_ticks_usec(); _solid[k] = _solid_tile(k); made = true; _clock("solid ground", t)
 	for k in want_t:
@@ -217,6 +256,14 @@ func solid_near(all: bool) -> void:
 				if _tree_solid[k]: _tree_solid[k].queue_free()
 				_tree_solid.erase(k)
 				if _tree_solid.size() < 44: break
+func _under(p: Vector3, want: Dictionary, want_t: Dictionary) -> void:
+	for q in [Vector2(-7, -7), Vector2(7, -7), Vector2(-7, 7), Vector2(7, 7)]: want[Vector2i(floori((p.x + q.x + half) / (TILE * S)), floori((p.z + q.y + half) / (TILE * S)))] = true; want_t[Vector2i(floori((p.x + q.x) / 32.0), floori((p.z + q.y) / 32.0))] = true
+## Solid ground and trees here, right now.
+func hold(p: Vector3) -> void:
+	if h.is_empty(): return
+	var want := {}; var want_t := {}; _under(p, want, want_t)
+	for k in want: if not _solid.has(k): _solid[k] = _solid_tile(k)
+	for k in want_t: if not _tree_solid.has(k): _tree_solid[k] = _solid_trees(k)
 func _solid_tile(k: Vector2i) -> StaticBody3D:
 	if k.x < 0 or k.y < 0 or k.x * TILE >= n - 1 or k.y * TILE >= n - 1: return null
 	var a := PackedFloat32Array()
@@ -380,9 +427,12 @@ func _exit_tree() -> void:
 func _level(x: float, z: float) -> float: return levels[clampi(roundi((z + half) / 4.0 - 0.25), 0, wn - 1) * wn + clampi(roundi((x + half) / 4.0 - 0.25), 0, wn - 1)]
 class BigRiver extends River:
 	## The water comes from the map's own water picture, not from one creek line.
-	func setup(w: World, r: Dictionary) -> void: world = w; rules = r
+	func setup(w: World, r: Dictionary) -> void: world = w; rules = r; _pools()
 	func _find(x: float, z: float) -> void:
 		var b: BigWorld = world; _dir = Vector3.ZERO; _lv = b._level(x, z)
+		for p in pools.get(Vector2i(floori(x / CELL), floori(z / CELL)), []):      # tire pits, as on the normal map
+			var dx: float = x - p[0].x; var dz: float = z - p[0].z
+			if absf(dx * p[1].x + dz * p[1].y) < p[2] and absf(dx * p[1].y - dz * p[1].x) < p[3] and p[0].y > _lv: _lv = p[0].y; return
 		if _lv < -900.0: _lv = -999.0; return
 		var i := (clampi(roundi((z + b.half) / 4.0 - 0.25), 0, b.wn - 1) * b.wn + clampi(roundi((x + b.half) / 4.0 - 0.25), 0, b.wn - 1)) * 4; var v := b.flow[i + 2] / 80.0
 		_dir = Vector3((b.flow[i] - 128) / 127.0, 0, (b.flow[i + 1] - 128) / 127.0) * v; _lv += raised * minf(v, 1.0)
@@ -390,7 +440,7 @@ var slowest := {}                # which part took the longest, ms: for the test
 func _clock(what: String, t: int) -> void: slowest[what] = maxf(slowest.get(what, 0.0), (Time.get_ticks_usec() - t) / 1000.0)
 var _pic: Texture2D
 func map_picture() -> Texture2D:
-	if _pic == null:
-		if folder.begins_with("res://") and ResourceLoader.exists(folder + "/map.jpg"): _pic = load(folder + "/map.jpg")
-		else: var i := Image.new(); _pic = ImageTexture.create_from_image(i) if i.load_jpg_from_buffer(FileAccess.get_file_as_bytes(folder + "/map.jpg")) == OK else PlaceholderTexture2D.new()
+	if _pic == null:      # the jpg goes into the game as it is, so it is read as a file, for our own map and for one from a folder
+		var i := Image.new(); var f := folder + "/map.jpg"
+		_pic = ImageTexture.create_from_image(i) if FileAccess.file_exists(f) and i.load_jpg_from_buffer(FileAccess.get_file_as_bytes(f)) == OK else PlaceholderTexture2D.new()
 	return _pic

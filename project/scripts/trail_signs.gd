@@ -31,7 +31,8 @@ var _high := 1.0
 var _round := 0                 # goes up when it all starts over
 
 func start() -> void:
-	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json")); rules = {"meet": 4.2, "hint": 34.0, "fixed": {}}
+	var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/side.json")); if World.map_folder != "" and FileAccess.file_exists(World.map_folder + "/side.json"): d = JSON.parse_string(FileAccess.get_file_as_string(World.map_folder + "/side.json"))
+	rules = {"meet": 4.2, "hint": 34.0, "fixed": {}}
 	if d is Dictionary: rules.merge(d.get("marks", {}), true)
 	_mat = ShaderMaterial.new(); _mat.shader = load("res://shaders/sign.gdshader"); guide = TrailGuide.new(); guide.main = main; guide.signs = self; guide.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(guide); rebuild()
 ## Start over, for example after the trails changed.
@@ -54,14 +55,14 @@ func along(u: int, s: float) -> Vector3:
 func way(u: int, s: float) -> Vector3: var d := along(u, s + 3.0) - along(u, s - 3.0); d.y = 0.0; return d.normalized() if d.length() > 0.01 else Vector3.FORWARD
 
 ## Who meets whom is kept in data/signs.bin: `-- --signs=bake` writes it. When the trails are not the ones it was made for, it is worked out again in the background.
-const KEPT := "res://data/signs.bin"
+static func kept_at() -> String: return "res://data/signs.bin" if World.map_folder == "" else World.map_folder + "/signs.bin"
 func stamp() -> int:
 	var W: Dictionary = main.world.data; return hash([4, W.trails, W.get("paths"), W.landmarks, rules])
-func bake() -> void: var f := FileAccess.open(KEPT, FileAccess.WRITE); f.store_var({"stamp": _stamp, "crossings": crossings, "shared": shared, "stops": stops, "tags": trails.map(func(t): return [t.color, t.shape, t.ends])})
+func bake() -> void: var f := FileAccess.open(kept_at(), FileAccess.WRITE); f.store_var({"stamp": _stamp, "crossings": crossings, "shared": shared, "stops": stops, "tags": trails.map(func(t): return [t.color, t.shape, t.ends])})
 var _stamp := 0
 var kept := false               # it came from the file
 func _build(mine: int) -> void:
-	var t0 := Time.get_ticks_usec(); _stamp = stamp(); var d = FileAccess.open(KEPT, FileAccess.READ).get_var() if FileAccess.file_exists(KEPT) and OS.get_cmdline_user_args().find("--signs=bake") < 0 else null; kept = d is Dictionary and d.get("stamp") == _stamp; took.read = (Time.get_ticks_usec() - t0) / 1000.0
+	var t0 := Time.get_ticks_usec(); _stamp = stamp(); var d = FileAccess.open(kept_at(), FileAccess.READ).get_var() if FileAccess.file_exists(kept_at()) and OS.get_cmdline_user_args().find("--signs=bake") < 0 else null; kept = d is Dictionary and d.get("stamp") == _stamp; took.read = (Time.get_ticks_usec() - t0) / 1000.0
 	var job := WorkerThreadPool.add_task(_think); _jobs.append(job)      # sums only, away from the picture
 	while not WorkerThreadPool.is_task_completed(job):
 		await get_tree().process_frame

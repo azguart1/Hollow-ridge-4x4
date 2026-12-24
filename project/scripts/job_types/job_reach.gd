@@ -14,7 +14,7 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 		for a in jobs.away(): ok = ok and p.distance_to(a[0]) > a[1]
 		if not ok or not jobs.ground.clear(p, 2.0): continue
 		var way := jobs.ground.climb(from, p)
-		if way.size() > 1 and Ground.length(way) < maxf(hi, 700.0) * 2.4: return {"kind": id, "at": Jobs.arr(p), "stars": s.stars, "par": minf(Pay.trip(Ground.length(way)), 12.0) + s.secs * 0.5 / 60.0, "dest": id}
+		if way.size() > 1 and Ground.length(way) < maxf(hi, 700.0) * 2.4: return {"kind": id, "at": Jobs.arr(p), "stars": s.stars, "par": minf(Pay.calm(jobs.ground.secs(way)), 12.0) + s.secs * 0.5 / 60.0, "dest": id}
 	return {}
 ## A spot marked "built" only comes up for a truck that has had some work.
 func strong() -> bool: return main.truck.level("tires") + main.truck.level("lift") + main.truck.level("engine") >= 3

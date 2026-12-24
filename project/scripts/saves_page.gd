@@ -7,7 +7,7 @@ static func show(m: Menu) -> void:
 		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 10); v.add_child(h); var now: bool = main.state == "play" and n == main.slot; var b: Button
 		if main.used(n):
 			var s: Dictionary = main.peek(n); var W: Dictionary = main.world.data; var day := Time.get_datetime_dict_from_unix_time(FileAccess.get_modified_time(main.path(n)) + int(Time.get_time_zone_from_system().bias) * 60)
-			b = MenuKit.row(m, h, "Save %d   %s" % [n, Truck.TRUCKS[Truck.known(s.truck)].name], "$%d     Trails %d of %d     Places %d of %d" % [int(s.money), s.trails.size(), W.trails.size(), s.found.size(), W.landmarks.size()], "Driving now" if now else "%s %d" % [MONTHS[day.month - 1], day.day], MenuKit.AMB if now else MenuKit.SOFT, m.back if now else m._play_slot.bind(n)); MenuKit.tell(b, a[1], "Back to driving." if now else "Goes on with Save %d." % n)
+			b = MenuKit.row(m, h, "Save %d   %s" % [n, Truck.TRUCKS[Truck.known(s.truck)].name], "$%d     %sPlaces %d of %d" % [int(s.money), "Trails %d of %d     " % [s.trails.size(), W.trails.size()] if W.trails.size() > 0 else "", s.found.size(), W.landmarks.size()], "Driving now" if now else "%s %d" % [MONTHS[day.month - 1], day.day], MenuKit.AMB if now else MenuKit.SOFT, m.back if now else m._play_slot.bind(n)); MenuKit.tell(b, a[1], "Back to driving." if now else "Goes on with Save %d." % n)
 			if not now: _delete(m, h, n, a[1])
 		else: b = MenuKit.row(m, h, "Save %d" % n, "Start a new game here", "Empty", MenuKit.DIM, m._play_slot.bind(n)); MenuKit.tell(b, a[1], "A new game. The other saves stay as they are.")
 		if first == null or n == main.slot: first = b

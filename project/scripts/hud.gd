@@ -26,6 +26,7 @@ func txt(p: Vector2, s: String, size_: int, c := INK, al := HORIZONTAL_ALIGNMENT
 ## The size of the line at the bottom: 24, smaller when it would run into the dials. Two controller names in one line are long.
 const ROOM := 860.0
 static func fit(s: String) -> int: var w := ThemeDB.fallback_font.get_string_size(s, 0, -1, 24).x; return 24 if w <= ROOM else maxi(14, int(24.0 * ROOM / w))
+func _far(m: float) -> String: return "%d m" % roundi(m) if not main.world.big or m < 1000.0 else "%.1f km" % (m / 1000.0)
 func dial(c: Vector2, r: float, v: float, top: float, step: float, red: float, label: String, div := 1.0) -> void:
 	draw_circle(c, r, Color(0.04, 0.05, 0.05, 0.72)); draw_arc(c, r, 0, TAU, 64, Color(0.75, 0.72, 0.64, 0.9), 2.5, true)
 	var a0 := deg_to_rad(140); var sp := deg_to_rad(260); var f := ThemeDB.fallback_font
@@ -108,7 +109,7 @@ func _draw() -> void:
 	if tg != null:
 		var dv: Vector3 = tg - t.global_position; var a := wrapf(atan2(dv.x, -dv.z) - yaw, -PI, PI); var x := cx + clampf(a, -1.0, 1.0) * 250
 		var tint: Color = Color(1, 0.42, 0.06) if following.is_empty() else J.of(following).def.color; draw_circle(Vector2(x, 37), 8, tint)
-		txt(Vector2(cx, 84), "%s   %d m" % ["Checkpoint %d of %d" % [main.gate + 1, main.gates.size()] if main.trail >= 0 else "Marker" if following.is_empty() else J.of(following).goal(following), roundi(Vector2(dv.x, dv.z).length())] + ("" if following.is_empty() else "   $%d" % J.quote(following)), 21, Color(1, 0.7, 0.4) if following.is_empty() else tint.lerp(INK, 0.35))
+		txt(Vector2(cx, 84), "%s   %s" % ["Checkpoint %d of %d" % [main.gate + 1, main.gates.size()] if main.trail >= 0 else "Marker" if following.is_empty() else J.of(following).goal(following), _far(Vector2(dv.x, dv.z).length())] + ("" if following.is_empty() else "   $%d" % J.quote(following)), 21, Color(1, 0.7, 0.4) if following.is_empty() else tint.lerp(INK, 0.35))
 	var low: float = main.signs.guide.draw(self, cx, 64.0 if tg == null else 94.0, yaw)      # the trail we are on
 	low = maxf(0.0, low + (64.0 if tg == null else 94.0) + 6.0 - 100.0) if low > 0.0 else 0.0
 	if J.radio_left > 0.0:      # a radio call, one quiet line

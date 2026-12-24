@@ -11,11 +11,12 @@ static func show(m: Menu) -> void:
 	else:
 		first = PausePage._add(m, a, "Keep driving" if used else "Start driving", "Goes on with Save %d." % main.slot if used else "Starts a new game.", func(): m._go() if used else m._play_slot(main.slot))
 		PausePage._add(m, a, "Play together", "Drive with friends: start a game or join one.", m.show_together); PausePage._add(m, a, "Saves and new game", "Five saves. Pick one, or start over in an empty one.", m.show_saves)
-		if BigWorld.exists(BigWorld.MAP): PausePage._gap(v, 14); PausePage._add(m, a, "Big map", "Six kilometers across. Draw your own trails on it, or drive around.", m.show_big)
+		if main.world.big: PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "The same save, on the other map.", main.change_map.bind(""))
+		elif BigWorld.exists(BigWorld.MAP): PausePage._gap(v, 14); PausePage._add(m, a, "Big map", "Six kilometers across. Draw your own trails on it, or play on it.", m.show_big)
 	PausePage._gap(v, 14); PausePage._add(m, a, "Settings", "Controls, options, sound, and how the triggers feel.", func(): PausePage.settings(m))
-	if not bare: PausePage._add(m, a, "Tools", "Map editor, vehicle editor, and reporting a problem.", func(): PausePage.tools(m))
+	if not bare: PausePage._add(m, a, "Tools", "Map editor, vehicle editor, and reporting a problem." if not main.world.big else "Reporting a problem.", func(): PausePage.tools(m))
 	PausePage._gap(v, 14); PausePage._add(m, a, "Quit", "Closes the game.", func(): m.get_tree().quit()); first.grab_focus()
-	if used and not bare: PausePage._card(m, "Save %d" % main.slot)
+	if used and not bare: PausePage._card(m, "Save %d" % main.slot + (", the big map" if main.world.big else ""))
 	var ver := m._label(m.holder, "Version " + main.net.version(), 16, MenuKit.DIM); ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); ver.offset_left = 62; ver.offset_top = -36; ver.offset_bottom = -12; MenuKit.link(m)
 ## A newer version is out: the one bright button on the page.
 static func _newer(m: Menu, a: Array) -> void:
@@ -30,4 +31,5 @@ static func _newer(m: Menu, a: Array) -> void:
 ## The big map: 6 km across, being built. Roads are in, trails are drawn by hand.
 static func big(m: Menu) -> void:
 	var a := PausePage._strip(m, "big", "Big map", "Six kilometers across"); var first := PausePage._add(m, a, "Draw trails by driving them", "Straight to driving. Press %s to start a trail." % m.main.say("P", "D-pad left"), m.main.change_map.bind(BigWorld.MAP, false, true)); PausePage._add(m, a, "Draw trails on the map", "Opens the drawing screen.", m.main.change_map.bind(BigWorld.MAP, true))
+	PausePage._gap(a[0], 14); PausePage._add(m, a, "Play on it", "Money, objectives and places to find, with your own save.", m.main.change_map.bind(BigWorld.MAP, false, true, true))
 	PausePage._gap(a[0], 14); PausePage._add(m, a, "Back", "One page back.", m.back); first.grab_focus(); MenuKit.link(m)

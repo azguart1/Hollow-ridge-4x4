@@ -20,7 +20,7 @@ func offer(rng: RandomNumberGenerator, from: Vector3, lo: float, hi: float) -> D
 		for w in jobs.away(): ok = ok and a.distance_to(w[0]) > w[1]
 		if ok: return {"kind": "ride", "at": Jobs.arr(a), "to": Jobs.arr(b), "stars": int(S.list[i].stars), "par": minf(Pay.trip(a.distance_to(from) * 1.8), 6.0) + S.par(i) * S.part(i, 1 if Jobs.flat(a, S.point(i, 0)) < Jobs.flat(a, S.point(i, 99999)) else -1), "dest": S.list[i].name}
 	return {}
-func easy(p: Vector3) -> bool: return jobs.ground.reach(p) and jobs.ground.steep(p) < 0.34 and jobs.ground.off_trail(p) < 9.0
+func easy(p: Vector3) -> bool: return jobs.ground.reach(p) and jobs.ground.steep(p) < 0.34 and jobs.ground.off_trail(p) < maxf(9.0, jobs.ground.size + 1.0)
 func fits(j: Dictionary) -> bool: return side().find(j.dest) >= 0
 func title(j: Dictionary) -> String: return "Ride %s" % j.dest
 func goal(j: Dictionary) -> String: return "Ride %s all the way through" % j.dest if side().share(side().find(j.dest)) > 0.1 else title(j)

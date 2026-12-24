@@ -15,6 +15,7 @@ var sun: DirectionalLight3D
 var env: Environment
 var sky: ProceduralSkyMaterial
 var save := fresh()
+var map_id := ""               # the map this game runs on, "" for the normal one
 var slot := 1                   # which save is being played; 0 is for tests, so they never touch a real one
 var settings := {"slot": 1, "rumble": true, "fuel": true, "name": "Driver", "address": "", "radio": 2, "guide": true, "tag": "", "sound": {}, "manual": false, "pedals": {}}
 var state := "title"
@@ -66,19 +67,25 @@ var using_pad := false          # true while the player is on a controller, so h
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS; upkeep.main = self
-	_startup(); _load()
+	_startup()
 	_sky()
+	if _first and TestDriver.option("bigtrails") != "": World.map_folder = TestDriver.option("map"); (World as GDScript).set("drawing", false)      # test drives over built side trails
 	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
 	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") != "" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
-	_first = false; world = World.new()
+	if _first and (TestDriver.option("trails2") + TestDriver.option("trails3") != "" or TestDriver.option("bigplay") not in ["", "join", "hostsmall", "normal"]): World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP; World.drawing = false
+	_first = false; world = World.new(); JobLibrary.use()
 	if World.map_folder != "":
 		var big := BigWorld.new()
-		if BigWorld.exists(World.map_folder) and big.load_map(World.map_folder): world.free(); world = big; obstacles.forget(); look = BigLook.new(); look.main = self; add_child(look)
+		if BigWorld.exists(World.map_folder) and big.load_map(World.map_folder):
+			world.free(); world = big; obstacles.forget("" if World.drawing else World.map_folder, big.half)
+			if not World.drawing: JobLibrary.use(World.map_folder, big.half)
+			look = BigLook.new(); look.main = self; add_child(look)
 		else: big.free(); World.map_folder = ""; push_warning("That map could not be read, so this is the normal one")
+	map_id = MapSave.id(); _load()      # after the map is known: a save keeps things for each map
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE; world.obstacles = obstacles; add_child(world); world.build()
 	truck = Truck.new(); truck.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(truck); truck.crashed.connect(_on_crash)
 	Input.joy_connection_changed.connect(_on_pad_change)
-	cam = Camera3D.new(); cam.far = 3200 if not world.bare else 7500; cam.near = 0.12; cam.fov = 68; add_child(cam)
+	cam = Camera3D.new(); cam.far = 3200 if not world.big else 7500; cam.near = 0.12; cam.fov = 68; add_child(cam)
 	cable = MeshInstance3D.new(); cable.mesh = ImmediateMesh.new(); cable.material_override = TruckModel.mat(Color(0.1, 0.1, 0.1)); add_child(cable)
 	_sounds(); _dust(); _trail_boards()
 	gate_node = _buoy(Color(1, 0.42, 0.06), 1.0); next_node = _buoy(Color(0.9, 0.85, 0.7), 0.35)
@@ -87,25 +94,30 @@ func _ready() -> void:
 	add_child(obstacles); obstacles.build()
 	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start(); signs = TrailSigns.new(); signs.main = self; add_child(signs); signs.start()
 	packs = MapLayer.new(); add_child(packs); packs.setup(self)
-	if not world.bare: packs.play()      # map packs
+	if not world.big: packs.play()      # map packs are made for the normal map
+	if world.big and not world.bare: var play_ := BigPlay.new(); play_.main = self; add_child(play_); world.watch = [truck]
 	if world.bare: look.begin()
-	respawn_truck(true); net.haul.load_rig(); jobs.load_board()
+	respawn_truck(true)
+	if world.big and not world.bare: world.settle(truck.global_position)
+	net.haul.load_rig(); jobs.load_board()
 	var layer := CanvasLayer.new(); add_child(layer)
 	hud = Hud.new(); hud.main = self; layer.add_child(hud)
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
 	vehedit.main = self; add_child(vehedit)
-	if world.bare: roads = RoadEditor.new(); add_child(roads); roads.begin(self); pen = TrailPen.new(); hud.get_parent().add_child(pen); hud.get_parent().move_child(pen, hud.get_index() + 1); pen.begin(self)
+	if world.big: roads = RoadEditor.new(); add_child(roads); roads.begin(self); pen = TrailPen.new(); hud.get_parent().add_child(pen); hud.get_parent().move_child(pen, hud.get_index() + 1); pen.begin(self)
 	menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
 	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != "" or bot.arg("bigroads") in ["1", "late"]): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
 	if world.bare and (_to_roads or bot.arg("bigroads") == "1"): _to_roads = false; _open_roads.call_deferred()
-	elif world.bare and _to_wheel: _to_wheel = false; _start_wheel.call_deferred()
+	elif world.big and _to_wheel: _to_wheel = false; _start_wheel.call_deferred()
+	if Net.again != "": net.rejoin.call_deferred()
 
 # ---------- saving
 func fresh() -> Dictionary:
 	return {"money": int(Pay.D.start), "truck": "ridgeback", "owned": ["ridgeback"], "up": {}, "have": {}, "paint": {}, "found": [], "crates": [], "trails": {}, "sides": {}, "ways": {}, "damage": 0.0, "hour": 9.0, "kits": 1, "cans": 1, "fuel": {}, "trailer": {}, "trailers": [], "parked": {},
-		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": []}      # objectives: pay.gd
+		"recent": [], "paid": [], "jobs": {}, "mastery": {}, "earned": 0, "flags": [], "board": [],      # objectives: pay.gd
+		"maps": {}}      # what was done on other maps: map_save.gd
 func path(n: int) -> String: return "user://save%d.json" % n
 const SPARE := ".bak"           # the save as it was one save earlier, for when the PC goes off in the middle of writing
 func used(n: int) -> bool: return FileAccess.file_exists(path(n)) or FileAccess.file_exists(path(n) + SPARE)
@@ -116,6 +128,8 @@ func _read(n: int) -> Dictionary:
 	for end in ["", SPARE]:
 		var d = VehicleFiles.json(FileAccess.get_file_as_string(path(n) + end)) if FileAccess.file_exists(path(n) + end) else null
 		if d is Dictionary: s.merge(_sound(d), true); break
+	for m in s.maps: if s.maps[m] is Dictionary: s.maps[m] = _sound(s.maps[m])
+	MapSave.enter(s, map_id, fresh())
 	s.truck = Truck.known(s.truck); return s
 func _sound(d: Dictionary) -> Dictionary:
 	var plain := fresh(); var out := {}; var num := func(v) -> bool: return JobLibrary.whole(v)
@@ -141,8 +155,9 @@ func _rescue() -> void:
 ## First start: read the settings, or bring the one old save over as Save 1.
 func _startup() -> void:
 	if OS.get_cmdline_user_args().size() > 0:
-		slot = 0; for end in ["", SPARE]: DirAccess.remove_absolute(path(0) + end)
-		return      # tests start clean, whatever the last one left behind
+		slot = 0
+		if _first: for end in ["", SPARE]: DirAccess.remove_absolute(path(0) + end)      # tests start clean, whatever the last one left behind
+		return
 	_rescue()
 	if FileAccess.file_exists(SETTINGS):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
@@ -173,13 +188,13 @@ func _load() -> void:
 func store() -> void:
 	if bot and bot.active or editor or world.bare: return      # looking at a bare map changes nothing in the save
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
-	var p := path(slot); var text := JSON.stringify(save); var f := FileAccess.open(p + ".new", FileAccess.WRITE)      # whole or not at all: the old one stays until the new one is there
+	var p := path(slot); var text := JSON.stringify(MapSave.disk(save, map_id)); var f := FileAccess.open(p + ".new", FileAccess.WRITE)      # whole or not at all: the old one stays until the new one is there
 	if f: f.store_string(text); f.close()
 	if FileAccess.get_file_as_string(p + ".new") != text: push_warning("The game could not be saved"); return
 	if FileAccess.file_exists(p): DirAccess.rename_absolute(p, p + SPARE)
 	DirAccess.rename_absolute(p + ".new", p)
 func new_game() -> void:
-	save = fresh()
+	save = fresh(); MapSave.enter(save, map_id, fresh())
 	hour = 9.0; truck.damage = 0.0; _tank(); end_trail(); waypoint = null
 	for c in world.crate_nodes: c.visible = true
 	respawn_truck(true); net.haul.load_rig(); jobs.load_board(); store()
@@ -208,7 +223,7 @@ func _daylight() -> void:
 	sky.sky_top_color = Color(0.03, 0.045, 0.1).lerp(Color(0.24, 0.43, 0.72), day)
 	sky.sky_horizon_color = Color(0.07, 0.09, 0.15).lerp(Color(0.7, 0.78, 0.84), day).lerp(Color(0.95, 0.6, 0.38), gold * 0.75)
 	sky.ground_horizon_color = sky.sky_horizon_color; sky.ground_bottom_color = sky.sky_horizon_color * 0.5
-	env.fog_light_color = sky.sky_horizon_color * lerpf(0.55, 0.95, day); env.ambient_light_color = Color(0.2, 0.26, 0.4).lerp(Color(0.62, 0.66, 0.7), day); env.ambient_light_sky_contribution = 0.45; env.ambient_light_energy = lerpf(0.75, 0.95, day)
+	env.fog_light_color = sky.sky_horizon_color * lerpf(0.55, 0.95, day); env.ambient_light_color = Color(0.2, 0.26, 0.4).lerp(Color(0.62, 0.66, 0.7), day); env.ambient_light_sky_contribution = 0.45; env.ambient_light_energy = lerpf(0.75, 0.95, day); Craft.night(1.0 - day)
 
 func _sounds() -> void:
 	for k in ["chime", "fanfare", "click", "radio", "shutter"]:
@@ -244,9 +259,7 @@ func _trail_boards() -> void:
 		var p := pt(t, i); var d := (pt(t, i + 2) - pt(t, i - 2)).normalized(); var sd := d.cross(Vector3.UP).normalized()
 		starts.append(p)
 		var n := Node3D.new(); var b := p + sd * 5.2; b.y = world.height(b.x, b.z); n.position = b; add_child(n); n.look_at(b - Vector3(d.x, 0, d.z) + sd * -0.0 + Vector3(0, 0, 0.0001), Vector3.UP); n.rotate_y(PI)
-		var wood := TruckModel.mat(Color(0.36, 0.25, 0.15), 0.95)
-		for x in [-1.0, 1.0]: TruckModel.rod(n, Vector3(x, -0.6, 0), Vector3(x, 2.5, 0), 0.08, wood)
-		TruckModel.box(n, Vector3(2.7, 1.2, 0.1), Vector3(0, 1.9, 0), wood)
+		Boards.big(n, 1.2, 1.9, 2.5)
 		for s in [1.0, -1.0]:
 			var l := Label3D.new(); l.text = "%s\n%s" % [world.data.trails[t].name.to_upper(), "★".repeat(int(world.data.trails[t].stars)) + "☆".repeat(4 - int(world.data.trails[t].stars))]; l.font_size = 72; l.pixel_size = 0.0042; l.outline_size = 10; l.modulate = Color(1, 0.9, 0.68); l.position = Vector3(0, 1.9, 0.07 * s); l.rotation.y = 0.0 if s > 0 else PI; n.add_child(l)
 
@@ -277,9 +290,9 @@ func recover() -> void:
 	if truck.flooded or world.water_depth(p - Vector3.UP * 0.5) > 0.3:
 		# back to the nearest dry trail
 		var best := 1e9; var q := p
-		for t in world.data.trails.size():
-			for i in range(0, world.data.trails[t].pts.size(), 2):
-				var a := pt(t, i); var d := a.distance_squared_to(p)
+		for t in world.data.trails + world.roads():
+			for i in range(0, t.pts.size(), 2):
+				var a := Vector3(t.pts[i][0], t.pts[i][1], t.pts[i][2]); var d := a.distance_squared_to(p)
 				if d < best and world.water_depth(a) < 0.1: best = d; q = a
 		p = q
 	var n := world.normal(p.x, p.z)
@@ -482,7 +495,7 @@ func _process(dt: float) -> void:
 	if spin > 3.0 and g and state == "play" and snd.crash.get_playback_position() == 0.0: rumble(clampf(spin * 0.03, 0.08, 0.3), 0.0, 0.1)
 	dust.global_position = truck.global_transform * Vector3(0, -0.35, truck.spec.base * 0.5 + 0.2)
 	dust.emitting = g and wet.splash <= 0.0 and world.mud.depth_at(truck.global_position) < 0.03 and world.weather.wetness < 0.3 and (v > 7.0 or spin > 2.5) and not get_tree().paused
-	(dust.mesh.material as StandardMaterial3D).albedo_color = Color(0.92, 0.94, 0.97) if truck.global_position.y > 240 else Color(0.6, 0.5, 0.36)
+	(dust.mesh.material as StandardMaterial3D).albedo_color = Color(0.92, 0.94, 0.97) if world.snowy(truck.global_position) else Color(0.6, 0.5, 0.36)
 
 func _cable() -> void: draw_cable(truck, cable.mesh)
 func draw_cable(truck: Truck, im: ImmediateMesh) -> void:
@@ -555,7 +568,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		k = {JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_M, JOY_BUTTON_Y: KEY_C, JOY_BUTTON_B: KEY_E, JOY_BUTTON_X: KEY_F, JOY_BUTTON_LEFT_SHOULDER: KEY_L, JOY_BUTTON_RIGHT_SHOULDER: KEY_T, JOY_BUTTON_DPAD_UP: KEY_H, JOY_BUTTON_DPAD_DOWN: KEY_R, JOY_BUTTON_DPAD_LEFT: KEY_TAB, JOY_BUTTON_DPAD_RIGHT: KEY_LAUNCH0}.get(e.button_index, KEY_NONE)
 		if k == KEY_E and truck.winch_on: k = KEY_X      # B lets go of the winch first
 	if k == KEY_NONE: return
-	if look and k == KEY_F8 and state == "play" and not menu.is_open(): look.toggle(); return
+	if look and world.bare and k == KEY_F8 and state == "play" and not menu.is_open(): look.toggle(); return
 	if k == KEY_F11:
 		var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN); return
@@ -618,16 +631,17 @@ static var _to_roads := false
 static var _to_wheel := false       # after the big map is loaded: straight to driving
 func _start_wheel() -> void:
 	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
-	menu._go()
+	if world.bare or used(slot): menu._go()
+	else: menu._play_slot(slot)
 func _open_roads() -> void:
 	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
 	roads.open()
-## Start over on another map. "" is the normal one.
-func change_map(folder: String, to_roads := false, to_wheel := false) -> void:
+## Start over on another map. "" is the normal one. A big map is opened for drawing, or with `play_it` to play on.
+func change_map(folder: String, to_roads := false, to_wheel := false, play_it := false) -> void:
 	_to_roads = to_roads; _to_wheel = to_wheel
 	if pen: pen.finish()
 	if not world.bare and state == "play": store()
-	World.map_folder = folder; get_tree().paused = false; get_tree().reload_current_scene()
+	World.map_folder = folder; World.drawing = not play_it; get_tree().paused = false; get_tree().reload_current_scene()
 ## From driving to the title screen. Everything is saved, and friends go on without us.
 func to_title() -> void:
 	if pen: pen.finish()

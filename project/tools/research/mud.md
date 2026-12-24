@@ -78,6 +78,21 @@ How people drive it [18] [19]: keep moving, but do not spin. Some wheel speed th
 
 **Together.** Every PC sends the slots its own wheels pressed, 7 bytes each, in small bundles. Someone who joins late gets the ruts in packed pieces, nearest and deepest first, 800 bytes a piece.
 
+## 6. Four kinds of wet places (after 0.24)
+
+Read for this: how people drive mud, how much a mired truck resists, what players of mud games praise and hate. Ideas only.
+
+| What we read | What we made of it | Source |
+|---|---|---|
+| Some wheelspin throws the tread clean, too much digs. When it stops: do not spin, back up a little, go again, and gain a bit each time | A little spin bites (`bite`), every swing loosens the mud (`rock`), waiting lets it set | [20] |
+| Clay fills the tread at once, momentum matters. Low range before you go in, lockers on | Sticky mud fills the tread quickly and costs power at the wheel (`bind`) | [21] |
+| Mud up to the axle: the axle housing becomes a plough, and mud under the frame sucks. Wide tires float, narrow ones do better where the bottom is firm | Axles already drag on the ridge. Grip comes back where a tire reaches the firm ground (`floor_grip`) | [22] |
+| Army recovery rule: stuck to the wheels takes about the truck's weight to pull out, to the fenders twice that. Backing out in the own tracks is easier | Sticky holds hard, but always less than our winch pulls, because a game needs a way out | [23] |
+| Slip helps up to a point, then grip falls sharply | The same | [24] |
+| Players: needed goals in deep mud with nothing to winch to are the worst part. Rescue is the fun part | The worst sort only where there is a way round | [25], [26] |
+
+Tire pressure stays out: there is no pressure control. Wider, taller tires do that job, and sticky mud makes them count more (`tires`).
+
 ## Sources
 
 1. P. Zagrebelny, Mud and Water of Spintires: MudRunner. https://www.gamedeveloper.com/programming/mud-and-water-of-spintires-mudrunner
@@ -99,5 +114,12 @@ How people drive it [18] [19]: keep moving, but do not spin. Some wheel speed th
 17. Rutting over many passes, dry and wet. https://mdpi.com/1999-4907/15/1/74
 18. How to drive in mud, Unsealed 4X4. https://unsealed4x4.com.au/dirty-fun-how-to-drive-in-mud/
 19. How to 4WD in mud, 4X4 Australia. https://www.4x4australia.com.au/gear/how-to-4wd-in-mud
+20. Offroaders, driving in mud. https://www.offroaders.com/info/tech-corner/reading/mud.htm
+21. How to drive in mud, complete guide, Unsealed 4X4. https://unsealed4x4.com.au/?p=173601
+22. Mud depth guide (gives no sources of its own). https://www.brainbound.blog/mud-depth-offroad-guide
+23. US Army ATP 4-31, Recovery. https://asktop.net/wp/download/ATPs/atp4_31.pdf
+24. Tire and soil traction, International Journal of Forest Engineering. https://journals.lib.unb.ca/index.php/IJFE/article/download/30073/1882525337/1882525952
+25. Players on mud in SnowRunner. https://steamcommunity.com/app/1465360/discussions/0/4422058658941821494
+26. SnowRunner, an article. https://store.epicgames.com/news/snowrunner-is-a-trucking-game-where-your-only-enemy-is-earth
 
 Pages were read through a summarising reader, not word for word. Where a source was only partly readable (12 stops before its end) we used only what was seen. The talk slides [10] do not explain how rims are made.

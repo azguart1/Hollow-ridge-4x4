@@ -22,7 +22,7 @@ var pose: MapPose               # turning, and pushing into the ground
 var info := {}                  # id, name, author, about of the pack
 var tool := "pick"
 var opt := {"shape": "any", "size": 1.0, "tall": 1.0, "turn": 0.0, "fixed": true, "look": "pine", "length": 5.0, "thick": 0.22, "root": false, "log": "mid", "soft": true, "tire": "tractor", "flat": true, "text": "Keep right", "planked": true, "planks": [PlankSign.fresh()], "plank": 0,
-	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
+	"stamp": "rocks", "stamp_size": 5.0, "many": 0.5, "high": 0.22, "ground": "up", "ground_size": 10.0, "power": 0.5, "mud": true, "mud_size": 5.0, "mud_deep": 0.3, "mud_kind": "mud", "water": true, "water_size": 7.0, "water_deep": 0.7, "stars": 2, "width": 3.2, "trail_name": "", "built": true,
 	"tip": 0.0, "roll": 0.0, "under": {"rock": 0.22, "log": 0.08, "tire": 0.03, "sign": 0.0, "tree": 0.025, "build": 0.0}, "wild": 1, "stamp_wild": false,
 	"plant": "one", "tree": "pine", "tree_size": 1.0, "tree_brush": 8.0, "gap": 4.0, "full": 0.7, "tree_all": false, "group": "build", "prop": "cabin", "prop_size": 1.0, "join": true,
 	"rub": {"rocks": true, "stones": true, "logs": true, "tires": true, "trees": true, "signs": false, "mine": false}, "rub_size": 5.0}
@@ -136,6 +136,9 @@ func apply(ch: Dictionary, i: int) -> void:
 		for c in ch.water:
 			if ch.water[c][i] == null: layer.water.erase(c)
 			else: layer.water[c] = ch.water[c][i]
+	for c in ch.get("kinds", {}):
+		if ch.kinds[c][i] == null: layer.mud_kinds.erase(c)
+		else: layer.mud_kinds[c] = ch.kinds[c][i]
 	if ch.has("bare"): layer.set_bare(ch.bare[i])
 	if ch.has("gone"): layer.set_gone(ch.gone[i]); _red_due = true
 	brush.put_back(ch, i)
@@ -309,6 +312,7 @@ func used(kind: String) -> int:
 		"trail": return layer.trails.size()
 		"water": return layer.water.size()
 		"mud": return brush.mud_count.size()
+		"mud_kind": return layer.mud_kinds.size()
 		"ground": return brush.ground_count.size()
 	var n := 0
 	for k in layer.things: n += int(layer.things[k].k == kind)
@@ -316,7 +320,7 @@ func used(kind: String) -> int:
 ## How full the pack is, 0 to 1, and of what.
 func full() -> Array:
 	var n := {}; for k in layer.things: n[layer.things[k].k] = n.get(layer.things[k].k, 0) + 1
-	for k in ["trail", "clear", "gone", "water", "mud", "ground"]: n[k] = used(k)
+	for k in ["trail", "clear", "gone", "water", "mud", "mud_kind", "ground"]: n[k] = used(k)
 	var most := 0.0; var what := ""
 	for k in n: if float(n[k]) / MapPacks.LIMITS[k] > most: most = float(n[k]) / MapPacks.LIMITS[k]; what = MapPacks.WORDS[k]
 	return [most, what]
@@ -447,11 +451,11 @@ func depth() -> void:
 	layer.show_depth(depth_on()); ui.fresh(); ui.note("Colours show how deep the mud is" if depth_on() else "Mud colours off")
 ## What is under the pointer: {mud, was, after, sink, water}, in metres. was = before this stroke, after = what the brush will make of it.
 func depth_info(p: Vector3) -> Dictionary:
-	var m: Mud = main.world.mud; var d := m.thick(p.x, p.z) / (1.0 + float(m.rules.rain_deeper) * m.wetness); var w: float = main.world.water_depth(Vector3(p.x, layer.top(p.x, p.z), p.z)); var out := {"mud": d, "was": d, "after": d, "water": w}
+	var m: Mud = main.world.mud; var d := m.hole(p.x, p.z) / (1.0 + float(m.rules.rain_deeper) * m.wetness); var w: float = main.world.water_depth(Vector3(p.x, layer.top(p.x, p.z), p.z)); var out := {"mud": d, "was": d, "after": d, "water": w, "kind": Mud.NAMES[m.points.get(Vector2i(roundi((p.x + World.HALF) / World.S), roundi((p.z + World.HALF) / World.S)), 0)]}
 	if tool == "mud":
 		if brush.on: out.was = brush.mud_was(p.x, p.z)
 		out.after = maxf(d, float(opt.mud_deep)) if opt.mud else 0.0
-	var k: Dictionary = Truck.TRUCKS.ridgeback; out.radius = float(k.radius); out.sink = m.parked(float(k.mass) * 9.81 / 4.0, d); return out
+	var k: Dictionary = Truck.TRUCKS.ridgeback; out.radius = float(k.radius); out.sink = m.parked(float(k.mass) * 9.81 / 4.0, d) if out.kind == "mud" else m.parked_at(float(k.mass) * 9.81 / 4.0, p.x, p.z); return out
 ## Hide or show all trees, to see the ground between them.
 func trees() -> void: layer.hide_trees(not layer.no_trees); ui.fresh(); ui.note("Trees are hidden while you edit. They are still there" if layer.no_trees else "Trees are shown")
 func use(t: String) -> void:

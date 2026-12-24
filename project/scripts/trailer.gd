@@ -172,7 +172,7 @@ func _reach(f: Foot) -> float:
 
 ## Put the trailer somewhere, standing still.
 func put(xf: Transform3D) -> void:
-	move_to = xf; global_transform = xf; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; calm = 1.0
+	world.world.hold(xf.origin); move_to = xf; global_transform = xf; linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO; calm = 1.0
 	for f in wheels + feet: f.hold = Vector2.ZERO; f.speed = 0.0
 	if tow == null and not stands: feet[0].down = true; feet[0].rest = 0.55 + tall()
 	drv = Vector2.ZERO; steer = 0.0

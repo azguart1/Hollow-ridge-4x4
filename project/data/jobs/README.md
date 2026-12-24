@@ -30,3 +30,7 @@ pay = par minutes x rate for the stars x (1 + conditions) x grade x fresh or rep
 - `--jobs2=host` and `--jobs2=ADDRESS` with two players.
 - `--jobspots --list=x,z;x,z` drives a test truck to hill spots and says which can be climbed. Add `--upg` for a built truck and give such a spot `"built": true`.
 - `--jobpics=FOLDER` saves pictures. Needs a window.
+
+## Another map
+A big map (maps/*/) has a `jobs` folder of its own with the same kinds of files. `places.json` and `spots.json` take the place of the ones here. `board.json` there only holds what is different, and under `types` numbers of a type that are different on that map, as in `"supply": {"trip": [900, 6500]}`.
+On a big map `par.road` in money.json says how many metres a second a trip takes on each kind of road, so a long drive on a highway is not paid like the same distance through the woods. Everything else goes at `par.speed`.

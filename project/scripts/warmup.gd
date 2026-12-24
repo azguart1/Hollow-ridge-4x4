@@ -112,8 +112,8 @@ func _extras() -> Array:
 	out.append(func(): return VehicleGlb.samples()); out.append(func(): return VehicleShare.sample(_stage, main))      # what the vehicle editor can bring in later
 	out.append(func(): var l := Label3D.new(); l.text = "A"; l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.no_depth_test = true; l.fixed_size = true; l.pixel_size = 0.0011; l.outline_size = 10; return l)      # the name over a friend's truck
 	for k in ["clods", "chunks", "slop", "spray", "drips", "steam"]: out.append(func(): return WetFx._particles(k))
-	if not main.world.bare: out.append(func(): return PlankSign.build({"planks": [{"text": "A", "arrow": "both", "tag": str(main.world.data.trails[0].name)}]}, main.signs))      # typed signs of map packs
-	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "bare", "leaf", "sign", "murk", "road_line", "road_line_hidden"]: out.append(func():
+	if main.world.data.trails.size() > 0: out.append(func(): return PlankSign.build({"planks": [{"text": "A", "arrow": "both", "tag": str(main.world.data.trails[0].name)}]}, main.signs))      # typed signs of map packs
+	for s in ["foam", "bow", "dirt", "rain", "bits", "mud", "water", "tire", "stone", "log", "bare", "leaf", "sign", "murk", "soup", "road_line", "road_line_hidden", "craft"]: out.append(func():
 		var i := MeshInstance3D.new(); i.mesh = BoxMesh.new(); var m := ShaderMaterial.new(); m.shader = load("res://shaders/%s.gdshader" % s); i.material_override = m; return i)
 	return out
 func _trailer(id: String) -> Node:

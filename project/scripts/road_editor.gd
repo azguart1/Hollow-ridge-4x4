@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Drawing keeps itself in user://roads_autosave.json after every change.
 
 const AUTO := "user://roads_autosave.json"
+const LIVE := "user://roads_live.json"      # when each thing in it was last changed: trail_sync.gd
 const SEEN := "user://roads_main.txt"      # which set of main roads is in there already
 const TOOLS := [["edit", "Pick and move", "1"], [], ["highway", "Highway", "2"], ["dirt", "Dirt road", "3"], ["trail", "Trail", "4"], ["climb", "Hill climb", "5"], [], ["cross", "Bridge / ford", "6"], ["place", "Place", "7"], ["note", "Note", "8"], [], ["erase", "Eraser", "9"], ["drive", "Drive here", "G"]]
 const HINT := {"edit": "Click a road, then drag its white points. Click it again to add a point", "cross": "Click where the road crosses the water", "place": "Click where the place should be", "note": "Click where the note should be", "erase": "Click what should go away", "drive": "Click where the truck should stand"}
@@ -21,6 +22,9 @@ var sel = null                   # what is picked: a line, crossing, place or no
 var point := -1                  # the picked point of the picked line
 var undo_: Array = []
 var redo_: Array = []
+var live: TrailNet               # drawing together with friends
+var growing := {}                # player -> the trail a friend is driving in right now. Not in the drawing yet
+var _theirs := []                # what friends changed since: [how deep Undo was, how deep Redo was, key, thing]
 var show_lines := true
 var show_steep := false
 var show_easy := false
@@ -62,8 +66,9 @@ func begin(m) -> void:
 	_build()
 	_main_roads.call_deferred()
 	if FileAccess.file_exists(AUTO) and not plan.take(FileAccess.get_file_as_string(AUTO)): DirAccess.copy_absolute(AUTO, AUTO + ".broken")
-	if TrailPen.bring_back(plan): keep(); TrailPen.forget_bit()
-	_all_lines(); _looks()
+	var back := TrailPen.bring_back(plan)      # the trail that was being driven when the game stopped
+	live = main.net.trails; live.begin(self); _all_lines(); _looks()
+	if back: keep(); TrailPen.forget_bit()
 ## The main roads that are cut into the map are lines too, so they can be moved. They come in once for each new set; after that they are like any other line.
 func _main_roads() -> void:
 	var p := world.folder + "/main_roads.json"; var sum := FileAccess.get_md5(p)
@@ -72,18 +77,19 @@ func _main_roads() -> void:
 	if not other.take(FileAccess.get_file_as_string(p)): return
 	plan.lines = other.lines + plan.lines.filter(func(l): return not str(l.id).begins_with("main"))
 	for q in other.places: if not plan.places.any(func(o): return o.name == q.name): plan.places.append(q)
-	_facts.clear(); keep(); var f := FileAccess.open(SEEN, FileAccess.WRITE)
+	_facts.clear(); live.sync.scan(0.0); keep(); var f := FileAccess.open(SEEN, FileAccess.WRITE)
 	if f: f.store_string(sum); f.close()
 	if on: _all_lines(); sheet.queue_redraw()
+func can_open() -> bool: return not main.net.on or not main.net.in_run() and not main.net.haul.riding() and main.net.haul.seat == null
 func open() -> void:
-	if on: return
+	if on or not can_open(): return
 	if main.pen: main.pen.finish()
 	on = true; visible = true; _cover.visible = true; main.state = "roads"; get_tree().paused = false
 	if main.menu.is_open(): main.menu.page = ""; main.menu.holder.queue_free(); main.menu.holder = null
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; var c: Camera3D = main.cam; _saved = {"hour": main.hour, "near": c.near, "far": c.far, "fov": c.fov, "watch": world.watch}
-	main.hour = 10.0; main._daylight(); main.env.fog_enabled = false; main.sun.shadow_enabled = false; main.sun.light_energy = 1.05; main.env.ambient_light_energy = 1.05; main.sun.rotation = Vector3(-0.85, -2.35, 0)      # light from the north west, as on paper maps
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; var c: Camera3D = main.cam; _saved = {"near": c.near, "far": c.far, "fov": c.fov, "watch": world.watch}
+	var hour_: float = main.hour; main.hour = 10.0; main._daylight(); main.hour = hour_; main.env.fog_enabled = false; main.sun.shadow_enabled = false; main.sun.light_energy = 1.05; main.env.ambient_light_energy = 1.05; main.sun.rotation = Vector3(-0.85, -2.35, 0)      # light from the north west, as on paper maps
 	c.fov = 50.0; world.fine = 3.0; main.truck.throttle = 0.0; main.truck.handbrake = true; _looks(); _hot(); _place_camera(); world.follow(c.global_position, 9999)
-	for l in plan.lines: _mesh(l)
+	for l in plan.lines + growing.values(): _mesh(l)
 	_card_now(); sheet.queue_redraw()
 	if not _ready_once: await _rehearse()
 	for k in 6: await get_tree().process_frame
@@ -100,14 +106,17 @@ func _rehearse() -> void:
 	cur = null; _drop_node("rehearsal"); focus = view[0]; dist = view[1]; pitch = view[2]; yaw = view[3]; _looks(); _place_camera(); world.follow(main.cam.global_position, 9999); _card_now()
 func close() -> void:
 	if not on: return
-	finish(); on = false; visible = false; sel = null; var c: Camera3D = main.cam; c.near = _saved.near; c.far = _saved.far; c.fov = _saved.fov; main.hour = _saved.hour; main.env.fog_enabled = true; main.sun.shadow_enabled = true; world.fine = 1.0; _looks()
-	for l in plan.lines: _mesh(l)
+	finish(); on = false; visible = false; sel = null; var c: Camera3D = main.cam; c.near = _saved.near; c.far = _saved.far; c.fov = _saved.fov; main.env.fog_enabled = true; main.sun.shadow_enabled = true; world.fine = 1.0; _looks()
+	for l in plan.lines + growing.values(): _mesh(l)
 func _looks() -> void:
 	var g: ShaderMaterial = world.mats[0]; g.set_shader_parameter("lines", 1.0 if on and show_lines else 0.0); g.set_shader_parameter("clear", 1.0 if on else 0.0); g.set_shader_parameter("steepness", 1.0 if on and show_steep else 0.0); world.show_woods(not on or show_trees)
 	for m in _mats: m.set_shader_parameter("thin", 1.0 if on else 0.16); m.set_shader_parameter("least", 3.0 if on else 1.5)
 	for k in _top: if _top[k][1] != "": _top[k][0].set_pressed_no_signal(get(_top[k][1]))
 var sent := ""; var sent_to := ""      # the last text and address we made
-func to_menu() -> void: close(); main.menu.show_title()
+func to_menu() -> void:
+	close()
+	if main.net.on: main.play(); main.menu.show_pause()      # friends go on, so back to our truck
+	else: main.menu.show_title()
 ## Put the truck at this spot and drive. Tab comes back here, to the same view.
 func drive(p: Vector3) -> void:
 	close(); main.look.jump(p.x, p.z); main.play(); main.hud.toast("Driving", "Tab goes back to the drawing screen. %s draws a trail by driving it" % main.say("P", "D-pad left"), 6.0)
@@ -193,19 +202,49 @@ func _choose(o) -> void:
 
 # ---------- changing the drawing
 func push() -> void:
-	undo_.append(plan.state()); redo_.clear()
-	if undo_.size() > 200: undo_.pop_front()
+	_undo_to(plan.state())
+func _undo_to(s: String) -> void:
+	redo_.clear(); _settle(); undo_.append(s)
+	if undo_.size() > 200:
+		undo_.pop_front()
+		for q in _theirs: q[0] -= 1
 func keep() -> void:
+	live.mine(); save(); _buttons_now(); sheet.queue_redraw()
+func save() -> void:
+	live.unsaved = 0.0
 	if not RoadPlan.write(AUTO, plan.text(_facts_of)): say("The drawing could not be kept by itself. Use Share, then Save a copy")
-	_buttons_now(); sheet.queue_redraw()
+	RoadPlan.write(LIVE, live.sync.text())
 func _back_to(s: String) -> void: sel = null; cur = null; point = -1; over = null; plan.put(s); _facts.clear(); _all_lines(); keep(); _card_now()
 func undo() -> void:
 	if cur != null: back_point(); return
 	if undo_.is_empty(): return
-	redo_.append(plan.state()); _back_to(undo_.pop_back())
+	var s := _took(undo_, 0); redo_.append(plan.state()); _back_to(s)
 func redo() -> void:
 	if redo_.is_empty() or cur != null: return
-	undo_.append(plan.state()); _back_to(redo_.pop_back())
+	var s := _took(redo_, 1); undo_.append(plan.state()); _back_to(s)
+# What Undo goes back to was written down before friends changed things. Those changes go into it first, so Undo is only about our own.
+func _settle() -> void:
+	for q in _theirs: q[0] = mini(q[0], undo_.size()); q[1] = mini(q[1], redo_.size())
+	_theirs = _theirs.filter(func(q): return q[0] > 0 or q[1] > 0)
+func _took(from: Array, which: int) -> String:
+	_settle(); var d := from.size(); var s: String = from.pop_back(); var add := _theirs.filter(func(q): return q[which] >= d); _settle()
+	if add.is_empty(): return s
+	var a: Array = JSON.parse_string(s)
+	for q in add: TrailSync.into(a, q[2], q[3])
+	return JSON.stringify(a)
+## A friend changed this in our drawing, or took it out (null). It is in the plan already.
+func friend_changed(key: String, o) -> void:
+	_settle()
+	if undo_.size() + redo_.size() > 0: _theirs = _theirs.filter(func(q): return q[0] != undo_.size() or q[1] != redo_.size() or q[2] != key); _theirs.append([undo_.size(), redo_.size(), key, null if o == null else o.duplicate(true)])
+	if key[0] == "l":
+		if o == null: _drop_node(key.substr(2))
+		else: _changed(o)
+	over = null
+	if sel != null and str(sel.get("id", "")) == key.substr(2):
+		if o == null: sel = null; point = -1
+		elif _is_line(o): point = -1 if point >= o.points.size() else point
+		_card_now()
+	if on: sheet.queue_redraw()
 func finish() -> void:
 	if cur == null: return
 	var l: Dictionary = cur; cur = null; snap_at = null; _drop_node(l.id)
@@ -240,7 +279,7 @@ func _drop_node(id: String) -> void:
 		_nodes.erase(id)
 func _all_lines() -> void:
 	for id in _nodes.keys(): _drop_node(id)
-	for l in plan.lines: _mesh(l)
+	for l in plan.lines + growing.values(): _mesh(l)
 func _mesh(l: Dictionary) -> void:
 	var f := _facts_of(l); var hot: bool = on and (is_same(l, cur) or is_same(l, sel)); var k: Dictionary = RoadPlan.KIND[l.kind]; var c: PackedVector2Array = f.c; var n := c.size()
 	if not _nodes.has(l.id):
@@ -297,6 +336,7 @@ func on_screen(x: float, z: float) -> Vector2:
 func _typing() -> bool: var f := get_viewport().gui_get_focus_owner(); return f is LineEdit
 func _process(dt: float) -> void:
 	if not on: return
+	if main.net.on: main.hour = fmod(main.hour + dt / 75.0, 24.0)      # the day goes on for everybody
 	_said -= dt
 	if _said < 0.0 and _hint.visible: _hint.visible = false
 	if _typing() or _ask != null or _file.visible: return
@@ -392,7 +432,7 @@ func release(at: Vector2) -> void:
 			else: _card_now()
 		"point", "thing":
 			snap_at = null
-			if d.moved: undo_.append(d.was); redo_.clear(); keep()
+			if d.moved: _undo_to(d.was); keep()
 			_card_now()
 		"tap":
 			if tool == "erase": var o = hit(at); if o != null: gone(o); return
@@ -417,7 +457,7 @@ func mouse_event(e: InputEvent) -> void:
 		else: move(e.position)
 func _input(e: InputEvent) -> void:
 	if not on:
-		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_TAB and main.state == "play" and not main.menu.is_open(): get_viewport().set_input_as_handled(); open()
+		if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_TAB and main.state == "play" and not main.menu.is_open() and (world.bare or not main.at_camp()) and can_open(): get_viewport().set_input_as_handled(); open()
 		return
 	if not (e is InputEventKey and e.pressed): return
 	if _cover.visible: get_viewport().set_input_as_handled(); return      # still opening
@@ -468,8 +508,9 @@ func _ask_done(yes: bool) -> void:
 	if yes and not place and s == "": _asking.box.grab_focus(); return
 	_ask.queue_free(); _ask = null
 	if not yes: return
-	push(); var o = _asking.old
-	if o == null: o = {"x": plan.inside(_asking.at.x), "z": plan.inside(_asking.at.y)}; (plan.places if place else plan.notes).append(o)
+	push(); var o = _asking.old; var all: Array = plan.places if place else plan.notes
+	if o != null and not all.any(func(q): return is_same(q, o)): all.append(o)      # a friend took it out while we were writing
+	if o == null: o = {"x": plan.inside(_asking.at.x), "z": plan.inside(_asking.at.y)}; all.append(o)
 	if place: o.type = _asking.type; o.name = s
 	else: o.text = s
 	_card_for = null; _choose(o); keep()
@@ -498,7 +539,7 @@ func add_text(s: String) -> void:
 	if d.map != world.info.id: _asking.note.text = "Those trails are for another map."; return
 	var was := plan.state(); var n := SharePlan.add(plan, d, SharePlan.me())
 	if plan.state() == was: _asking.note.text = "You have all of it already."; return
-	undo_.append(was); redo_.clear(); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now()
+	_undo_to(was); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now()
 	_ask_done(false); say("From %s: %d new, %d changed, %d taken out. Undo brings your old drawing back" % [d.by if d.by != "" else "a friend", n.new, n.changed, n.gone], 10.0)
 
 # ---------- files
@@ -515,7 +556,9 @@ func save_for_claude() -> void:
 	if last_saved == "": say("It could not be saved here. Use Share, then Save a copy and pick a folder", 12.0); return
 	say("Saved: %s" % last_saved.replace("/", "\\" if OS.has_feature("windows") else "/"), 14.0)
 	if OS.has_feature("windows") and OS.has_feature("template") and DisplayServer.get_name() != "headless": OS.shell_show_in_file_manager(last_saved)
-func _open_file() -> void: finish(); _file.file_mode = FileDialog.FILE_MODE_OPEN_FILE; _file.title = "Open a road drawing"; _file.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS); _file.popup_centered()
+func _open_file() -> void:
+	if main.net.on: say("You are drawing with friends. Leave the game first to open another drawing"); return
+	finish(); _file.file_mode = FileDialog.FILE_MODE_OPEN_FILE; _file.title = "Open a road drawing"; _file.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS); _file.popup_centered()
 func _save_copy() -> void: finish(); _file.file_mode = FileDialog.FILE_MODE_SAVE_FILE; _file.title = "Save a copy"; _file.current_dir = OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS); _file.current_file = RoadPlan.FILE; _file.popup_centered()
 func _file_picked(p: String) -> void:
 	if _file.file_mode == FileDialog.FILE_MODE_OPEN_FILE: open_drawing(p)
@@ -524,7 +567,7 @@ func open_drawing(p: String) -> bool:
 	cancel(); var was := plan.state(); var f := FileAccess.open(p, FileAccess.READ); var s := f.get_as_text() if f and f.get_length() < SharePlan.MOST * 4 else ""; var try_ := RoadPlan.new(world)
 	if try_.take(s) and SharePlan.too_much(try_.lines, [try_.crossings, try_.places, try_.notes]): say("There is too much in that file", 8.0); return false
 	if not plan.take(s): say("That file is not a road drawing", 8.0); return false
-	undo_.append(was); redo_.clear(); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now(); say("Opened: %d roads, %d places. Undo brings the old drawing back" % [plan.lines.size(), plan.places.size()], 8.0); return true
+	_undo_to(was); sel = null; point = -1; over = null; _facts.clear(); _all_lines(); keep(); _card_now(); say("Opened: %d roads, %d places. Undo brings the old drawing back" % [plan.lines.size(), plan.places.size()], 8.0); return true
 
 ## Takes the mouse, and draws names, marks and points over the 3D view.
 class Sheet extends Control:

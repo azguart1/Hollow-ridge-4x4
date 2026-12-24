@@ -109,7 +109,7 @@ func ground(w: Truck.Wheel, into: PackedFloat32Array) -> void:
 	if w.kind == "log" or w.on is DownedLog: into[5] = 1.0; return
 	if w.kind == "rock": into[0] = 1.0; return
 	if w.on: into[5] = 0.5; into[4] = 0.5; return      # a trailer deck: hollow planks
-	var world: World = main.world; var c := world.splat.get_pixelv(_spot(w.hit)); var path := maxf(c.r, smoothstep(0.4, 0.62, world.path_at(w.hit)))
+	var world: World = main.world; var c := world.look_at_ground(w.hit); var path := maxf(c.r, smoothstep(0.4, 0.62, world.path_at(w.hit)))
 	var loose := clampf(0.3 + 0.3 * sin(w.hit.x * 0.061 + 1.7 * sin(w.hit.z * 0.043)), 0.0, 1.0)      # trails are packed dirt with gravelly stretches
 	if w.hit.y < 13.4: loose = maxf(loose, 0.75)      # the shore and the creek
 	var bare := smoothstep(0.80, 0.68, world.normal(w.hit.x, w.hit.z).y) * (1.0 - c.b)      # steep ground shows its rock, like the picture does
@@ -117,7 +117,6 @@ func ground(w: Truck.Wheel, into: PackedFloat32Array) -> void:
 	if c.b > 0.0:      # snow is soft and quiet
 		var s := c.b * 0.7; into[3] += (into[0] + into[1] + into[2]) * s
 		for k in 3: into[k] *= 1.0 - s
-static func _spot(p: Vector3) -> Vector2i: return Vector2i(clampi(roundi((p.x + World.HALF) / World.S), 0, World.N - 1), clampi(roundi((p.z + World.HALF) / World.S), 0, World.N - 1))
 func _hear_creek() -> float:
 	var ear: Vector3 = main.cam.global_position; var best := 1e9
 	for q in main.world.river.pts: best = minf(best, q.distance_squared_to(ear))

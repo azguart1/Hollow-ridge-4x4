@@ -28,19 +28,22 @@ static func mats() -> Array:
 ## {mesh, solids: [[shape, place], ...], half, mid: the box around what is above the ground}
 static func baked(t: String) -> Dictionary:
 	if _made.has(t): return _made[t]
-	var n := make(t); var parts := [[PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()], [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]]; var solids := []; _walk(n, Transform3D(), parts, solids); n.free(); var mesh := ArrayMesh.new()
+	Craft.sharp = true; var n := make(t); Craft.sharp = false; var parts := [[PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()], [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]]; var solids := []; var made := SurfaceTool.new(); made.begin(Mesh.PRIMITIVE_TRIANGLES); _crafted = 0; _walk(n, Transform3D(), parts, solids, made); n.free(); var mesh := ArrayMesh.new()
+	if _crafted > 0: made.index(); made.set_material(Craft.mat()); made.commit(mesh)      # what craft.gd built keeps its own material
 	for i in 2:
 		if parts[i][0].is_empty(): continue
 		var a := []; a.resize(Mesh.ARRAY_MAX); a[Mesh.ARRAY_VERTEX] = parts[i][0]; a[Mesh.ARRAY_NORMAL] = parts[i][1]; a[Mesh.ARRAY_COLOR] = parts[i][2]; a[Mesh.ARRAY_INDEX] = parts[i][3]; mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); mesh.surface_set_material(mesh.get_surface_count() - 1, mats()[i])
 	var b := mesh.get_aabb(); var lo := Vector3(b.position.x, 0.0, b.position.z); var size := b.end - lo; _made[t] = {"mesh": mesh, "solids": solids, "half": size * 0.5, "mid": lo + size * 0.5}; return _made[t]
-static func _walk(n: Node3D, at: Transform3D, parts: Array, solids: Array) -> void:
+static var _crafted := 0
+static func _walk(n: Node3D, at: Transform3D, parts: Array, solids: Array, made: SurfaceTool) -> void:
 	if n is CollisionShape3D: solids.append([n.shape, at])
-	if n is MeshInstance3D:
+	if n is MeshInstance3D and n.get_active_material(0) == Craft.mat(): made.append_from(n.mesh, 0, at); _crafted += 1
+	elif n is MeshInstance3D:
 		var m: StandardMaterial3D = n.material_override if n.material_override else n.mesh.surface_get_material(0); var p: Array = parts[int(m.metallic > 0.25)]; var a: Array = n.mesh.surface_get_arrays(0); var from: int = p[0].size(); var turn := at.basis.orthonormalized()
 		for v in a[Mesh.ARRAY_VERTEX]: p[0].append(at * v); p[2].append(m.albedo_color)
 		for v in a[Mesh.ARRAY_NORMAL]: p[1].append(turn * v)
 		for i in a[Mesh.ARRAY_INDEX]: p[3].append(from + i)
-	for c in n.get_children(): if c is Node3D: _walk(c, at * c.transform, parts, solids)
+	for c in n.get_children(): if c is Node3D: _walk(c, at * c.transform, parts, solids, made)
 ## One to look at, not solid.
 static func look(t: String, s := 1.0) -> Node3D: var n := Node3D.new(); var i := MeshInstance3D.new(); i.mesh = baked(t).mesh; i.scale = Vector3.ONE * s; n.add_child(i); return n
 ## For warmup.gd: every way these are drawn.
@@ -59,12 +62,11 @@ static func make(t: String) -> Node3D:
 	var n := Node3D.new(); var wood := TruckModel.mat(Color(0.38, 0.27, 0.17), 0.95); var old := TruckModel.mat(Color(0.42, 0.38, 0.32), 0.95); var pale := TruckModel.mat(Color(0.55, 0.43, 0.28), 0.95); var roof := TruckModel.mat(Color(0.2, 0.24, 0.2), 0.9)
 	var dark := TruckModel.mat(Color(0.04, 0.04, 0.04), 1.0); var stone := TruckModel.mat(Color(0.48, 0.47, 0.44), 0.95); var metal := TruckModel.mat(Color(0.6, 0.6, 0.58), 0.5, 0.6); var cloth := TruckModel.mat(Color(0.62, 0.5, 0.3), 1.0); var paper := TruckModel.mat(Color(0.86, 0.84, 0.76), 0.9)
 	match t:
-		"cabin", "tower": n.free(); return Places.make(t)
+		"cabin", "tower": n.free(); return Places.make(t, Callable(), true)
 		"wagon":
-			n.free(); n = Places.make("wagon")
-			for i in n.get_children(): if i is MeshInstance3D and i.mesh is TorusMesh: i.mesh.rings = 16; i.mesh.ring_segments = 6
+			n.free(); n = Places.make("wagon", Callable(), true)
 		"garage", "pump":      # out of the one at camp
-			var camp := Places.make("garage"); var pump: Node3D = camp.get_node("Pump"); camp.remove_child(pump)
+			var camp := Places.make("garage", Callable(), true); var pump: Node3D = camp.get_node("Pump"); camp.remove_child(pump)
 			if t == "pump": camp.free(); pump.position = Vector3.ZERO; n.add_child(pump)
 			else: pump.free(); camp.position.z = 12.0; n.add_child(camp)
 		"shed":

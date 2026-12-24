@@ -28,6 +28,7 @@ static func _grid(p: Node, cols: int, gap := 34) -> GridContainer: var g := Grid
 static func _medal(m: Menu, g: Node, n: int) -> void:
 	var c := CenterContainer.new(); c.custom_minimum_size = Vector2(98, 30); g.add_child(c); m._label(c, "●" if n > 0 else "○", 28, MEDALS[n])
 static func _trails(m: Menu, r: Node, save: Dictionary) -> void:
+	if m.main.world.data.trails.is_empty(): m._label(r, "Medals", 30, MenuKit.TITLE); MenuKit.para(m, r, "No big trails on this map yet. The other pages show what there is to do here.", 19, DIM); return
 	m._label(r, "Medals", 30, MenuKit.TITLE); var trucks: Array = VehicleFiles.game.keys().filter(func(t): return not Secrets.hidden(save, t)).slice(0, 6); var g := _grid(r, 4 + trucks.size(), 6); m._label(g, ""); m._label(g, ""); m._label(g, ""); m._label(g, "Best", 17, DIM)
 	for t in trucks: var l := m._label(g, Truck.TRUCKS[t].name, 15, Color(0.96, 0.93, 0.85) if save.owned.has(t) else DIM); l.custom_minimum_size.x = 98; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	for t in m.main.world.data.trails:
@@ -61,6 +62,7 @@ static func _trucks(m: Menu, r: Node, save: Dictionary) -> void:
 		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12); r.add_child(row); m._label(row, "%d jobs:  %s" % [l.at, l.title], 20, GOLD)
 		if not l.paint.is_empty(): var s := Panel.new(); var f := StyleBoxFlat.new(); f.bg_color = l.paint.color; f.set_corner_radius_all(4); f.set_border_width_all(1); f.border_color = Color(1, 1, 1, 0.4); s.add_theme_stylebox_override("panel", f); s.custom_minimum_size = Vector2(44, 24); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; row.add_child(s); m._label(row, "%s paint for that truck" % l.paint.name, 18, DIM)
 static func _sides(m: Menu, r: Node) -> void:
+	if m.main.side.list.is_empty(): m._label(r, "Side trails", 30, MenuKit.TITLE); MenuKit.para(m, r, "No side trails on this map yet. They come once they are drawn and built.", 19, DIM); return
 	var S: SideTrails = m.main.side; m._label(r, "Side trails   %d of %d" % [S.count(), S.list.size()], 30, MenuKit.TITLE); MenuKit.para(m, r, "Drive each one both ways. The harder way and the first time pay more. Here is how long each one is, and how steep.", 17, DIM)
 	var g := _grid(r, 9, 8); g.add_theme_constant_override("v_separation", 7)
 	for i in S.list.size():

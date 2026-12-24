@@ -26,6 +26,8 @@ static func help(pay: int) -> int: return mini(round_(maxf(pay * D.help_share, D
 
 # ---------- par times, in minutes
 static func trip(metres: float) -> float: return metres / D.par.speed * D.par.slack / 60.0
+## The same for a way that ground.gd timed.
+static func calm(secs: float) -> float: return secs * D.par.slack / 60.0
 static func trail_par(world: World, t: int) -> float:
 	var info: Dictionary = world.data.trails[t]; var secs := float(D.trail_par.get(info.name, 0.0))
 	if secs <= 0.0:      # a trail nobody timed yet: go by its length

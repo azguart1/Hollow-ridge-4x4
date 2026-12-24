@@ -143,7 +143,7 @@ func duo(host: bool, address: String) -> void:
 	var strap := func() -> void: haul._strap(haul.mine, other, Transform3D(Basis.IDENTITY, Vector3(0, haul.mine.top + main.net.ghosts[other].stands() - 0.05, 0.1))); haul.tell()
 	if host: strap.call()
 	ok("strapped", await until.call(func(): return haul.rider(haul.trailers()[0]) == (g.call() if host else main.truck), 6.0)); await sync.call()
-	if not host: var p0: Vector3 = main.truck.global_position; DevTools.jump(main, main.pt(4, 60), 0.0); await secs(0.5); ok("no teleport off a friend's trailer", haul.riding() and main.truck.global_position.distance_to(p0) < 2.0)
+	if not host: await secs(1.0); var p0: Vector3 = main.truck.global_position; DevTools.jump(main, main.pt(4, 60), 0.0); await secs(0.5); ok("no teleport off a friend's trailer", haul.riding() and main.truck.global_position.distance_to(p0) < 2.0, "riding %s, moved %.2f m, trailer %s" % [haul.riding(), main.truck.global_position.distance_to(p0), haul.trailers()[0].linear_velocity if haul.trailers().size() > 0 else null])
 	await sync.call(); if host: DevTools.jump(main, main.pt(2, 90), 0.0)
 	await secs(2.0); ok("a teleport brings trailer and friend", Jobs.flat(main.truck.global_position, main.pt(2, 90)) < 35.0 and Jobs.flat(g.call().global_position, main.pt(2, 90)) < 35.0 and haul.rider(haul.trailers()[0]) != null, "%.0f and %.0f m" % [Jobs.flat(main.truck.global_position, main.pt(2, 90)), Jobs.flat(g.call().global_position, main.pt(2, 90))]); await sync.call()
 	if host: DevTools.jump(main, DevTools._camp(main), PI)

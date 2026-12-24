@@ -5,8 +5,8 @@ extends Node3D
 ## The PC of a trailer's owner moves it and decides who is strapped down. Everyone else just follows that.
 
 const REACH := 25.0             # metres you can be from your parked truck and still switch to it
-const SPOTS := [Vector2(20.5, -126), Vector2(16.5, -126), Vector2(12.5, -126), Vector2(8.5, -126), Vector2(20.5, -106), Vector2(16.5, -106)]      # trailers at camp
-const BAYS := [Vector2(37, -105), Vector2(41, -105), Vector2(33, -103), Vector2(29, -103), Vector2(45, -103), Vector2(25, -103)]      # parked trucks at camp
+const SPOTS := [Vector2(-9.5, -6), Vector2(-13.5, -6), Vector2(-17.5, -6), Vector2(-21.5, -6), Vector2(-9.5, 14), Vector2(-13.5, 14)]      # trailers at camp, metres from its middle
+const BAYS := [Vector2(7, 15), Vector2(11, 15), Vector2(3, 17), Vector2(-1, 17), Vector2(15, 17), Vector2(-5, 17)]      # parked trucks at camp
 var main
 var net: Net
 var mine: Trailer = null        # null until bought
@@ -76,6 +76,7 @@ func _new_truck(id: String, dmg: float) -> Truck:
 func _free_spot(list: Array, room: float, me_: Node3D) -> Vector2:
 	var there: Array = [mine, parked, main.truck] + net.ghosts.values()
 	for r in rigs.values(): there.append_array([r.trailer, r.truck])
+	var camp := Vector2(main.world.data.camp[0], main.world.data.camp[2]); list = list.map(func(q): return q + camp)
 	for s: Vector2 in list:
 		if there.all(func(o): return o == null or o == me_ or not o.visible or Vector2(o.global_position.x, o.global_position.z).distance_to(s) > room): return s
 	return list[0]
@@ -90,7 +91,7 @@ func pick(id: String) -> void:
 	leave_it = false; var old: Truck = main.truck; var fresh := _new_truck(id, 0.0); main.truck = fresh; parked = old; _swap_ears(old, fresh)
 	_idle(old); var c: Array = main.world.data.camp
 	if not old.freeze and Vector2(old.global_position.x - c[0], old.global_position.z - c[2]).length() < 9.0:      # not in the way of the new one
-		if mine and mine.tow == old: old.place(Vector3(20.5, main.world.height(20.5, -117) + 0.8, -117), PI)
+		if mine and mine.tow == old: old.place(Vector3(c[0] - 9.5, main.world.height(c[0] - 9.5, c[2] + 3.0) + 0.8, c[2] + 3.0), PI)
 		else: _to_bay(old)
 	if mine and mine.load == -2: mine.load = -1
 func put_away() -> void:

@@ -20,6 +20,7 @@ var trip := {}                  # id -> ms a message takes to get here
 var crew: Crew
 var haul: Haul
 var ruts: MudNet
+var trails: TrailNet
 var jobs: Jobs
 var away := {}                  # host: tag -> what somebody who lost the connection had in the run
 var run := {"state": "", "trail": 0, "gate": 0, "who": [], "here": [], "by": 0, "helps": 0, "done": false, "id": 0, "got": {}, "of": 0, "twist": "", "assist": false}
@@ -45,6 +46,7 @@ func _ready() -> void:
 	haul = Haul.new(); haul.name = "Haul"; haul.main = main; haul.net = self; add_child(haul)
 	jobs = Jobs.new(); jobs.name = "Jobs"; jobs.main = main; jobs.net = self; main.jobs = jobs; add_child(jobs)
 	ruts = MudNet.new(); ruts.name = "Ruts"; ruts.main = main; ruts.net = self; add_child(ruts)
+	trails = TrailNet.new(); trails.name = "Trails"; trails.main = main; trails.net = self; add_child(trails)
 	report = NetReport.new(); report.name = "Report"; report.net = self; add_child(report)
 	multiplayer.peer_connected.connect(_steady)
 	multiplayer.connected_to_server.connect(func(): _linked = true; report.reach("answer"); report.reach("linked"); _say_hello())
@@ -69,7 +71,7 @@ func me() -> int:      # remembered, because the link can be gone a moment befor
 	return _id if on else 1
 func my_info() -> Dictionary:
 	return {"name": str(main.settings.name), "truck": main.save.truck, "up": main.upgrades(main.save.truck).duplicate(), "paint": main.paint_of(main.save.truck), "tag": jobs.me(), "card": VehicleShare.card(main.save.truck)}
-func _say_hello() -> void: var i := my_info(); i.packs = MapPacks.list_hash(); _hello.rpc_id(1, version(), i)
+func _say_hello() -> void: var i := my_info(); i.packs = MapPacks.list_hash() if not main.world.big else []; i.map = [main.map_id, map_stamp()]; _hello.rpc_id(1, version(), i)
 ## The game listens on PORT. "0.0.0.0" is the plain old kind of internet, which every tunnel uses; "*" also takes the new kind, but some PCs never deliver to that.
 const WAYS := ["0.0.0.0", "*"]
 var port_now := 0               # where we really listen
@@ -126,7 +128,7 @@ static func address_of(s: String) -> Array:
 	return []
 ## Starts a try and comes back at once: `joining` is above zero as long as it goes on, and `note` says how it is going.
 func join(address: String) -> bool:
-	leave(); var a := address_of(address)
+	leave(); var a := address_of(address); _address = address; _moved = 0
 	if a.is_empty(): note = "That address does not look right. It should look like name.ply.gg:12345"; return false
 	if a[1] == -1: note = "The number at the end is missing. The address should look like %s:12345" % a[0]; return false
 	report.start(false, "%s:%d" % a); joining = 1.0; note = "Connecting..."; _look_up(a[0], a[1], _try)
@@ -220,7 +222,14 @@ func _hello(v: String, info: Dictionary) -> void:
 		await get_tree().create_timer(1.0).timeout
 		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
-	var other := MapPacks.missing(MapPacks.list_hash(), info.get("packs"))      # everybody needs the same map packs
+	var theirs = info.get("map"); var other := ""      # the host's map decides
+	if not good_map(theirs): other = "Could not read which map you are on."
+	elif theirs[0] != main.map_id: report.guest(id, "is on another map and is being moved"); _to_map.rpc_id(id, main.map_id, map_stamp()); await get_tree().create_timer(1.5).timeout
+	elif theirs[1] != map_stamp(): other = OTHER_MAP
+	if good_map(theirs) and theirs[0] != main.map_id:
+		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
+		return
+	if other == "" and not main.world.big: other = MapPacks.missing(MapPacks.list_hash(), info.get("packs"))      # everybody needs the same map packs
 	if other != "":
 		_refused.rpc_id(id, other); await get_tree().create_timer(1.0).timeout
 		if hosting and multiplayer.get_peers().has(id): multiplayer.multiplayer_peer.disconnect_peer(id)
@@ -230,6 +239,37 @@ func _hello(v: String, info: Dictionary) -> void:
 	_share_players()
 	if fresh_face: _run.rpc_id(id, run); _clock.rpc_id(id, main.hour, main.settings.fuel); jobs.greet(id); _back_again(id)
 	_check()
+# ---------- the same map for everybody. This stands after _state in the alphabet on purpose: Godot numbers these calls by name, and an older game must still find _hello and _refused to be told about versions
+const OTHER_MAP := "Your big map is another version than the host's. Get the newest version of the game on both PCs."
+static var again := ""          # after the map changed: join this address again
+static var _moved := 0          # how often we were moved for this one join
+static var _stamps := {}
+func map_stamp() -> String: return stamp_of(World.map_folder)
+static func stamp_of(folder: String) -> String:
+	if not _stamps.has(folder): _stamps[folder] = BigPlay.stamp(folder)
+	return _stamps[folder]
+static func good_map(m) -> bool: return m is Array and m.size() == 2 and m[0] is String and m[1] is String and m[0].length() <= 64 and m[1].length() <= 64 and (m[0] == "" or m[0].is_valid_filename())
+## The folder of a map that came with the game, "" for the normal one, or null when we do not have it.
+static func folder_of(id: String):
+	if id == "": return ""
+	return "res://maps/" + id if good_map([id, ""]) and not id.begins_with(".") and BigWorld.exists("res://maps/" + id) else null
+@rpc("authority", "call_remote", "reliable")
+func _to_map(id: String, stamp_: String) -> void:
+	if on or joining <= 0.0 or not good_map([id, stamp_]): return
+	var to = folder_of(id); var where := "the big map" if id != "" else "the normal map"
+	if to == null: _drop.call_deferred("Your friend plays on a map that this game does not have. Get the newest version on both PCs."); return
+	if stamp_ != stamp_of(to): _drop.call_deferred(OTHER_MAP); return
+	if _moved >= 2: _drop.call_deferred("Your friend keeps changing maps. Try again when they are driving."); return
+	_moved += 1; again = _address; _tell("Your friend is on %s. Going there..." % where); report.add("Going to %s" % where); _go_there.call_deferred(to)
+func _go_there(to: String) -> void:
+	await get_tree().process_frame; await get_tree().process_frame; var addr := again; leave(); again = addr; main.change_map(to, false, false, true)
+## The map is loaded: go on with joining.
+func rejoin() -> void:
+	var to := again; again = ""
+	if to == "": return
+	while main.warm != null and is_instance_valid(main.warm) and not main.warm.finished: await get_tree().process_frame
+	main.menu.show_together(); var n := _moved; join(to); _moved = n; main.menu.net_changed()
+var _address := ""
 @rpc("authority", "call_remote", "reliable")
 func _refused(why: String) -> void: if not on: _drop.call_deferred(why.left(120))
 func _share_players() -> void: _apply_players(players); _players.rpc(players)
@@ -390,7 +430,7 @@ func waiting() -> Array: return run.who.filter(func(id): return not run.here.has
 func names(ids: Array) -> String: return ", ".join(ids.map(func(id): return who(id)))
 ## What the big line at the bottom should say, or "".
 func line(near: int) -> String:
-	if not on: return ""
+	if not on or run.state == "": return ""
 	var trail_name: String = main.world.data.trails[run.trail].name; var key: String = main.say("E", "B")
 	match run.state:
 		"gather":

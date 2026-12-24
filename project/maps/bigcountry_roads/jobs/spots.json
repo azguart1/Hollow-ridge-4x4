@@ -1,0 +1,312 @@
+{
+ "about": "As data/jobs/spots.json, for this map. Made by tools/bigmap_places.py. foot: where the check starts the drive up.",
+ "spots": [
+  {
+   "id": "easyhill",
+   "name": "Easy Hill",
+   "at": [
+    -466,
+    1533
+   ],
+   "stars": 1,
+   "secs": 27,
+   "about": "20 degrees at the steepest",
+   "foot": [
+    -435.0,
+    1634.2
+   ]
+  },
+  {
+   "id": "cowpathface",
+   "name": "Cow Path Face",
+   "at": [
+    -909,
+    -419
+   ],
+   "stars": 1,
+   "secs": 19,
+   "about": "23 degrees at the steepest",
+   "foot": [
+    -837.2,
+    -497.0
+   ]
+  },
+  {
+   "id": "clearcutface",
+   "name": "Clearcut Face",
+   "at": [
+    -1587,
+    222
+   ],
+   "stars": 2,
+   "secs": 29,
+   "about": "26 degrees at the steepest",
+   "foot": [
+    -1648.4,
+    310.8
+   ]
+  },
+  {
+   "id": "goathill",
+   "name": "Goat Hill",
+   "at": [
+    -1166,
+    1735
+   ],
+   "stars": 2,
+   "secs": 35,
+   "about": "28 degrees at the steepest",
+   "foot": [
+    -1058.5,
+    1749.4
+   ]
+  },
+  {
+   "id": "mulekick",
+   "name": "Mule Kick",
+   "at": [
+    -1427,
+    1964
+   ],
+   "stars": 3,
+   "secs": 33,
+   "about": "30 degrees at the steepest",
+   "foot": [
+    -1392.3,
+    1864.2
+   ]
+  },
+  {
+   "id": "redramp",
+   "name": "Red Ramp",
+   "at": [
+    1173,
+    843
+   ],
+   "stars": 3,
+   "secs": 43,
+   "about": "32 degrees at the steepest",
+   "foot": [
+    1260.0,
+    916.9
+   ]
+  },
+  {
+   "id": "widowmaker",
+   "name": "The Widowmaker",
+   "at": [
+    -2158,
+    1762
+   ],
+   "stars": 3,
+   "secs": 34,
+   "about": "34 degrees at the steepest",
+   "foot": [
+    -2088.2,
+    1832.8
+   ]
+  },
+  {
+   "id": "avalanchechute",
+   "name": "Avalanche Chute",
+   "at": [
+    -202,
+    -1648
+   ],
+   "stars": 4,
+   "secs": 39,
+   "about": "36 degrees at the steepest",
+   "foot": [
+    -277.1,
+    -1591.1
+   ]
+  },
+  {
+   "id": "heartbreakridge",
+   "name": "Heartbreak Ridge",
+   "at": [
+    1172,
+    -1379
+   ],
+   "stars": 4,
+   "secs": 112,
+   "about": "38 degrees at the steepest",
+   "foot": [
+    1098.3,
+    -1308.4
+   ],
+   "built": true
+  },
+  {
+   "id": "sandladder",
+   "name": "Sand Ladder",
+   "at": [
+    2245,
+    1045
+   ],
+   "stars": 2,
+   "secs": 26,
+   "about": "25 degrees at the steepest",
+   "foot": [
+    2232.1,
+    1152.0
+   ]
+  },
+  {
+   "id": "skidrow",
+   "name": "Skid Row",
+   "at": [
+    -2458,
+    240
+   ],
+   "stars": 3,
+   "secs": 29,
+   "about": "30 degrees at the steepest",
+   "foot": [
+    -2377.7,
+    309.1
+   ]
+  },
+  {
+   "id": "riverknob",
+   "name": "River Knob",
+   "at": [
+    503,
+    -843
+   ],
+   "stars": 2,
+   "secs": 67,
+   "foot": [
+    653,
+    -953
+   ]
+  },
+  {
+   "id": "balddome",
+   "name": "Bald Dome",
+   "at": [
+    -1007,
+    -2447
+   ],
+   "stars": 2,
+   "secs": 74,
+   "foot": [
+    -977,
+    -2409
+   ]
+  },
+  {
+   "id": "slabtop",
+   "name": "Slab Top",
+   "at": [
+    -2039,
+    -1395
+   ],
+   "stars": 2,
+   "secs": 45,
+   "foot": [
+    -1985,
+    -1459
+   ]
+  },
+  {
+   "id": "coldstep",
+   "name": "Cold Step",
+   "at": [
+    1167,
+    -1073
+   ],
+   "stars": 2,
+   "secs": 34,
+   "foot": [
+    1189,
+    -1139
+   ]
+  },
+  {
+   "id": "larchknoll",
+   "name": "Larch Knoll",
+   "at": [
+    -645,
+    -2623
+   ],
+   "stars": 2,
+   "secs": 20,
+   "foot": [
+    -651,
+    -2569
+   ]
+  },
+  {
+   "id": "redtable",
+   "name": "Red Table",
+   "at": [
+    2379,
+    145
+   ],
+   "stars": 2,
+   "secs": 37,
+   "foot": [
+    2349,
+    -23
+   ]
+  },
+  {
+   "id": "rattlertop",
+   "name": "Rattler Top",
+   "at": [
+    2343,
+    -79
+   ],
+   "stars": 2,
+   "secs": 20,
+   "foot": [
+    2301,
+    -55
+   ]
+  },
+  {
+   "id": "bigdune",
+   "name": "Big Dune",
+   "at": [
+    1985,
+    2549
+   ],
+   "stars": 2,
+   "secs": 20,
+   "foot": [
+    1959,
+    2611
+   ],
+   "built": true
+  },
+  {
+   "id": "glasshill",
+   "name": "Glass Hill",
+   "at": [
+    1817,
+    2345
+   ],
+   "stars": 2,
+   "secs": 47,
+   "foot": [
+    1875,
+    2345
+   ]
+  },
+  {
+   "id": "dryisland",
+   "name": "Dry Island",
+   "at": [
+    1429,
+    2499
+   ],
+   "stars": 2,
+   "secs": 71,
+   "foot": [
+    1499,
+    2357
+   ]
+  }
+ ]
+}

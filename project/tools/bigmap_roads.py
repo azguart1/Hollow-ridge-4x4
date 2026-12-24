@@ -1,6 +1,7 @@
 """Cuts drawn roads into the big map.
 Run:  python3 tools/bigmap_roads.py hollow_ridge_roads.json maps/bigcountry maps/bigcountry_roads
 Reads the drawing from Draw_roads.html and the plain map, writes a NEW map folder (the plain map is never changed) and says which parts are too steep.
+A line may bring numbers of its own in 'cut' (tools/bigtrails.py digs deeper where a trail is far too steep).
 Look at OUT/roads_report.txt and OUT/overview.jpg afterwards. Numbers for each kind of road are in KIND."""
 import numpy as np, json, os, sys, zlib, shutil
 from scipy import ndimage as nd
@@ -24,7 +25,7 @@ def main(drawing,src,dst):
     d=read(drawing); m,H,W,s=K.load(src); H=H.copy(); s=s.copy(); n=m['cells']; S=m['step']; half=(n-1)*S/2; L=W.repeat(2,0).repeat(2,1); base=H.copy(); rep=[]; done=[]; bed=np.full_like(H,np.nan); at=lambda A,P,o=1:nd.map_coordinates(A,[(P[:,1]+half)/S,(P[:,0]+half)/S],order=o,mode='nearest'); worst=[]; say=lambda t:(rep.append(t),print(t))
     lines=[l for k in ORDER for l in d['lines'] if l['kind']==k and len(l['points'])>1]; cross=d.get('crossings',[]); total={k:0. for k in ORDER}; bridges=[]
     for num,l in enumerate(lines):
-        k=KIND[l['kind']]; P=curve(l['points']); N=len(P); ds=np.hypot(*(P[1]-P[0])); total[l['kind']]+=ds*(N-1); g=at(H,P); lv=at(L,P,0); wet=lv>g+.1; y=nd.gaussian_filter1d(g,k['even']/ds/2,mode='nearest'); lo=g-k['dig']; hi=g+k['dig']; pin=np.zeros(N,bool); name=l.get('name') or '%s %d'%(l['kind'],num+1); gap=np.zeros(N,bool)
+        k={**KIND[l['kind']],**l.get('cut',{})}; P=curve(l['points']); N=len(P); ds=np.hypot(*(P[1]-P[0])); total[l['kind']]+=ds*(N-1); g=at(H,P); lv=at(L,P,0); wet=lv>g+.1; y=nd.gaussian_filter1d(g,k['even']/ds/2,mode='nearest'); lo=g-k['dig']; hi=g+k['dig']; pin=np.zeros(N,bool); name=l.get('name') or '%s %d'%(l['kind'],num+1); gap=np.zeros(N,bool)
         # water: a bridge spans it, a ford gets a firm shallow bed
         w,c=nd.label(wet)
         for i in range(1,c+1):

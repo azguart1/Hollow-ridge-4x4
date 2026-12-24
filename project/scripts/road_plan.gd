@@ -12,9 +12,9 @@ const KIND := {
 const PLACES := {"Town": Color(1, 0.85, 0.54), "Camp": Color(0.61, 0.88, 0.54), "Gas": Color(1, 0.56, 0.48), "Garage": Color(1, 0.7, 0.28), "Mine": Color(0.79, 0.71, 1), "Lookout": Color(0.56, 0.86, 1), "Cabin": Color(0.89, 0.71, 0.54), "Start": Color.WHITE, "Finish": Color.WHITE, "Other": Color(0.85, 0.86, 0.8)}
 var world: BigWorld
 var lines: Array = []            # {id, kind, name, points: [[x, z], ...]}
-var crossings: Array = []        # {kind: bridge or ford, x, z}
-var places: Array = []           # {type, name, x, z}
-var notes: Array = []            # {text, x, z}
+var crossings: Array = []        # {id, kind: bridge or ford, x, z}
+var places: Array = []           # {id, type, name, x, z}
+var notes: Array = []            # {id, text, x, z}
 
 func _init(w: BigWorld) -> void: world = w
 func inside(v: float) -> float: return snappedf(clampf(v, -world.half + 4.0, world.half - 4.0), 0.1)
@@ -76,7 +76,16 @@ func take(s: String) -> bool:
 	for o in _list(d, "crossings"): C.append(_whose({"kind": "bridge" if o.get("kind") == "bridge" else "ford", "x": inside(o.x), "z": inside(o.z)}, o))
 	for o in _list(d, "places"): P.append(_whose({"type": o.type if PLACES.has(o.get("type")) else "Other", "name": _str(o.get("name")), "x": inside(o.x), "z": inside(o.z)}, o))
 	for o in _list(d, "notes"): if o.get("text"): N.append(_whose({"text": _str(o.text), "x": inside(o.x), "z": inside(o.z)}, o))
+	for q in [[C, _list(d, "crossings")], [P, _list(d, "places")], [N, _list(d, "notes").filter(func(o): return o.get("text"))]]: _number(q[0], q[1])
 	lines = L; crossings = C; places = P; notes = N; return true
+## Crossings, places and notes have a number too, so two drawings can tell which is which. One from an older file gets it from what it is: the same on every PC.
+static func _number(to: Array, from: Array) -> void:
+	var seen := {}
+	for i in to.size():
+		var o: Dictionary = to[i]; var id: String = _str(from[i].get("id"), 40) if from[i].get("id") is String else ""
+		if id == "": id = "m" + JSON.stringify([o.get("kind", ""), o.get("type", ""), o.get("name", ""), o.get("text", ""), roundi(o.x * 10.0), roundi(o.z * 10.0)]).md5_text().left(12)
+		while seen.has(id): id = id.left(38) + "+"
+		seen[id] = true; o.id = id
 ## Who drew it: nothing for our own, a friend's number and name for his (share_plan.gd).
 static func _whose(o: Dictionary, from: Dictionary) -> Dictionary:
 	if from.get("who") is String and from.who != "": o.who = _str(from.who, 12); o.by = _str(from.get("by"), 24)

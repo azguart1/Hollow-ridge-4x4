@@ -82,6 +82,7 @@ func where(p: Vector3) -> String:
 		var d := flat(vec(l.pos), p)
 		if d < best and JobLibrary.PLACES.landmarks.has(l.name): best = d; s = JobLibrary.PLACES.landmarks[l.name].near
 	for id in stops: if flat(stops[id].at, p) < best: best = flat(stops[id].at, p); s = stops[id].near
+	if s == "" and main.world.big: return "over by " + str(main.world.region_at(p)).replace("The ", "the ")
 	if s != "" or JobLibrary.PLACES.regions.is_empty(): return s
 	return JobLibrary.PLACES.regions[wrapi(roundi(atan2(p.x - 0.0, -(p.z - 100.0)) / (PI * 0.25)), 0, 8)]
 ## Places cargo and trucks can be brought to: the ones from the data that a truck can really get to.
@@ -99,14 +100,19 @@ func _find_stops() -> void:
 		if s[5]: var n := JobArt.post(s[1]); add_child(n); var p: Vector3 = at + _away(at) * 5.5; n.position = ground.on(p.x, p.z); n.rotation.y = atan2(at.x - p.x, at.z - p.z); stops[s[0]].post = n; for d in n.get_children(): if d.has_meta("stands"): d.global_position.y = main.world.height(d.global_position.x, d.global_position.z) + float(d.get_meta("stands"))
 ## How far it is to drive between all the places, worked out in the background so nothing stutters later.
 var _legs := {}
+var _secs := {}
 var _legs_task := -1
 func _measure() -> void:
 	var ids := stops.keys()
 	for a in ids.size():
-		for b in range(a + 1, ids.size()): _legs["%s %s" % [ids[a], ids[b]]] = Ground.length(ground.route(stops[ids[a]].at, stops[ids[b]].at))
+		for b in range(a + 1, ids.size()):
+			if main.world.big and flat(stops[ids[a]].at, stops[ids[b]].at) > 5000.0: continue      # nobody is sent that far
+			var way := ground.route(stops[ids[a]].at, stops[ids[b]].at); var k := "%s %s" % [ids[a], ids[b]]; _legs[k] = Ground.length(way); _secs[k] = ground.secs(way)
 ## A place by its id. Friends can hear about one a moment before their own map is worked out.
 func stop(id: String) -> Dictionary: return stops.get(id, {"id": id, "name": "a place nearby", "near": "", "at": Vector3.ZERO, "say": "the drop"})
 func between(a: String, b: String) -> float: return _legs.get("%s %s" % [a, b], _legs.get("%s %s" % [b, a], 0.0))
+## And how long that takes at a calm pace, in seconds.
+func takes(a: String, b: String) -> float: return _secs.get("%s %s" % [a, b], _secs.get("%s %s" % [b, a], 0.0))
 ## True once everything objectives need to know about the map is known.
 func ready_to_go() -> bool:
 	if not ground.check(): return false
@@ -448,7 +454,8 @@ func load_board() -> void:
 	if known(): _restore()
 func known() -> bool: return not stops.is_empty() and _legs_task < 0
 func _restore() -> void:
-	if not _saved_board is Array or not is_host(): _saved_board = null; return
+	if not _saved_board is Array or not is_host():      # a guest already has the host's list, and only now knows the places
+		_saved_board = null; _dress(); return
 	for d in _saved_board.slice(0, 12):
 		var j := JobLibrary.clean(d)
 		if not j.is_empty() and of(j).fits(j): j.age = now; j.eyes = []; j.who = j.who.filter(func(t): return t == me()); of(j).renumber(j, -1, 1); board.append(j)

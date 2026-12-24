@@ -20,11 +20,13 @@ static func mats() -> Dictionary:
 		_arrow = s.commit()
 	return _wood
 static func build(o: Dictionary, signs: TrailSigns) -> Node3D:
-	var n := Node3D.new(); var m := mats(); var P: Array = o.planks; TruckModel.rod(n, Vector3(0, -0.6, 0), Vector3(0, high(o), 0), 0.075, m.post)
+	mats(); var n := Node3D.new(); var P: Array = o.planks; var W := Craft.new(6); W.splash = 0.4; W.rod("beam", Vector3(0, -0.6, 0), Vector3(0, high(o), 0), 0.08, 9, 0.07, "end"); for i in 3: W.rock("stone", Vector3(cos(i * 2.1) * 0.14, 0.01, sin(i * 2.1) * 0.14), Vector3(0.2, 0.14, 0.17))
 	for k in P.size():
-		var y := LOW + SIZE.y * (P.size() - k - 0.5); TruckModel.box(n, Vector3(SIZE.x, SIZE.y - 0.024, 0.17), Vector3(0, y, 0), m.edge); TruckModel.box(n, Vector3(SIZE.x - 0.06, SIZE.y - 0.084, 0.18), Vector3(0, y, 0), m.plank)
+		var y := LOW + SIZE.y * (P.size() - k - 0.5); W.box("cream", Vector3(SIZE.x, SIZE.y - 0.024, 0.17), Vector3(0, y, 0), Vector3.ZERO, 0.014); W.box("signdark", Vector3(SIZE.x - 0.06, SIZE.y - 0.084, 0.18), Vector3(0, y, 0), Vector3.ZERO, 0.008)
+		for s in [-1.0, 1.0]: for x in [-0.035, 0.035]: W.lathe("steel", [Vector2(0.012, 0), Vector2(0, 0.004)], Vector3(x, y + (SIZE.y * 0.5 - 0.07) * (1.0 if x > 0.0 else -1.0), s * 0.09), Vector3(0, 0, s), 6)
 		for s in [1.0, -1.0]:      # both sides say the same, and an arrow points the same way whichever side you see
 			var side := Node3D.new(); side.position = Vector3(0, y, 0.096 * s); side.rotation.y = 0.0 if s > 0.0 else PI; n.add_child(side); _face(side, P[k], s, signs)
+	W.put(n)
 	for x in n.find_children("*", "GeometryInstance3D", true, false): x.visibility_range_end = 220.0
 	return n
 ## Where the parts sit on one side, seen from there: [arrow on the left, tag, middle of the words, room for them, arrow on the right].

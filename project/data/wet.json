@@ -54,13 +54,13 @@
     ]
   },
   "mud": {
-    "about": "How mud behaves. rest: how far the K10's tire (6000 N on it, 32 cm wide) sinks in shallow mud. Forces are shares of the weight on the wheel. 'kinds' come by depth: slick under 10 cm, clay to 30 cm, bog deeper, slop under water. 'spots' ask for another kind in one place.",
+    "about": "How mud behaves. rest: how far the K10's tire (6000 N on it, 32 cm wide) sinks in shallow mud. Forces are shares of the weight on the wheel. 'kinds' come by depth: slick under 10 cm, clay to 30 cm, bog deeper, slop under water. 'spots' ask for another kind, or one of the places below, in one spot (at, r, and to for a long one). rock: how much looser every swing back and forth makes the mud around a sunk tire, rock_most: the most of its hold that takes away, rock_secs: how long it takes to set again. bite, bite_at: extra grip from a little wheelspin, best at this many metres a second. floor_from, floor_to: in mud thinner than this a tire that got down to the hard ground finds floor_grip.",
     "rest": 0.11, "press_power": 0.55, "bog": 1.2, "rest_speed": 8.0, "settle_dist": 0.6, "settle_time": 0.5,
     "pass_deeper": 0.022, "packed": 0.25, "loose": 0.35,
     "dig": 0.13, "dig_slip": 1.0, "dig_full": 6.0,
-    "grip_loss": 0.45, "spin_loss": 0.25, "floor_grip": 0.6,
+    "grip_loss": 0.45, "spin_loss": 0.3, "floor_grip": 0.6, "floor_from": 0.12, "floor_to": 0.34, "bite": 0.12, "bite_at": 1.2,
     "roll": 0.04, "climb": 0.8, "wall": 2.25, "bank_wall": 0.5, "loose_wall": 0.4, "most_hold": 0.85, "yield_gentle": 0.75, "yield_spin": 0.22,
-    "suck": 0.2, "suck_secs": 2.5,
+    "suck": 0.2, "suck_secs": 2.5, "rock": 0.16, "rock_most": 0.6, "rock_secs": 14.0,
     "axle_low": 0.17, "belly": 0.6, "belly_carry": 0.5, "belly_most": 0.35,
     "tire_dig": 0.2, "tire_roll": 0.1, "tire_float": 0.03,
     "clog_fill": 0.5, "clog_clear": 1.1, "clean_from": 3.5, "clean_full": 9.0, "clog_grip": 0.25, "clog_after": 0.1,
@@ -73,7 +73,20 @@
       "bog":   {"soft": 1.0, "grip": 0.36, "hold": 0.16, "drag": 1.0, "stick": 0.7, "dig": 1.0, "pass_work": 0.5, "squeeze": 0.1, "steep": 70, "table": 0.13, "seep": 0.02},
       "slop":  {"soft": 1.15, "grip": 0.42, "hold": 0.07, "drag": 0.75, "stick": 0.0, "dig": 0.9, "pass_work": 0.6, "squeeze": 0.05, "steep": 45, "table": 0.02, "seep": 0.05}
     },
-    "spots": [{"at": [189, -247.5], "r": 9, "kind": "clay"}]
+    "places_about": "The three kinds of places that data asks for by name; everywhere else it is plain mud, by depth, with the kinds above. _hard and _thick only say what differs from the milder sort. bottom: share of the hole that is soft ground, the rest is soup or water. soft: how far tires sink. skim: how much speed keeps them up. grip, hold: what the tread finds, and more of it for wide tires. drag: the wall of mud ahead. holds: the most it can hold back. gives: how slowly it lets go, small is stubborn. bind: power lost turning a wheel in it. stick, clog, clean: how fast the tread fills, how much that costs, how much wheel speed cleans it. sucks: how it grabs a tire that stands still. dig: how fast a spinning wheel digs. deepen, pass_work: what every pass does to the ruts. keeps: how much longer ruts stay. fills: metres a second the hole closes. push, splash: how the soup pushes back, slow and fast. tires: how much bought tires help.",
+    "places": {
+      "sticky":       {"soft": 1.0, "skim": 1.1, "grip": 0.36, "hold": 0.16, "drag": 1.35, "holds": 1.0, "gives": 0.6, "bind": 0.32, "stick": 2.6, "clog": 1.7, "clean": 1.35, "sucks": 1.6, "dig": 1.2, "deepen": 2.0, "pass_work": 0.5, "squeeze": 0.05, "steep": 82, "table": 0.3, "seep": 0.002, "keeps": 4.0, "tires": 2.5},
+      "sticky_hard":  {"soft": 1.3, "skim": 0.9, "grip": 0.34, "drag": 1.7, "gives": 0.5, "bind": 0.4, "sucks": 2.2},
+      "puddle":       {"bottom": 0.45, "soft": 1.3, "grip": 0.42, "hold": 0.08, "drag": 0.8, "stick": 0.0, "dig": 0.9, "pass_work": 0.4, "squeeze": 0.05, "steep": 35, "table": 0.02, "seep": 0.05, "fills": 0.012, "push": 2.2, "splash": 0.5, "tires": 1.5},
+      "puddle_thick": {"bottom": 0.55, "soft": 1.6, "grip": 0.38, "fills": 0.006, "push": 3.6, "splash": 0.9},
+      "muddy_water":  {"bottom": 0.1, "soft": 1.0, "grip": 0.52, "hold": 0.0, "drag": 0.6, "stick": 0.0, "dig": 0.4, "pass_work": 0.0, "squeeze": 0.3, "steep": 45, "table": 0.02, "seep": 0.05, "fills": 0.02, "push": 0.3, "splash": 0.05}
+    },
+    "spots": [
+      {"at": [189, -247.5], "r": 9, "kind": "clay"},
+      {"note": "Timber hole, beside the trail", "at": [183, -244], "to": [191, -241.5], "r": 2.6, "kind": "sticky"},
+      {"note": "Swamp hole, beside the trail", "at": [-296, 1], "to": [-302, 15], "r": 3, "kind": "puddle"},
+      {"note": "a puddle on the easy trail", "at": [-292.2, 49.3], "r": 3, "kind": "muddy_water"}
+    ]
   },
   "water": {
     "lift": 3.0, "drag_along": 0.5, "drag_across": 2.3, "spin": 0.8, "most": 1.6,

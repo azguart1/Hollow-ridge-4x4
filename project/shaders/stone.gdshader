@@ -1,6 +1,7 @@
 shader_type spatial;
 // Rocks: stone seen from three sides, moss where it faces up, pale scuffs on the edges, darker toward the ground.
 uniform sampler2D stone_t : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float high = 0.0;      // lifts the snow line. A big map has bare ground high up, so its stones are bare too
 varying vec3 wp;
 varying vec3 wn;
 varying vec3 tone;
@@ -21,7 +22,7 @@ void fragment() {
 	c = mix(c, vec3(0.66, 0.64, 0.59) * (0.6 + f), COLOR.r * 0.45 * smoothstep(0.35, 0.55, f + COLOR.r * 0.15));
 	float moss = smoothstep(0.62, 0.95, n.y + (w - 0.45) * 1.5) * smoothstep(0.40, 0.56, w + (f - 0.42) * 0.5) * (1.0 - smoothstep(170.0, 235.0, wp.y));
 	c = mix(c, mix(vec3(0.17, 0.21, 0.08), vec3(0.32, 0.35, 0.13), f * 1.6), moss * 0.9);
-	c = mix(c, vec3(0.86, 0.89, 0.93), smoothstep(235.0, 262.0, wp.y + w * 20.0) * smoothstep(0.55, 0.85, n.y + (f - 0.4) * 0.5));
+	c = mix(c, vec3(0.86, 0.89, 0.93), smoothstep(235.0, 262.0, wp.y - high + w * 20.0) * smoothstep(0.55, 0.85, n.y + (f - 0.4) * 0.5));
 	c *= mix(0.7, 1.0, low);
 	// small bumps from the same picture, so near rocks do not look like plastic
 	float near = clamp(1.0 - length(VERTEX) / 45.0, 0.0, 1.0);

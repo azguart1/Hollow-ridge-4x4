@@ -45,13 +45,12 @@ func here(p: Vector3, r := Jobs.NEAR) -> bool: return Jobs.flat(main.truck.globa
 func there(pid: int, p: Vector3, r := Jobs.NEAR + 7.0) -> bool: return Jobs.flat(jobs.truck_of(pid).global_position, p) < r
 ## Minutes to drive from one place to another, by the way a truck would really go.
 func leg(a: Vector3, b: Vector3) -> float:
-	var way := jobs.ground.route(a, b); return Pay.trip(Ground.length(way) if way.size() > 1 else a.distance_to(b) * 1.8)
+	var way := jobs.ground.route(a, b); return Pay.calm(jobs.ground.secs(way)) if way.size() > 1 else Pay.trip(a.distance_to(b) * 1.8)
 ## Minutes to get there from where a player is, or -1 when the only way is a long detour: a place across a ravine is not close by.
 func way_out(from: Vector3, p: Vector3, hi: float) -> float:
 	var way := jobs.ground.route(from, p)
 	if way.size() < 2: return Pay.trip(from.distance_to(p) * 1.8)      # the player is somewhere the map has no opinion about
-	var m := Ground.length(way); return -1.0 if m > hi * 2.2 + 150.0 else Pay.trip(m)
-func metres(a: Vector3, b: Vector3) -> float: var way := jobs.ground.route(a, b); return Ground.length(way) if way.size() > 1 else 0.0
+	var m := Ground.length(way); return -1.0 if m > hi * 2.2 + 150.0 else Pay.calm(jobs.ground.secs(way))
 ## One entry of a list by its "weight", leaving out `not_this` when there is another.
 static func draw(rng: RandomNumberGenerator, list: Array, not_this := "") -> Dictionary:
 	var l := list.filter(func(x): return x.id != not_this)

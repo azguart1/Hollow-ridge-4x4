@@ -7,7 +7,7 @@ class_name MapPacks
 ##
 ## Playing together: everybody needs the same packs. MapPacks.list_hash() is what to send when joining, MapPacks.missing(theirs) says in plain words what is different ("" when nothing is).
 
-const FORMAT := 4                            # 4: has buildings and props, or more trees or things than older games allow. 3: has signposts with planks. 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
+const FORMAT := 5                            # 5: says what kind of mud lies where. 4: has buildings and props, or more trees or things than older games allow. 3: has signposts with planks. 2: takes things of the map away, or has trees. Packs without that are still written as 1, so older games read them
 const OWN := "user://maps"                   # what the player made or imported
 const ROOTS := ["user://maps", "res://maps"]      # the Workshop folder can be added here
 const AUTO := "user://maps_auto"             # work that was not saved yet
@@ -23,11 +23,11 @@ const TILE := 16                             # ground.bin is made of squares of 
 const HIGH := 2000                           # most the ground may go up or down, centimetres
 const EDGE := 985.0
 ## How many of each a pack may have.
-const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 1500, "prop": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "ground": 1500}
+const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 1500, "prop": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "mud_kind": 12000, "ground": 1500}
 const OLD_TREES := 300                       # what games before format 4 allow
 const OLD_THINGS := 2200
 const MOST_THINGS := 4200
-const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "tree": "moved or new trees", "prop": "buildings and props", "gone": "deleted things of the map", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "ground": "changed ground"}
+const WORDS := {"rock": "rocks", "log": "fixed logs", "loose": "loose logs and tires", "tire": "soft tires", "sign": "signs", "tree": "moved or new trees", "prop": "buildings and props", "gone": "deleted things of the map", "trail": "trails", "clear": "places without trees", "water": "water", "mud": "mud", "mud_kind": "special mud", "ground": "changed ground"}
 static var _types := {}
 static var _shapes := {}                     # rock name -> its number
 
@@ -40,7 +40,7 @@ static func types() -> Dictionary:
 static func shapes() -> Dictionary:
 	if _shapes.is_empty(): for i in RockModel.all().size(): _shapes[RockModel.all()[i].id] = i
 	return _shapes
-static func fresh(name_ := "My map pack") -> Dictionary: return {"id": new_id(name_), "name": name_, "author": "", "about": "", "things": [], "trails": [], "clear": [], "gone": [], "water": {}, "ground": {}, "mud": {}}
+static func fresh(name_ := "My map pack") -> Dictionary: return {"id": new_id(name_), "name": name_, "author": "", "about": "", "things": [], "trails": [], "clear": [], "gone": [], "water": {}, "ground": {}, "mud": {}, "mud_kinds": {}}
 static func new_id(name_: String) -> String:
 	var s := ""
 	for c in name_.to_lower(): s += c if c in "abcdefghijklmnopqrstuvwxyz0123456789" else "_"
@@ -193,6 +193,17 @@ class Check extends TruckLibrary.Reader:
 			if x0 < 0 or z0 < 0 or wide < 1 or long < 1 or x0 + wide > 1023 or z0 + long > 1023: no("water lies outside the map"); return p
 			if n > MapPacks.LIMITS.water: no("it has too much water"); return p
 			for i in wide: for j in long: p.water[Vector2i(x0 + i, z0 + j)] = snappedf(a[4], 0.01)
+		var mk = t.get("mud_kinds", {}); n = 0      # what kind of mud: a name from mud.gd -> blocks of points of the 2 m grid, [x, z, how many wide, how many long]
+		if not mk is Dictionary or mk.size() > Mud.NAMES.size(): no("\"mud_kinds\" must be names with lists"); return p
+		for k in mk:
+			if not Mud.NAMES.has(k): no("there is no kind of mud called \"%s\"" % str(k).left(20)); return p
+			for w in list(mk, k, MapPacks.LIMITS.mud_kind):
+				var a := nums(w, 4, 0.0, 1023.0, "a kind of mud")
+				if wrong != "": return p
+				n += int(a[2]) * int(a[3])
+				if a[2] < 1.0 or a[3] < 1.0 or int(a[0]) + int(a[2]) > 1024 or int(a[1]) + int(a[3]) > 1024: no("a kind of mud lies outside the map"); return p
+				if n > MapPacks.LIMITS.mud_kind: no("it has too much special mud"); return p
+				for i in int(a[2]): for j in int(a[3]): p.mud_kinds[Vector2i(int(a[0]) + i, int(a[1]) + j)] = Mud.NAMES.find(k)
 		return p
 	func thing(x: Dictionary) -> Dictionary:
 		var k = x.get("k"); var T := MapPacks.types()
@@ -265,8 +276,13 @@ static func mud_squares(p: Dictionary) -> int:      # of 16 m, the size mud.gd w
 	return seen.size()
 
 # ---------- writing
-static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}.merged({"gone": p.gone} if p.get("gone", []).size() > 0 else {}), "", true)
+static func things_text(p: Dictionary) -> String: return JSON.stringify({"things": p.things, "trails": p.trails, "clear": p.clear, "water": rects(p.water)}.merged({"gone": p.gone} if p.get("gone", []).size() > 0 else {}).merged({"mud_kinds": kinds_text(p.mud_kinds)} if p.get("mud_kinds", {}).size() > 0 else {}), "", true)
+static func kinds_text(points: Dictionary) -> Dictionary:
+	var out := {}
+	for r in rects(points): out.get_or_add(Mud.NAMES[int(r[4])], []).append(r.slice(0, 4))
+	return out
 static func format_of(p: Dictionary) -> int:
+	if p.get("mud_kinds", {}).size() > 0: return 5
 	if p.things.size() > OLD_THINGS or p.things.any(func(o): return o.k == "prop") or p.things.size() > OLD_TREES and p.things.reduce(func(n, o): return n + int(o.k == "tree"), 0) > OLD_TREES: return 4
 	return 3 if p.things.any(func(o): return o.has("planks")) else 2 if p.get("gone", []).size() > 0 or p.things.any(func(o): return o.k == "tree" or o.has("x")) else 1
 ## Water squares joined into as few blocks as possible: [x, z, wide, long, height].
