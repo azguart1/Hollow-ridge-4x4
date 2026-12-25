@@ -185,8 +185,8 @@ func clear() -> void:
 	for k in water: touch(Rect2i(k, Vector2i(2, 2)))
 	for k in _zones: touch(Rect2i(k * 16, Vector2i(16, 16)))
 	dq.fill(0); dm.fill(0); water.clear(); mud_kinds.clear(); _all_ground(); _zones.clear(); _mud_zones.clear(); fill_water(); draw_trails(); finish(); tile(false); river.pools = _pools0; obs._cells = _cells0; world.paths = _paths0
-	for m in world.mats: m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("paths", load("res://data/paths.png"))
-	mud.splat_tex = load("res://data/splat.png")
+	for m in world.mats: m.set_shader_parameter("splat", world.splat_tex); m.set_shader_parameter("paths", world.paths_tex)
+	mud.splat_tex = world.splat_tex
 	for m in mud.mats: m.set_shader_parameter("splat", mud.splat_tex)
 	mud.set_places({}); awake = false
 ## Objectives read the height of the ground in the background. Nothing may change while they do.

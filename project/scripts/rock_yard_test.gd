@@ -8,6 +8,7 @@ func run(what: String) -> void:
 	if what == "build": await build()
 	elif what == "drive": await drive()
 	elif what == "test": await check()
+	elif what == "moved": await moved(); return
 	elif what == "host" or "." in what: await duo(what)
 	elif what == "probe": await probe()
 	elif bot.arg("strip") != "": await strip(what)
@@ -28,27 +29,24 @@ func tire(k: int, type: String, u: float, d: float, up: float, standing: bool, l
 	put(k, u, d, up, {"k": "loose" if loose else "tire", "t": type}, Basis(Vector3.UP, R.randf_range(-wild, wild)) * (Basis(Vector3.BACK, R.randf_range(-wild, wild) * 0.6) if standing else Basis(Vector3.BACK, PI * 0.5 + R.randf_range(-wild, wild) * 0.5)))
 const PIT := {17: [0.6, 0.3, "puddle"], 18: [0.95, 0.4, "puddle"], 19: [1.7, 0.55, "puddle_thick"], 22: [0.1, 0.45, "mud"], 23: [0.75, 0.6, "mud"], 28: [0.15, 0.3, "mud"], 29: [0.25, 0.62, "mud"], 30: [0.3, 0.64, "sticky_hard"], 31: [0.95, 0.64, "puddle_thick"]}      # dug out, and mud or water on top of that
 func build() -> void:
-	R.seed = 24; var W: World = main.world; var c := RockYard.MID; P = MapPacks.fresh("Proving ground"); P.id = RockYard.PACK; P.author = "Hollow Ridge"; P.about = "34 rows, 40 to 100 feet long: rocks, ramps, tires, logs and mud, from easy to impossible. Open it from the dev tools, F9."
-	var n := 0; var lo := 1e9; var hi := -1e9; flat = 0.0
-	for x in range(-35, 78, 4): for z in range(-97, -30, 4): var h := W.height(x, z); flat += h; n += 1; lo = minf(lo, h); hi = maxf(hi, h)
-	flat = snappedf(flat / n, 0.01); P.clear = []
-	for x in range(-48, 97, 24): for z in range(-94, 60, 23): P.clear.append([float(x), float(z), 20.0])
+	R.seed = 24; var W: World = main.world; var c := RockYard.MID; P = MapPacks.fresh("Proving ground"); P.id = RockYard.PACK; P.author = "Hollow Ridge"; P.about = "34 rows, 40 to 100 feet long: rocks, ramps, tires, logs and mud, from easy to impossible. It lies on a map of its own."
+	flat = World.LEVEL
 	var set_ := func(into: Dictionary, x: int, z: int, v: int) -> void:
 		if v == 0: return
 		var k := Vector2i(x / 16, z / 16); var a: PackedInt32Array = into.get(k, PackedInt32Array())
 		if a.is_empty(): a.resize(256)
 		a[(z % 16) * 16 + x % 16] = v; into[k] = a
-	for z in range(445, 546):      # out over the shore of the lake
+	for z in range(445, 546):
 		for x in range(464, 572):
-			var wx := x * 2.0 - World.HALF; var wz := z * 2.0 - World.HALF; var out := Vector2(maxf(absf(wx - c.x) - 62.0, 0.0), maxf(maxf(-97.0 - wz, wz - 43.0), 0.0)).length(); var f := 1.0 - smoothstep(0.0, lerpf(11.0, 22.0, smoothstep(-10.0, 30.0, wz)), out); var i := z * World.N + x; var down := 0.0
+			var wx := x * 2.0 - World.HALF; var wz := z * 2.0 - World.HALF; var down := 0.0; var i := z * World.N + x
 			for k in PIT:
 				var q := RockYard.in_row(k, Vector3(wx, 0, wz))
 				if absf(q.x) < 4.0 and q.y > 1.0 and q.y < RockYard.PIT_LONG + 0.8:
 					down = PIT[k][0]; if k == 31: down += [0.0, 0.3, 0.0, -0.25][int(q.y * 0.5) % 4]      # an uneven floor, so it drops away under you
 					set_.call(P.mud, x, z, roundi(PIT[k][1] / W.mud.full * 255.0))
 					if PIT[k][2] != "mud": P.mud_kinds[Vector2i(x, z)] = Mud.NAMES.find(PIT[k][2])
-			if f > 0.0: set_.call(P.ground, x, z, roundi((flat - down - W.h[i]) * 100.0 * f))
-	print("GROUND ", MapPacks.write(P, "res://maps"), " flat %.2f, was %.2f to %.2f" % [flat, lo, hi]); MapPacks.set_on(P.id, true); main.packs.play(); await wait(20)
+			if down != 0.0: set_.call(P.ground, x, z, roundi(-down * 100.0))
+	print("GROUND ", MapPacks.write(P, "res://maps"), ""); main.packs.play(); await wait(20)
 	for k in 2:      # boulders, close together, and big ones at the sides so nobody slips past
 		var high: float = RockYard.ROWS[k][2]; var gap := 0.62 + high * 0.95; var d := gap * 0.5; var j := 0
 		while d < RockYard.long_of(k):
@@ -97,7 +95,8 @@ func build() -> void:
 func check() -> void:
 	for q in [RockYard.SCORES, "user://" + RockYard.FIRST[1]]: DirAccess.remove_absolute(q)
 	for q in [[RockYard.FIRST[0], '{"26|xj|built": {"tries": 6, "made": 1, "best": 23.0, "winch": false, "far": 1.0, "lean": 70.0}, "5|xj|built": {"tries": 1, "made": 1, "best": 9.0}}'], ["user://" + RockYard.SHEET, "the old sheet"]]: var w := FileAccess.open(q[0], FileAccess.WRITE); w.store_string(q[1]); w.close()
-	var before: String = JSON.stringify(main.save); var no := RockYard.start(main); await wait(120); var Y := RockYard.open; ok("it opens", no == "" and Y != null and main.packs.awake, no); if Y == null: return
+	var before: String = JSON.stringify(main.save); await wait(120); var Y := RockYard.open; ok("it opens", main.world.flat and Y != null and main.packs.awake); if Y == null: return
+	Y._scores_in()
 	ok("the old results are kept, and the log wall's go on", FileAccess.get_file_as_string("user://" + RockYard.FIRST[1]) == "the old sheet" and Y.scores.keys() == ["26|xj|built"] and FileAccess.file_exists(RockYard.FIRST[0]), str(Y.scores.keys()))
 	ok("with a fully built K10", main.truck.id == "ridgeback" and TruckLibrary.UPGRADES.keys().all(func(u): return main.truck.level(u) == TruckLibrary.UPGRADES[u]) and main.truck.global_basis.y.y > 0.98)
 	var bad := []; for k in RockYard.ROWS.size(): Y.to_row(k); await wait(50); var q := RockYard.in_row(k, main.truck.global_position); if absf(q.x) > 0.6 or absf(q.y + 4.6) > 1.0 or main.truck.global_basis.y.y < 0.97: bad.append([k + 1, q, main.truck.global_basis.y.y])
@@ -106,7 +105,7 @@ func check() -> void:
 	for q in [32, 33]: await go(q, 60.0); var got: Dictionary = Y.scores.get("%d|xj|built" % (q + 1), {}); ok("row %d says at how many degrees" % (q + 1), got.get("deg", 0.0) > 40.0 and got.get("deg", 0.0) < 74.0 and got.get("how", "") != "", str(got))
 	Y.go_to(17); ok("going to a row from the page", Y.near(main.truck.global_position) == 17)
 	ok("the sheet says it", "YES" in Y.sheet() and "Boulders, 1 foot" in Y.sheet()); var f := FileAccess.get_file_as_string("user://" + RockYard.SHEET); ok("and it is a file", "Cherokee" in f and "YES" in f); print(Y.sheet()); var m: Menu = main.menu; m.show_dev(); ok("the dev tools have the trucks", m.page == "dev"); m.shut()
-	var no2 := Y.leave(); await wait(60); ok("leaving", no2 == "" and RockYard.open == null and not RockYard.PACK in MapPacks.on() and main.at_camp()); var was_: Dictionary = JSON.parse_string(before); var now: Dictionary = JSON.parse_string(JSON.stringify(main.save)); var other := was_.keys().filter(func(q): return was_[q] != now.get(q) and not q in ["hour", "fuel"]); ok("the save is as it was", other.is_empty(), str(other.map(func(q): return [q, was_[q], now.get(q)]))); print("YARD DONE")
+	var was_: Dictionary = JSON.parse_string(before); ok("money and trucks as they were", was_.money == main.save.money and not FileAccess.file_exists(main.path(main.slot)), str(main.save.money)); print("YARD DONE")
 ## The careful driver goes straight through a row, and backs up for another run when it hangs.
 func go(k: int, most: float, note := {}) -> bool:
 	var Y := RockYard.open; var t: Truck = main.truck; Y.to_row(k); await wait(70); t.mode = 2; var had: int = Y.scores.get(Y.key_of(k, t.id, Y.built), {}).get("made", 0); var clock := 0.0; var stuck := 0.0; var push := 0.0; var retreat := 0.0; var best := -9.0; var pitch := 0.0; var kind: String = RockYard.ROWS[k][1]
@@ -126,13 +125,13 @@ func go(k: int, most: float, note := {}) -> bool:
 	if Y.row >= 0: Y._end(false)
 	note.far = Y.scores.get(Y.key_of(k, t.id, Y.built), {}).get("far", 0.0); return false
 func drive() -> void:
-	RockYard.start(main); await wait(60); var Y := RockYard.open; Y.scores.clear(); var rows := range(RockYard.ROWS.size()) if bot.arg("rows") == "" else Array(bot.arg("rows").split(",")).map(func(v): return int(v) - 1); var rigs := ["ridgeback", "xj", "yj"] if bot.arg("rigs") == "" else Array(bot.arg("rigs").split(","))
+	await wait(60); var Y := RockYard.open; Y.scores.clear(); var rows := range(RockYard.ROWS.size()) if bot.arg("rows") == "" else Array(bot.arg("rows").split(",")).map(func(v): return int(v) - 1); var rigs := ["ridgeback", "xj", "yj"] if bot.arg("rigs") == "" else Array(bot.arg("rigs").split(","))
 	for id in rigs:
 		for k in rows:
 			Y.drive(id, bot.arg("stock") == ""); await wait(10); var n := {}; var made := await go(k, 75.0, n); print("ROW %2d %-24s %-9s %s %4.0f s  %3d%%  nose up %d" % [k + 1, RockYard.ROWS[k][0], RockYard.name_of(id), "YES" if made else "no ", n.time, 100 if made else roundi(n.get("far", 0.0) * 100.0), roundi(n.pitch)] + ("   " + Y.short(k, id, Y.built) if RockYard.measured(k) else ""))
 	print("DRIVE DONE")
 func pictures(dir: String) -> void:
-	RockYard.start(main); main.hour = 10.0; main.hud.visible = false; main.set_process(false); await wait(120); var c: Camera3D = main.cam; var see := func(nm: String, a: Vector3, b: Vector3, fov := 60.0) -> void:
+	main.hour = 10.0; main.hud.visible = false; main.set_process(false); await wait(120); var c: Camera3D = main.cam; var see := func(nm: String, a: Vector3, b: Vector3, fov := 60.0) -> void:
 		c.fov = fov; c.global_position = a; c.look_at(b); for q in 6: await get_tree().process_frame
 		await RenderingServer.frame_post_draw; var im := get_viewport().get_texture().get_image(); im.save_jpg(dir + "/" + nm + ".jpg", 0.9)
 	var g := y_at(21, -64); await see.call("a_all", Vector3(-52, g + 34, 34), Vector3(24, g, -44), 70.0); await see.call("b_all", Vector3(94, g + 34, -100), Vector3(18, g, -36), 70.0); await see.call("c_middle", Vector3(-30, g + 2.4, -52.5), Vector3(20, g + 1.0, -56), 70.0)
@@ -143,7 +142,7 @@ func pictures(dir: String) -> void:
 	print("PICTURES DONE")
 ## How high it really is, every 30 cm along both wheel tracks, in centimetres.
 func probe() -> void:
-	RockYard.start(main); await wait(60); var sp: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	await wait(60); var sp: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
 	for k in RockYard.ROWS.size():
 		for u in [-0.85, 0.85]:
 			var line := ""; var g := y_at(RockYard.lane_x(k), RockYard.spot(k, 0, -2).y)
@@ -151,7 +150,7 @@ func probe() -> void:
 			print("%2d %5.2f %s" % [k + 1, u, line])
 ## Pictures of a truck on its way through one row: --yard=FOLDER --strip=5 --rigs=ridgeback
 func strip(dir: String) -> void:
-	RockYard.start(main); main.hour = 10.0; main.hud.visible = false; await wait(60); process_priority = 1000
+	main.hour = 10.0; main.hud.visible = false; await wait(60); process_priority = 1000
 	for r in bot.arg("strip").split(","):
 		var k := int(r) - 1; RockYard.open.drive(bot.arg("rigs") if bot.arg("rigs") != "" else "ridgeback", true); _eye = k; go(k, 13.0); await wait(260)
 		for n in 6: await RenderingServer.frame_post_draw; var im := get_viewport().get_texture().get_image(); im.resize(960, 540, Image.INTERPOLATE_LANCZOS); im.save_jpg("%s/strip_%02d_%d.jpg" % [dir, k + 1, n], 0.9); await wait(130)
@@ -161,14 +160,27 @@ var _eye := -1
 func _process(_dt: float) -> void:
 	if _eye < 0: return
 	var t: Vector3 = main.truck.global_position; var c: Camera3D = main.cam; var q := RockYard.in_row(_eye, t); var a := RockYard.spot(_eye, -5.6, q.y + 1.4); c.global_position = Vector3(a.x, t.y + 0.9, a.y); c.look_at(t - Vector3.UP * 0.3); c.fov = 62.0
+## From the normal map to it and back, as from the title screen: --yard=moved
+static var _step := 0
+func moved() -> void:
+	_step += 1; await wait(40)
+	if _step == 1:
+		main.save.money = 4321; main.save.truck = "homesteader" if Truck.TRUCKS.has("homesteader") else main.save.truck; bot.active = false; main.store(); ok("a save on the normal map", main.used(main.slot) and not main.world.flat and not RockYard.PACK in MapPacks.on()); main.menu.show_title(); main.play(); ok("off to it", RockYard.start(main) == "")
+	elif _step == 2:
+		ok("on it", main.world.flat and main.map_id == "proving_ground" and RockYard.open != null and main.truck.id == "ridgeback" and main.truck.level("tires") == 3); main.save.money = 5; bot.active = false; main.store(); await go(0, 60.0); main.menu.show_title(); main.menu._go(); ok("and home again", RockYard.open.leave() == "")
+	else:
+		ok("back on the normal map with everything as it was", not main.world.flat and RockYard.open == null and int(main.save.money) == 4321 and main.world.data.trails.size() > 3 and MapPacks.on().is_empty(), str(main.save.money)); print("YARD DONE"); get_tree().quit()
 ## Two players in it: --yard=host --port=N and --yard=127.0.0.1 --port=N
 func duo(how: String) -> void:
 	var host := how == "host"; var net: Net = main.net; main.settings.name = "Sam" if host else "Ben"; var tell := func(nm: String, good: bool, note := "") -> void: ok(("Host: " if host else "Ben: ") + nm, good, note)
 	var until := func(f: Callable, s: float) -> bool: return await bot.until(f, s)
-	if host: RockYard.start(main); RockYard.open.drive("ridgeback", true); RockYard.open.to_row(2); await wait(60); tell.call("hosts from the proving ground", net.host())
+	if host: RockYard.open.drive("ridgeback", true); RockYard.open.to_row(2); await wait(60); tell.call("hosts from the proving ground", net.host())
+	elif not main.world.flat:      # --from=normal: the host's map takes us along
+		for q in 30: net.join(how); await until.call(func(): return net.on or net.joining <= 0.0, 20.0)
+		return
 	else:
-		for k in 30: net.join(how); await until.call(func(): return net.on or net.joining <= 0.0, 20.0); if "roving" in net.note: break
-		tell.call("without it he is told what to do", not net.on and "F9" in net.note, net.note); RockYard.start(main); RockYard.open.drive("yj", true); RockYard.open.to_row(3); await wait(30); net.join(how); await until.call(func(): return net.on, 60.0)
+		if bot.arg("from") == "": RockYard.open.drive("yj", true); RockYard.open.to_row(3); await wait(30); net.join(how)
+		await until.call(func(): return net.on, 90.0); RockYard.open.drive("yj", true); RockYard.open.to_row(3)
 	tell.call("together", await until.call(func(): return net.on and net.ghosts.size() == 1 and net.ghosts.values()[0].visible, 200.0), net.note)
 	if not net.on: return
 	var g: Truck = net.ghosts.values()[0]; tell.call("sees the other's built truck", await until.call(func(): return g.id == ("yj" if host else "ridgeback") and g.level("tires") == 3, 20.0), "%s %d" % [g.id, g.level("tires")])
@@ -177,4 +189,4 @@ func duo(how: String) -> void:
 	Y.scores.clear(); var k := 1 if host else 2; var r := await go(k, 75.0); tell.call("drives a row while the other drives his", r and Y.scores.size() == 1, str(Y.scores)); await bot.until(func(): return false, 3.0); tell.call("no leaving while together", Y.leave() != "" and RockYard.open != null)
 	if not host: var at := RockYard.in_row(1, g.global_position); tell.call("sees him behind his row", at.y > 7.0, str(at)); await bot.until(func(): return false, 2.0)
 	else: await bot.until(func(): return not net.ghosts.values().any(func(q): return q.visible) or net.ghosts.is_empty(), 60.0)
-	net.leave(); await wait(20); tell.call("and leaving after that", Y.leave() == "" and RockYard.open == null); print("YARD DUO DONE")
+	net.leave(); await wait(20); print("YARD DUO DONE")

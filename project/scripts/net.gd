@@ -252,11 +252,11 @@ static func good_map(m) -> bool: return m is Array and m.size() == 2 and m[0] is
 ## The folder of a map that came with the game, "" for the normal one, or null when we do not have it.
 static func folder_of(id: String):
 	if id == "": return ""
-	return "res://maps/" + id if good_map([id, ""]) and not id.begins_with(".") and BigWorld.exists("res://maps/" + id) else null
+	return "res://maps/" + id if good_map([id, ""]) and not id.begins_with(".") and (BigWorld.exists("res://maps/" + id) or "res://maps/" + id == RockYard.MAP) else null
 @rpc("authority", "call_remote", "reliable")
 func _to_map(id: String, stamp_: String) -> void:
 	if on or joining <= 0.0 or not good_map([id, stamp_]): return
-	var to = folder_of(id); var where := "the big map" if id != "" else "the normal map"
+	var to = folder_of(id); var where := "the proving ground" if to == RockYard.MAP else "the big map" if id != "" else "the normal map"
 	if to == null: _drop.call_deferred("Your friend plays on a map that this game does not have. Get the newest version on both PCs."); return
 	if stamp_ != stamp_of(to): _drop.call_deferred(OTHER_MAP); return
 	if _moved >= 2: _drop.call_deferred("Your friend keeps changing maps. Try again when they are driving."); return

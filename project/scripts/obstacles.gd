@@ -53,7 +53,7 @@ func read() -> void:
 ## Another map: a bare one has none of these, one to play on brings its own.
 func forget(folder := "", half := World.HALF) -> void:
 	if folder != "": data = BigPlay.obstacles(folder, types, half); places = data.places; gardens = data.gardens; return
-	data = {"rocks": [], "fixed": [], "spots": [], "places": [], "clear": [], "gardens": [], "tires": []}; places = []; gardens = []
+	data = {"rocks": [], "fixed": [], "spots": [], "places": [], "clear": [], "gardens": [], "tires": [], "loose": []}; places = []; gardens = []
 ## Trees, grass and loose stones are left out where a playground is. `step` numbers make one of them.
 func thin(a: PackedFloat32Array, step: int) -> PackedFloat32Array:
 	if data.clear.is_empty(): return a

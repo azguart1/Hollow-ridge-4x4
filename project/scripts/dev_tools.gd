@@ -10,9 +10,9 @@ static var _all := 0             # which list the page shows
 static func show(m: Menu) -> void:
 	var main: Node = m.main; var was := m._open("dev"); m._shade(0.8); var save: Dictionary = main.save
 	var v := m._col(60, 40, 440); m._label(v, "Dev tools", 44, Color(1, 0.86, 0.6)); m._label(v, "$%d" % int(save.money), 28, Color(0.75, 0.9, 0.6))
-	if not main.world.bare:
+	if not main.world.bare and not main.world.big:
 		var Y := RockYard.open; m._label(v, "Proving ground", 23, Color(1, 0.7, 0.35))
-		if Y == null: m._btn(v, "Open it: 34 rows to test trucks on", func(): var no := RockYard.start(main); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
+		if Y == null: m._btn(v, "Go there: 34 rows to test trucks on", func(): var no := RockYard.start(main); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
 		else:
 			for all in [true, false]:
 				var g := HBoxContainer.new(); g.add_theme_constant_override("separation", 6); v.add_child(g); m._label(g, "Built" if all else "Stock", 17).custom_minimum_size.x = 60

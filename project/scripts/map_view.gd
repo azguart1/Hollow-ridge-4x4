@@ -8,7 +8,8 @@ func to(p: Vector3) -> Vector2:
 	var r := _r(); return r.position + Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2) * r.size
 var aim := Vector2(0.5, 0.5)     # the controller's crosshair, 0 to 1 across the map
 func _ready() -> void:
-	tex = load("res://data/map.png") if not main.world.big else main.world.map_picture()
+	if main.world.flat: var i := Image.create(8, 8, false, Image.FORMAT_RGB8); i.fill(Color(0.3, 0.38, 0.2)); tex = ImageTexture.create_from_image(i)
+	else: tex = load("res://data/map.png") if not main.world.big else main.world.map_picture()
 	var p: Vector3 = main.truck.global_position; aim = Vector2(p.x + main.world.half, p.z + main.world.half) / (main.world.half * 2); texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 func _process(dt: float) -> void:
 	if main.using_pad:
@@ -56,7 +57,7 @@ func _draw() -> void:
 		var c := r.position + aim * r.size
 		for w in [[7.0, Color(0, 0, 0, 0.8)], [3.0, Color.WHITE]]:
 			for d2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]: draw_line(c + d2 * 7, c + d2 * 22, w[1], w[0])
-	var x := r.end.x + 34; t(Vector2(x, 62), "Hollow Ridge" if not main.world.big else "Big map", 32, Color(1, 0.86, 0.6)); var y := 96
+	var x := r.end.x + 34; t(Vector2(x, 62), "Proving ground" if main.world.flat else "Hollow Ridge" if not main.world.big else "Big map", 32, Color(1, 0.86, 0.6)); var y := 96
 	for i in d.trails.size():
 		var medal := int(main.save.trails.get(d.trails[i].name, {}).get("medal", 0)); number(Vector2(x + 9, y - 6), i)
 		t(Vector2(x + 28, y), d.trails[i].name, 18); t(Vector2(x + 190, y), "★".repeat(int(d.trails[i].stars)), 15, Color(1, 0.7, 0.35)); t(Vector2(x + 262, y), _ways_left(i) if medal == 0 else "%s   %s" % [["", "Bronze", "Silver", "Gold"][medal], _ways_left(i)], 16, Color(0.75, 0.9, 0.6)); y += 27

@@ -1,8 +1,9 @@
 class_name RockYard
 extends Node3D
-## The proving ground: 34 rows, 40 feet long, the tire and mud pits 60 (the log wall is still 20) and two of 100 for finding the exact degree a truck stops, flips, slides or rolls at, from easy to impossible, for finding out what every truck can do. Opened from the dev tools (F9).
+## The proving ground: 34 rows, 40 feet long, the tire and mud pits 60 (the log wall is still 20) and two of 100 for finding the exact degree a truck stops, flips, slides or rolls at, from easy to impossible, for finding out what every truck can do. A map of its own, opened from the title screen or the dev tools (F9).
 ## Ground, rocks, tires and logs are the map pack maps/rock_yard (made by rock_yard_test.gd). The bare rock ramps, the boards and the score are made here.
 ## While it is open you drive test trucks and nothing goes into the save. The score lands in user://proving_ground.json and, to read, in SHEET next to the game.
+const MAP := "res://maps/proving_ground"      # what World.map_folder says here. There is no such folder: World makes this map level by itself
 const PACK := "rock_yard"
 const SHEET := "Proving ground results.txt"
 const SCORES := "user://proving_ground_2.json"
@@ -40,7 +41,6 @@ var time := 0.0; var lean := 0.0; var far := 0.0; var roped := false; var over :
 var scores := {}                 # "row|truck|built" -> {tries, made, best, winch, far, lean}
 var deg := 0.0; var how := ""    # on the two long ones: how steep it got, and what happened then
 var _live: Label
-var _stash := {}
 var _boards: Array[Label3D] = []
 
 # ---------- places
@@ -80,22 +80,19 @@ static func goal(k: int) -> float:
 
 # ---------- opening and leaving
 static func start(m: Node) -> String:      # "" when it worked, or why not
-	if m.world.big: return "The proving ground is on the normal map. Go back to that one first."
-	if m.net.on: return "Leave the game with your friend first. Both of you open the proving ground, then one hosts and the other joins."
+	if m.net.on: return "Leave the game with your friend first. Then one of you opens the proving ground and hosts, and the other joins."
 	if m.trail >= 0: m.quit_trail()
-	m.net.haul.put_away() if m.net.haul.parked else null
-	for id in ["penny_loop", DevTools.YARD]: MapPacks.set_on(id, false)
-	if MapPacks.dir_of(PACK) == "" or not MapPacks.set_on(PACK, true): return "The proving ground is missing from this copy of the game."
-	m.packs.play()
-	if not m.packs.awake: return "The proving ground could not be opened."
-	if open == null: open = RockYard.new(); open.main = m; m.add_child(open); open._begin()
-	open.drive("ridgeback", true); return ""
+	m.change_map(MAP, false, true, true); return ""
+## The map is loaded: put everything on it.
+static func begin(m: Node) -> void: open = RockYard.new(); open.main = m; m.add_child(open); open._begin(); open.drive("ridgeback", true)
 func _begin() -> void:
-	main.store(); _stash = main.save.duplicate(true); main.save = main.save.duplicate(true); main.save.trailer = {}; main.save.parked = {}; _first()
-	var f := FileAccess.open(SCORES, FileAccess.READ); var d = JSON.parse_string(f.get_as_text()) if f and f.get_length() < 200000 else null
-	if d is Dictionary: for k in d: if d[k] is Dictionary and str(k).split("|").size() == 3: scores[str(k)] = {"tries": int(d[k].get("tries", 0)), "made": int(d[k].get("made", 0)), "best": float(d[k].get("best", 0.0)), "winch": d[k].get("winch") == true, "far": float(d[k].get("far", 0.0)), "lean": float(d[k].get("lean", 0.0)), "deg": float(d[k].get("deg", 0.0)), "how": str(d[k].get("how", ""))}
+	main.save = main.save.duplicate(true); main.save.trailer = {}; main.save.parked = {}; _scores_in()
 	for k in ROWS.size(): _shape(k); _board(k)
 	_fill(); var over_all := CanvasLayer.new(); over_all.layer = 5; add_child(over_all); _live = Label.new(); _live.add_theme_font_size_override("font_size", 34); _live.add_theme_color_override("font_outline_color", Color.BLACK); _live.add_theme_constant_override("outline_size", 10); _live.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); _live.grow_horizontal = Control.GROW_DIRECTION_BOTH; _live.offset_top = 74; _live.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; over_all.add_child(_live)
+func _scores_in() -> void:
+	scores = {}; _first()
+	var f := FileAccess.open(SCORES, FileAccess.READ); var d = JSON.parse_string(f.get_as_text()) if f and f.get_length() < 200000 else null
+	if d is Dictionary: for k in d: if d[k] is Dictionary and str(k).split("|").size() == 3: scores[str(k)] = {"tries": int(d[k].get("tries", 0)), "made": int(d[k].get("made", 0)), "best": float(d[k].get("best", 0.0)), "winch": d[k].get("winch") == true, "far": float(d[k].get("far", 0.0)), "lean": float(d[k].get("lean", 0.0)), "deg": float(d[k].get("deg", 0.0)), "how": str(d[k].get("how", ""))}
 ## The scores of the 20 foot rows stay in a file of their own. The log wall is still the same, so its scores go on.
 func _first() -> void:
 	if FileAccess.file_exists(SCORES) or not FileAccess.file_exists(FIRST[0]): return
@@ -106,7 +103,7 @@ func _first() -> void:
 static func _next_to_us(file: String) -> String: return (OS.get_executable_path().get_base_dir() if OS.has_feature("template") else ProjectSettings.globalize_path("user://")).path_join(file)
 func leave() -> String:
 	if main.net.on: return "Leave the game with your friend first."
-	open = null; main.save = _stash; MapPacks.set_on(PACK, false); main.packs.play(); main.truck.damage = 0.0; main.respawn_truck(true); queue_free(); main.hud.toast("Back at camp", "Your own truck and money are as they were"); return ""
+	open = null; main.change_map("", false, true, true); return ""
 func _exit_tree() -> void: if open == self: open = null
 ## A test truck, in front of the rows or where the last one stood.
 func drive(id: String, all: bool) -> void:

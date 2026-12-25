@@ -65,7 +65,7 @@ var _upload := 0.0
 var _clock := 0.0
 
 func setup(w: World, r: Dictionary) -> void:
-	world = w; rules = r; full = w.data.get("mud_full", 0.64); side = int(w.half) + 1
+	world = w; rules = r; splat_tex = w.splat_tex if w.splat_tex else load("res://data/splat.png"); full = w.data.get("mud_full", 0.64); side = int(w.half) + 1
 	if w.big:
 		bytes = w.mud_map(); step = 1; green = 0
 		if not bytes.is_empty(): splat_tex = ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_R8, bytes))
@@ -85,7 +85,7 @@ func setup(w: World, r: Dictionary) -> void:
 	for i in W * W: _blank.encode_u32(i * 4, EVEN)
 	for k in w.data.get("mud_blocks", []): add_block(Vector2i(k[0], k[1]))
 	soup = Soup.new(); soup.mud = self; add_child(soup); set_places({})
-var _close: ArrayMesh; var _near: ArrayMesh; var _far: ArrayMesh; var _blank := PackedByteArray(); var splat_tex: Texture2D = load("res://data/splat.png")
+var _close: ArrayMesh; var _near: ArrayMesh; var _far: ArrayMesh; var _blank := PackedByteArray(); var splat_tex: Texture2D
 ## One square of mud. Map packs (editor/map_layer.gd) add and remove them too.
 func add_block(k: Vector2i) -> void:
 	var w := world; var b := Block.new(); b.ruts = _blank.duplicate(); b.tex = ImageTexture.create_from_image(Image.create_from_data(W, W, false, Image.FORMAT_RGBA8, _blank)); blocks[k] = b

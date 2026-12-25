@@ -8,15 +8,18 @@ static func show(m: Menu) -> void:
 	var first: Button
 	if bare:
 		first = PausePage._add(m, a, "Draw trails by driving them", "Drive around the big map. Press %s to start a trail." % main.say("P", "D-pad left"), m._go); PausePage._add(m, a, "Draw trails while flying", "Fly over the big map and click your trails on the ground.", main.roads.open); PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "Leaves the big map.", main.change_map.bind(""))
+	elif main.world.flat:
+		first = PausePage._add(m, a, "Test trucks", "The proving ground: %d rows, from easy to \"I bet you can't\"." % RockYard.ROWS.size(), m._go); PausePage._add(m, a, "Test together", "Start a game or join one.", m.show_together); PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "Leaves the proving ground.", main.change_map.bind(""))
 	else:
 		first = PausePage._add(m, a, "Keep driving" if used else "Start driving", "Goes on with Save %d." % main.slot if used else "Starts a new game.", func(): m._go() if used else m._play_slot(main.slot))
 		PausePage._add(m, a, "Play together", "Drive with friends: start a game or join one.", m.show_together); PausePage._add(m, a, "Saves and new game", "Five saves. Pick one, or start over in an empty one.", m.show_saves)
 		if main.world.big: PausePage._gap(v, 14); PausePage._add(m, a, "Back to the normal map", "The same save, on the other map.", main.change_map.bind(""))
 		elif BigWorld.exists(BigWorld.MAP): PausePage._gap(v, 14); PausePage._add(m, a, "Big map", "Six kilometers across. Draw your own trails on it, or play on it.", m.show_big)
+		if not main.world.big and not (main.updater and main.updater.note != ""): PausePage._add(m, a, "Proving ground", "%d rows to find out what every truck can do. Nothing there touches your save." % RockYard.ROWS.size(), RockYard.start.bind(main))
 	PausePage._gap(v, 14); PausePage._add(m, a, "Settings", "Controls, options, sound, and how the triggers feel.", func(): PausePage.settings(m))
-	if not bare: PausePage._add(m, a, "Tools", "Map editor, vehicle editor, and reporting a problem." if not main.world.big else "Reporting a problem.", func(): PausePage.tools(m))
+	if not bare and not main.world.flat: PausePage._add(m, a, "Tools", "Map editor, vehicle editor, and reporting a problem." if not main.world.big else "Reporting a problem.", func(): PausePage.tools(m))
 	PausePage._gap(v, 14); PausePage._add(m, a, "Quit", "Closes the game.", func(): m.get_tree().quit()); first.grab_focus()
-	if used and not bare: PausePage._card(m, "Save %d" % main.slot + (", the big map" if main.world.big else ""))
+	if used and not bare and not main.world.flat: PausePage._card(m, "Save %d" % main.slot + (", the big map" if main.world.big else ""))
 	var ver := m._label(m.holder, "Version " + main.net.version(), 16, MenuKit.DIM); ver.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT); ver.offset_left = 62; ver.offset_top = -36; ver.offset_bottom = -12; MenuKit.link(m)
 ## A newer version is out: the one bright button on the page.
 static func _newer(m: Menu, a: Array) -> void:

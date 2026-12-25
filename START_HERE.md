@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.31 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.32 (2026-12-25). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| Project source\project_source_0.31.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.31 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.32.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.32 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -60,7 +60,8 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.30, as he asked: low range grips rock better, more with better tires (data/obstacle_types.json rock low). Winch, armor put weight on the nose, and the Jeeps carry theirs further forward (weight_back), so built ones climb 55 degrees.
 - 2026-12-24, THE OWNER with the built K10 on the 20 foot rows of 0.30: beat every row he tried, 1, 5-26, also 60 degrees (needs momentum, 2 tries), 7 foot rocks (23 s), and the log wall (6 tries, needs the right speed), most of them in reverse too. So nothing up to there is "impossible" for a driver: real extreme trails need more. He wants to work out the log wall himself with Claude: do not change row 26 alone.
 - 0.31: rows twice as long (40 feet), tire and mud pits 60 feet and wider, four mud rows (29-32), row 33 = 100 foot ramp from 30 to 75 degrees, row 34 = 100 foot road that tips sideways 0 to 75: both write down the degree and what happened (stopped, flipped, slid, rolled). F9 has a button for every row. The ground reaches out over the lake while it is open. Old 20 foot scores: "Proving ground results, 20 feet.txt". To go back: tag v0.30, branch before_long_rows, project_source_0.30.zip. Straight line driver, built: climbs to 61-65 degrees, rolls sideways at 55-57.
-- NEXT, as he asked: move the proving ground to a flat map of its own that opens from the main menu.
+- 0.32: the proving ground is a map of its own (title screen, Proving ground; or F9). World.map_folder == RockYard.MAP makes World.flat: the normal map's engine with level ground, no trails, places, water or objectives, hills from 430 m on. Nothing there is saved. Whoever joins the host is taken along. The pack maps/rock_yard only fits there. Tests: --yard=test, --yard=moved, --yard=host / --yard=127.0.0.1 [--from=normal].
+- THE OWNER'S NUMBERS, built trucks, 20 foot rows: K10, Cherokee and Wrangler all made 7 foot rocks, 45 degrees with 2 foot rocks, the 60 degree ramp, the loader tire hole and the log hill, nearly all at the first try. Long ramp: the K10 CRAWLS to 58 degrees, with speed it goes to the end. Use 58 as the K10's limit for climbs on extreme trails.
 - The fully built K10 drove the obstacles tried on EXTREME trails (4 stars) without getting stuck and without damage: they are too easy, as the owner says. Branch film: scripts/film_test.gd (--bigtrails=scout tries every obstacle, --bigtrails=film records a shot); job.py --movie records on the PC with sound.
 - Waiting for the owner's pick: the biomes page (what grows and lies where, and how much), branches sound3 (sound page), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one

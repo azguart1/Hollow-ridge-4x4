@@ -74,8 +74,10 @@ func _ready() -> void:
 	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
 	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") + TestDriver.option("bigworldpics") != "" or TestDriver.option("worldlook") == "big" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
 	if _first and (TestDriver.option("trails2") + TestDriver.option("trails3") + TestDriver.option("wild") != "" or TestDriver.option("bigplay") not in ["", "join", "hostsmall", "normal"]): World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP; World.drawing = false
+	if _first and not TestDriver.option("yard") in ["", "moved"] and TestDriver.option("from") != "normal": World.map_folder = RockYard.MAP
 	_first = false; world = World.new(); JobLibrary.use()
-	if World.map_folder != "":
+	if World.map_folder == RockYard.MAP: world.flat = true; obstacles.forget()
+	elif World.map_folder != "":
 		var big := BigWorld.new()
 		if BigWorld.exists(World.map_folder) and big.load_map(World.map_folder):
 			world.free(); world = big; obstacles.forget("" if World.drawing else World.map_folder, big.half)
@@ -95,7 +97,7 @@ func _ready() -> void:
 	add_child(obstacles); obstacles.build()
 	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start(); signs = TrailSigns.new(); signs.main = self; add_child(signs); signs.start()
 	packs = MapLayer.new(); add_child(packs); packs.setup(self)
-	RockYard.open = null; if RockYard.PACK in MapPacks.on(): MapPacks.set_on(RockYard.PACK, false)      # it was open when the game closed
+	RockYard.open = null
 	if not world.big: packs.play()      # map packs are made for the normal map
 	if world.big and not world.bare: var play_ := BigPlay.new(); play_.main = self; add_child(play_); world.watch = [truck]
 	if world.bare: look.begin()
@@ -109,12 +111,13 @@ func _ready() -> void:
 	menu = Menu.new(); menu.main = self; layer.add_child(menu)
 	vehedit.main = self; add_child(vehedit)
 	if world.big: roads = RoadEditor.new(); add_child(roads); roads.begin(self); pen = TrailPen.new(); hud.get_parent().add_child(pen); hud.get_parent().move_child(pen, hud.get_index() + 1); pen.begin(self)
+	if world.flat: RockYard.begin(self)
 	menu.show_title()
 	updater = Updater.new(); updater.main = self; add_child(updater)
 	bot = TestDriver.new(); bot.main = self; add_child(bot)
 	if DisplayServer.get_name() != "headless" and (OS.get_cmdline_user_args().is_empty() or bot.arg("perf") != "" or bot.arg("bigroads") in ["1", "late"]): warm = Warmup.new(); warm.main = self; add_child(warm); warm.run.call_deferred()
 	if world.bare and (_to_roads or bot.arg("bigroads") == "1"): _to_roads = false; _open_roads.call_deferred()
-	elif world.big and _to_wheel: _to_wheel = false; _start_wheel.call_deferred()
+	elif _to_wheel and (world.big or world.flat or used(slot)): _to_wheel = false; _start_wheel.call_deferred()
 	if Net.again != "": net.rejoin.call_deferred()
 
 # ---------- saving
@@ -190,7 +193,7 @@ func _load() -> void:
 	save = _read(slot); Shop.tidy(save)
 	hour = save.hour
 func store() -> void:
-	if bot and bot.active or editor or world.bare or RockYard.open: return      # test trucks and looking at a bare map changes nothing in the save
+	if bot and bot.active or editor or world.bare or world.flat: return      # test trucks and looking at a bare map changes nothing in the save
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
 	var p := path(slot); var text := JSON.stringify(MapSave.disk(save, map_id)); var f := FileAccess.open(p + ".new", FileAccess.WRITE)      # whole or not at all: the old one stays until the new one is there
 	if f: f.store_string(text); f.close()
@@ -622,7 +625,7 @@ static var _to_roads := false
 static var _to_wheel := false       # after the big map is loaded: straight to driving
 func _start_wheel() -> void:
 	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame
-	if world.bare or used(slot): menu._go()
+	if world.bare or world.flat or used(slot): menu._go()
 	else: menu._play_slot(slot)
 func _open_roads() -> void:
 	while warm != null and is_instance_valid(warm) and not warm.finished: await get_tree().process_frame

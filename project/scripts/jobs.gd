@@ -39,7 +39,7 @@ func _ready() -> void:
 	if str(main.settings.get("tag", "")).length() != 12: main.settings.tag = "%06x%06x" % [_rng.randi() & 0xffffff, _rng.randi() & 0xffffff]; main.keep_settings()
 	for id in JobLibrary.TYPES: var l: JobType = JobLibrary.LOGIC[JobLibrary.TYPES[id].logic].new(); l.jobs = self; l.main = main; l.def = JobLibrary.TYPES[id]; logic[id] = l
 	_beacon = JobArt.beacon(); add_child(_beacon)
-	if main.world.bare: set_process(false); set_physics_process(false); return      # nothing to do on a bare map
+	if main.world.bare or main.world.flat: set_process(false); set_physics_process(false); return      # nothing to do on a bare map
 	ground.start(main.world)
 func _exit_tree() -> void:
 	if _legs_task >= 0: WorkerThreadPool.wait_for_task_completion(_legs_task); _legs_task = -1

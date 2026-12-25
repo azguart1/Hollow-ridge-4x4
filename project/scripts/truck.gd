@@ -183,7 +183,7 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 func stands() -> float: return radius + travel * 0.58 - wheels[0].hard.y if wheels.size() else 1.1
 
 func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
-	world.world.hold(pos)
+	if world: world.world.hold(pos)
 	move_to = Transform3D(Basis(Quaternion(Vector3.UP, ground)) * Basis(Vector3.UP, yaw), pos)
 	global_transform = move_to
 	reset_physics_interpolation()

@@ -10,6 +10,8 @@ static var drawing := true        # a big map is opened for drawing roads and lo
 var half := HALF                 # metres from the middle to the edge
 var fog := 0.0007                # how thick the air is on a clear day
 var bare := false                # a map with only ground, water and trees: no trails, jobs or rocks
+var flat := false                # the proving ground: this map with everything taken away and level ground, see rock_yard.gd
+var splat_tex: Texture2D; var paths_tex: Texture2D      # the same pictures as splat and paths, for the shaders
 var big := false                 # not the map in data/, but one from a folder: big_world.gd
 var h: PackedFloat32Array
 var splat: Image
@@ -68,7 +70,7 @@ func roads() -> Array: return []
 func mud_map() -> PackedByteArray: return PackedByteArray()
 ## Something is about to stand here: make sure there is ground under it.
 func hold(_p: Vector3) -> void: pass
-func loose_stones() -> PackedFloat32Array: return FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array()
+func loose_stones() -> PackedFloat32Array: return PackedFloat32Array() if flat else FileAccess.get_file_as_bytes("res://data/rocks.bin").to_float32_array()
 ## The ground itself, so a search for things in the way can leave it out.
 func ground_rids() -> Array: return [ground_body.get_rid()] if ground_body else []
 func water_level(p: Vector3) -> float: return river.level_at(p)
@@ -98,13 +100,25 @@ func find_anchor(from: Vector3, dir: Vector3):
 
 ## Plain numbers, as the map tools write them, or the same bytes packed as a lossless picture (tools/pack_map.py).
 static func heights_of(b: PackedByteArray) -> PackedFloat32Array: return (b if b.size() == N * N * 4 else BigWorld.unpack(b, N * N * 4)).to_float32_array()
-func build() -> void:
+const LEVEL := 15.84             # how high the level ground lies
+## The proving ground: level for 420 m around, hills behind that so the world does not just end.
+func _flat_ground() -> void:
+	var low := Image.create(128, 128, false, Image.FORMAT_RF); var nz := FastNoiseLite.new(); nz.seed = 7; nz.frequency = 0.045; var mid := Vector2(21, -54)
+	for z in 128:
+		for x in 128: var p := Vector2(x + 0.5, z + 0.5) * 16.0 - Vector2.ONE * HALF; var r := p.distance_to(mid); low.set_pixel(x, z, Color(LEVEL + smoothstep(430.0, 960.0, r) * (95.0 + 75.0 * nz.get_noise_2d(x, z)) if r > 430.0 else LEVEL, 0, 0))
+	low.resize(N, N, Image.INTERPOLATE_BILINEAR); h = low.get_data().to_float32_array()
+	splat = Image.create(N, N, false, Image.FORMAT_RGB8); paths = Image.create(2048, 2048, false, Image.FORMAT_R8); splat_tex = ImageTexture.create_from_image(splat); paths_tex = ImageTexture.create_from_image(paths)
+	data = {"water": -60.0, "camp": [30.0, LEVEL, -150.0], "trails": [], "paths": [], "landmarks": [], "crates": [], "creek": [], "fords": [], "mud": [], "mud_full": 0.64, "mud_blocks": [], "pools": []}
+func _there() -> void:
 	h = heights_of(FileAccess.get_file_as_bytes("res://data/height.bin"))
-	splat = (load("res://data/splat.png") as Texture2D).get_image()
+	splat_tex = load("res://data/splat.png"); paths_tex = load("res://data/paths.png"); splat = splat_tex.get_image()
 	if splat.is_compressed(): splat.decompress()
-	paths = (load("res://data/paths.png") as Texture2D).get_image()
+	paths = paths_tex.get_image()
 	if paths.is_compressed(): paths.decompress()
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
+func build() -> void:
+	if flat: _flat_ground()
+	else: _there()
 	water = data.water
 	height_tex = ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_RF, h.to_byte_array()))
 	for p in obstacles.places: data.landmarks.append({"name": p.name, "kind": "rocks", "pos": p.pos})
@@ -114,7 +128,7 @@ func _ground() -> void:
 	var ht := height_tex; mats = []
 	for sink in [0.0, 1.2]:
 		var m := ShaderMaterial.new(); m.shader = load("res://shaders/ground.gdshader")
-		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", load("res://data/splat.png")); m.set_shader_parameter("paths", load("res://data/paths.png")); m.set_shader_parameter("sink", sink)
+		m.set_shader_parameter("heights", ht); m.set_shader_parameter("heights_smooth", ht); m.set_shader_parameter("splat", splat_tex); m.set_shader_parameter("paths", paths_tex); m.set_shader_parameter("sink", sink)
 		for t in ["turf", "soil", "crag", "litter", "snow", "mud", "noise"]: m.set_shader_parameter(t + "_t", load("res://tex/%s.png" % t))
 		mats.append(m)
 	var hi := _patch(64, 1); var lo := _patch(64, 4)
@@ -196,6 +210,10 @@ func _tree_mesh(kind: int, lod: int) -> ArrayMesh:
 
 func _trees() -> void:
 	trees = obstacles.thin(FileAccess.get_file_as_bytes("res://data/trees.bin").to_float32_array(), 5)
+	if flat:      # only on the hills around it
+		var out := PackedFloat32Array()
+		for i in range(0, trees.size(), 5): if Vector2(trees[i] - 21.0, trees[i + 2] + 54.0).length() > 440.0: out.append_array([trees[i], height(trees[i], trees[i + 2]) - 0.1, trees[i + 2], trees[i + 3], trees[i + 4]])
+		trees = out
 	for i in range(0, trees.size(), 5):
 		var c := Vector2i(floori(trees[i] / 128.0), floori(trees[i + 2] / 128.0))
 		if not tree_cells.has(c): tree_cells[c] = []
@@ -261,6 +279,7 @@ func _rocks() -> void: obstacles.stones(loose_stones())
 
 func _grass() -> void:
 	var g := obstacles.thin(FileAccess.get_file_as_bytes("res://data/grass.bin").to_float32_array(), 4)
+	if flat: for i in range(0, g.size(), 4): g[i + 1] = height(g[i], g[i + 2])
 	grass = g; _grass_look = [Undergrowth.tuft(), Undergrowth.tuft_mat()]
 	for i in range(0, g.size(), 4):
 		var c := Vector2i(floori(g[i] / 64.0), floori(g[i + 2] / 64.0))

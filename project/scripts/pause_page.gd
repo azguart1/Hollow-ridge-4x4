@@ -18,7 +18,7 @@ static func _add(m: Menu, to: Array, text: String, what: String, f: Callable) ->
 
 static func show(m: Menu) -> void:
 	var main: Node = m.main; main.store(); var bare: bool = main.world.bare; var on: bool = main.net.on
-	var a := _strip(m, "pause", "Paused", "The big map" if bare else ("Playing together: %d" % main.net.players.size() if on else "Save %d" % main.slot) + ("   The big map" if main.world.big else "")); var v: Node = a[0]
+	var a := _strip(m, "pause", "Paused", "The big map" if bare else "The proving ground" if main.world.flat and not on else ("Playing together: %d" % main.net.players.size() if on else "Save %d" % main.slot) + ("   The big map" if main.world.big else "")); var v: Node = a[0]
 	var first := _add(m, a, "Keep driving", "Back to the wheel.", m.back)
 	if main.trail >= 0 and not main.net.held(): _add(m, a, "Back to the last checkpoint", "Puts the truck at the last checkpoint. It counts as help, so the medal gets smaller.", func(): main.use_checkpoint(); m.back())
 	if main.trail >= 0 or main.net.in_run(): _add(m, a, "Leave this trail", "Stops this trail run. You stay where you are.", func(): main.quit_trail(); m.back())
@@ -30,11 +30,12 @@ static func show(m: Menu) -> void:
 		else: _add(m, a, "Start a trail here", "Draws a trail by driving it.", func(): m.back(); main.pen.start())
 		_add(m, a, "Fly and draw", "Fly over the map: draw, change, name and share your trails.", main.roads.open)
 	else:
-		_add(m, a, "Players" if on else "Play together", "Who is in the game, and how to join." if on else "Drive with friends: start a game or join one.", m.show_together); _add(m, a, "Logbook", "Trails, objectives, trucks and places: what you have done and what is left.", m.show_log)
+		_add(m, a, "Players" if on else "Play together", "Who is in the game, and how to join." if on else "Drive with friends: start a game or join one.", m.show_together); if not main.world.flat: _add(m, a, "Logbook", "Trails, objectives, trucks and places: what you have done and what is left.", m.show_log)
 	_add(m, a, "Settings", "Controls, sound, and how the triggers feel.", func(): settings(m))
 	if not bare or DevTools.ON: _add(m, a, "Tools", "Map editor, vehicle editor, testing tools, and reporting a problem." if not main.world.big else "Drawing trails, testing tools, and reporting a problem.", func(): tools(m))
 	_gap(v, 14)
 	if bare: _add(m, a, "Back to the normal map", "Leaves the big map.", main.change_map.bind(""))
+	if main.world.flat: _add(m, a, "Leave the proving ground", "Back to the normal map and your own truck.", func(): var no: String = RockYard.open.leave(); if no != "": a[1].text = no)
 	var ends: String = "" if not on else " It also ends the game for your friends." if main.net.hosting else " You leave your friends' game."
 	var out := _add(m, a, "Main menu", "Saves, then goes to the title screen." + ends, func(): pass); out.pressed.connect(func():
 		if main.net.on and out.text == "Main menu": out.text = "Press again to leave your friends"; return
@@ -52,7 +53,8 @@ static func settings(m: Menu) -> void:
 	_gap(a[0], 14); _add(m, a, "Back", "One page back.", m.back); first.grab_focus()
 static func tools(m: Menu) -> void:
 	var main: Node = m.main; var a := _strip(m, "tools", "Tools", "Build, test and report"); var first: Button
-	if not main.world.big: first = _add(m, a, "Map editor", "Build your own rocks, mud, trails and hills, and draw trails on the big map.", m.show_maps); _add(m, a, "Vehicle editor", "Build your own trucks and trailers.", func(): main.vehedit.enter())
+	if main.world.flat: pass
+	elif not main.world.big: first = _add(m, a, "Map editor", "Build your own rocks, mud, trails and hills, and draw trails on the big map.", m.show_maps); _add(m, a, "Vehicle editor", "Build your own trucks and trailers.", func(): main.vehedit.enter())
 	elif not main.world.bare and main.state != "title":
 		first = _add(m, a, "Draw a trail by driving it", "Starts where you are. %s does the same." % main.say("P", "D-pad left"), func(): m.back(); m.back(); if not main.pen.on(): main.pen.start())
 		if main.roads.can_open(): _add(m, a, "Fly and draw", "Fly over the map: draw, change, name and share your trails.", main.roads.open)
@@ -71,8 +73,8 @@ static func _card(m: Menu, name_ := "") -> void:
 	_bar(m, v, "Damage", t.damage, Color(0.9, 0.25, 0.15) if t.damage > 0.5 else AMB)
 	if main.upkeep.fuel_on(): _bar(m, v, "Fuel", t.fuel, Color(0.9, 0.25, 0.15) if t.fuel < 0.2 else Color(0.45, 0.8, 0.45))
 	_gap(v, 8); m._label(v, "Done so far", 21, AMB)
-	if W.trails.size() > 0 or not main.world.big: _pair(m, v, "Big trails", "%d of %d" % [save.trails.size(), W.trails.size()])
-	if main.side.list.size() > 0 or not main.world.big: _pair(m, v, "Side trails", "%d of %d" % [main.side.count(), main.side.list.size()])
+	if W.trails.size() > 0 or not main.world.big and not main.world.flat: _pair(m, v, "Big trails", "%d of %d" % [save.trails.size(), W.trails.size()])
+	if main.side.list.size() > 0 or not main.world.big and not main.world.flat: _pair(m, v, "Side trails", "%d of %d" % [main.side.count(), main.side.list.size()])
 	_pair(m, v, "Places found", "%d of %d" % [save.found.size(), W.landmarks.size()]); _pair(m, v, "Supply crates", "%d of %d" % [save.crates.size(), W.crates.size()])
 	if main.trail >= 0: _gap(v, 8); m._label(v, W.trails[main.trail].name, 21, AMB); _pair(m, v, "Checkpoints", "%d of %d" % [main.gate, main.gates.size()])
 static func _pair(m: Menu, v: Node, what: String, s: String, c := Color(0.96, 0.93, 0.85)) -> void:
