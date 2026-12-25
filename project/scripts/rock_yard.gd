@@ -13,6 +13,7 @@ const DOWN := 30.0               # how steep it goes down again behind a climb
 const FOOT := 0.62               # half the length of the rounded foot of a ramp
 const PITS := [17, 18, 19, 22, 23, 28, 29, 30, 31, 43, 44, 45]      # 60 feet long and wider
 const PIT_LONG := 18.3
+const CHANGED := [[33, [20]], [34, [44, 45, 46]]]      # rows that became other ones, and in which version: older scores do not count there
 const WALL := 25                 # the log wall, as it was
 const MID := Vector2(21, -54)    # the middle of the lane between the first two banks
 const BANKS := [      # where its rows begin, which way they go, the middle of the first row, how far apart, the rows from left to right
@@ -34,7 +35,7 @@ const ROWS := [      # name, kind, how big, how hard I think it is
 	# from here on made from what the owner could and could not do: 58 degrees is the most a K10 crawls up, 60 the most for anybody, 55 sideways is where they roll
 	["50 degrees, 3 foot rocks", "climb", 50.0, 3, 0.92], ["55 degrees, 2 foot rocks", "climb", 55.0, 4, 0.6], ["Rock ledges, 5 foot", "stairs", 1.52, 2, 3, 4.2], ["Rock ledges, 7 foot", "stairs", 2.13, 3, 2, 5.6],
 	["Boulders, 9 feet", "blocks", 2.75, 4], ["Side hill, 35 degrees, rocks", "side", 35.0, 3, 0.6], ["Side hill, 45 degrees, rocks", "side", 45.0, 4, 0.45], ["Twister, 5 feet", "twist", 1.5, 1], ["Twister, 6 1/2 feet", "twist", 1.98, 3],
-	["Mud logs, K10 spacing", "logs", 7, 3], ["Mud logs, Jeep spacing", "logs", 8, 3], ["Mud logs, uneven", "logs", 9, 4], ["The gauntlet, 100 feet", "gauntlet", 1.0, 4]]
+	["Mud logs for the K10", "logs", 7, 4], ["Mud logs for the Cherokee", "logs", 8, 4], ["Mud logs for the Wrangler", "logs", 9, 4], ["The gauntlet, 100 feet", "gauntlet", 1.0, 4]]
 const RUN_UP := 4.2              # past the hole, the last tire or the last log
 const MARK := ["Easy", "Medium", "Hard", "Extreme", "I bet you can't"]
 const TRUCKS := [["ridgeback", "K10"], ["xj", "Cherokee"], ["yj", "Wrangler"]]
@@ -100,14 +101,15 @@ func _scores_in() -> void:
 	scores = {}; _first()
 	var f := FileAccess.open(SCORES, FileAccess.READ); var d = JSON.parse_string(f.get_as_text()) if f and f.get_length() < 200000 else null
 	if d is Dictionary: for k in d: if d[k] is Dictionary and str(k).split("|").size() == 3: scores[str(k)] = {"tries": int(d[k].get("tries", 0)), "made": int(d[k].get("made", 0)), "best": float(d[k].get("best", 0.0)), "winch": d[k].get("winch") == true, "far": float(d[k].get("far", 0.0)), "lean": float(d[k].get("lean", 0.0)), "deg": float(d[k].get("deg", 0.0)), "how": str(d[k].get("how", ""))}
-	if d is Dictionary and not d.has("made for"): for k in scores.keys(): if str(k).begins_with("20|"): scores.erase(k)      # 0.33: another pit now
+	var made_for: int = int(d["made for"].get("version", 0)) if d is Dictionary and d.get("made for") is Dictionary else 0
+	for q in CHANGED: if made_for < q[0]: for k in scores.keys(): if int(str(k).get_slice("|", 0)) in q[1]: scores.erase(k)
 ## The scores of the 20 foot rows stay in a file of their own. The log wall is still the same, so its scores go on.
 func _first() -> void:
 	if FileAccess.file_exists(SCORES) or not FileAccess.file_exists(FIRST[0]): return
 	var was := _next_to_us(SHEET); if FileAccess.file_exists(was) and not FileAccess.file_exists(_next_to_us(FIRST[1])): DirAccess.copy_absolute(was, _next_to_us(FIRST[1]))
 	var f := FileAccess.open(FIRST[0], FileAccess.READ); var d = JSON.parse_string(f.get_as_text()) if f and f.get_length() < 200000 else null; var out := {}
 	if d is Dictionary: for k in d: if str(k).begins_with("%d|" % (WALL + 1)): out[k] = d[k]
-	f = FileAccess.open(SCORES, FileAccess.WRITE); if f: f.store_string(JSON.stringify(out.merged({"made for": {"version": 33}})))
+	f = FileAccess.open(SCORES, FileAccess.WRITE); if f: f.store_string(JSON.stringify(out.merged({"made for": {"version": CHANGED[-1][0]}})))
 static func _next_to_us(file: String) -> String: return (OS.get_executable_path().get_base_dir() if OS.has_feature("template") else ProjectSettings.globalize_path("user://")).path_join(file)
 func leave() -> String:
 	if main.net.on: return "Leave the game with your friend first."
@@ -175,7 +177,7 @@ func _end(made: bool) -> void:
 	else: main.hud.toast("Row %d: %s" % [k + 1, "made it%s" % (" with the winch" if roped else "") if made else "not this time"], "%s, %.0f seconds, try %d.  %s" % [name_of(id), time, s.tries, ROWS[k][0]] if made else "%s got %d%% of the way, try %d.  R starts it again" % [name_of(id), roundi(far * 100.0), s.tries], 5.0)
 	_fill(); keep()
 func keep() -> void:
-	var f := FileAccess.open(SCORES, FileAccess.WRITE); if f: f.store_string(JSON.stringify(scores.merged({"made for": {"version": 33}})))
+	var f := FileAccess.open(SCORES, FileAccess.WRITE); if f: f.store_string(JSON.stringify(scores.merged({"made for": {"version": CHANGED[-1][0]}})))
 	f = FileAccess.open(_next_to_us(SHEET), FileAccess.WRITE); if f: f.store_string(sheet().replace("\n", "\r\n"))
 func short(k: int, id: String, all: bool) -> String:
 	var s: Dictionary = scores.get(key_of(k, id, all), {}); if s.is_empty(): return "-"

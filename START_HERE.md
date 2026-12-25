@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.33 (2026-12-25). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.34 (2026-12-25). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| Project source\project_source_0.33.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.33 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.34.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.34 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -65,6 +65,7 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - More of his numbers (40 foot rows, 0.31): 60 degrees is the most anybody climbs, 58 the K10 at a crawl; Cherokee 60, Wrangler 61. All three roll sideways at 55-56 degrees ("the roll over one is correct"). The old loader tire pit: 28 s, 24 s, Wrangler 5 s: you could skip over the top. Mud 2 feet 7 s, sticky mud 48-61 s, 5 foot mud hole 30 s. Hardest so far: sticky mud, 45 degrees with rocks over 40 feet (3 tries), log hill twice (93%). He liked logs in deep mud: vary the spacing by wheelbase (K10 2.985, XJ 2.576, YJ 2.372 m).
 - 0.33: tires no longer sink into logs. Before, a log about as high as the hub only pushed sideways and weakly, and the wheel went through it. Now WheelContact._log feels around the tire and Truck._climb/_both let the tread hold on to ground and log together. ONLY for logs: rocks still use the old way (a wheel can sink 35 cm into a tall straight rock face for 0.2 s at speed), so his numbers stay valid. Measure with --yard=onelog, --yard=logs, --yard=ledge.
 - 0.33: 47 rows. 20 is a new pit (loose loader tires on their sides in an open hole). 35-47: 50 and 55 degree climbs with rocks, 5 and 7 foot ledges, 9 foot boulders, side hills of 35 and 45 degrees with rocks, twisters, three mud log pits spaced by wheelbase, the gauntlet. Built trucks crawl up a straight 5 foot rock face, the Jeeps even 7 foot: more than is real, from the strong low range rock grip he asked for. He has been asked whether to limit that.
+- 0.34: rows 44, 45, 46 are one log pit each for the K10, the Cherokee and the Wrangler: a log every wheelbase, so both axles drop to the bottom at once. He said of the ones before "the only difficult thing is the log at the end, the rest you can just plop over" (K10 crossed the Jeep one in 4 s): logs closer than about 1.7 m are no obstacle at speed, use the wheelbase for hard trails. RockYard.CHANGED clears the scores of rows that were rebuilt.
 - The fully built K10 drove the obstacles tried on EXTREME trails (4 stars) without getting stuck and without damage: they are too easy, as the owner says. Branch film: scripts/film_test.gd (--bigtrails=scout tries every obstacle, --bigtrails=film records a shot); job.py --movie records on the PC with sound.
 - Waiting for the owner's pick: the biomes page (what grows and lies where, and how much), branches sound3 (sound page), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
