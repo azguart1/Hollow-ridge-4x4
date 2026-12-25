@@ -95,6 +95,7 @@ func _ready() -> void:
 	add_child(obstacles); obstacles.build()
 	side = SideTrails.new(); side.main = self; side.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(side); side.start(); signs = TrailSigns.new(); signs.main = self; add_child(signs); signs.start()
 	packs = MapLayer.new(); add_child(packs); packs.setup(self)
+	RockYard.open = null; if RockYard.PACK in MapPacks.on(): MapPacks.set_on(RockYard.PACK, false)      # it was open when the game closed
 	if not world.big: packs.play()      # map packs are made for the normal map
 	if world.big and not world.bare: var play_ := BigPlay.new(); play_.main = self; add_child(play_); world.watch = [truck]
 	if world.bare: look.begin()
@@ -189,7 +190,7 @@ func _load() -> void:
 	save = _read(slot); Shop.tidy(save)
 	hour = save.hour
 func store() -> void:
-	if bot and bot.active or editor or world.bare: return      # looking at a bare map changes nothing in the save
+	if bot and bot.active or editor or world.bare or RockYard.open: return      # test trucks and looking at a bare map changes nothing in the save
 	save.damage = truck.damage; save.hour = hour; save.fuel[truck.id] = truck.fuel; net.haul.keep(save); save.board = jobs.keep()
 	var p := path(slot); var text := JSON.stringify(MapSave.disk(save, map_id)); var f := FileAccess.open(p + ".new", FileAccess.WRITE)      # whole or not at all: the old one stays until the new one is there
 	if f: f.store_string(text); f.close()
@@ -564,6 +565,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	if state == "test" and not k in [KEY_C, KEY_T, KEY_L, KEY_H, KEY_F, KEY_X, KEY_Q, KEY_Z]: vehedit.test_key(k); return
 	if not state in ["play", "test"]: return
 	if net.haul.seat and k in [KEY_TAB, KEY_T, KEY_L, KEY_X, KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0, KEY_F]: hud.toast("You are on the trailer", "Get off first with %s" % say("E", "B")); return
+	if RockYard.open and state == "play":
+		if k == KEY_R and RockYard.open.again(): return
+		if k in [KEY_1, KEY_2, KEY_3]: RockYard.open.drive(RockYard.TRUCKS[k - KEY_1][0], RockYard.open.built); return
+		if k == KEY_4: RockYard.open.drive(save.truck, not RockYard.open.built); return
 	if net.haul.seat and k == KEY_R:
 		var tr: Trailer = net.haul.seat
 		if tr == net.haul.mine and tr.rolled(): tr.put_on_ground(tr.global_position.x, tr.global_position.z, atan2(tr.global_basis.z.x, tr.global_basis.z.z)); snd.click.play()

@@ -194,7 +194,7 @@ func place(pos: Vector3, yaw: float, ground := Vector3.UP) -> void:
 	if world and world.net and world.net.haul: world.net.haul.placed(self)
 
 ## Where its own weight sits.
-func balance() -> Vector3: return Vector3(0, weight_y(), spec.get("weight_back", 0.05))
+func balance() -> Vector3: return Vector3(0, weight_y(), spec.get("weight_back", 0.05) - 0.05 * level("winch") - 0.05 * level("armor"))      # a winch, its bumper and the front skid plate weigh on the nose: a built truck rears up later
 ## Cargo (jobs.gd): it squats on its springs, climbs slower and leans more. `at` is the middle of the load.
 func carry(kg: float, at: Vector3) -> void:
 	load_kg = kg; mass = spec.mass + kg; inertia = spec.spin * mass; center_of_mass = (balance() * spec.mass + at * kg) / mass
@@ -439,7 +439,7 @@ func _springs(dt: float, b: Basis) -> void:
 			if w.on: w.on.apply_force(-nrm * w.load, w.hit - w.on.global_position)
 			if w.on is Trailer: under += w.on.speed_at(w.hit); decked += 1
 			var g: Array = world.ground_at(w.hit) if world else [1.0, 0.0]
-			if w.kind != "": g = world.obstacles.grip(w, depth > 0.0)
+			if w.kind != "": g = world.obstacles.grip(w, depth > 0.0, mode == 2, level("tires"))
 			w.mu = g[0] * (1.0 + 0.13 * level("tires")); w.drag = g[1] * (1.0 - 0.15 * level("tires"))
 			if world and w.soft == null: world.world.mud.grip(self, w, dt)      # mud, wet ground and clogged tread
 		else:

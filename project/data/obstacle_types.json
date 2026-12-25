@@ -3,6 +3,7 @@
  "kinds": {
   "rock": {
    "grip": 1.15,
+   "low": 0.1,
    "slide": 0.9,
    "wet": 0.85,
    "friction": 0.22,

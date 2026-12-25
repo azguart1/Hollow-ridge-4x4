@@ -2,13 +2,13 @@
 (Called Backridge 4x4 up to version 0.2.)
 Master folder for the game. Any Claude on any computer: read this first, update it after each major change.
 
-Version: 0.29 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
+Version: 0.30 (2026-12-24). Engine: Godot 4.7.2, GDScript, Windows.
 
 ## What is in here
 | Item | What it is |
 |---|---|
 | HollowRidge4x4.exe | The game. Double-click to play. |
-| Project source\project_source_0.29.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.29 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
+| Project source\project_source_0.30.zip | The owner keeps all source zips in the folder `Project source`: every new one goes there. Full source of 0.30 (unzips to `project`). The newest source is always on GitHub, in its `project` folder: work from there. Opens in Godot 4.7.2. |
 | project | If this is still here on the PC, it is the OLD 0.8 source. Do not work from it. |
 | START_HERE.md | This file. |
 | PROJECT_INSTRUCTIONS.txt | Text to paste into a new Claude project, plus the first message to send. |
@@ -53,7 +53,12 @@ Trucks: 1985 K10 (starter), Homesteader wagon, 1994 Cherokee XJ, 1995 Wrangler Y
 - 0.27: new sky, clouds, light by the hour, ground, water, dust and grass on both maps (daylight.gd, undergrowth.gd, shaders/air and land; approved by the owner). In the game but OFF until the owner has sorted them: 25 trees and 25 bushes (data/plants.json: use, share, at; "many" for one region), 25 rocks and 10 logs (data/stone_picks.json for the map editor), and rocks and logs that lie around by biome (wild.gd, data/wild.json: on). The 8 biomes and my sorting: the page biomes_pick.html, made by pick/biomes.py (not in the repo). To try all: --plants_on=all --wild_on=1. A tree or rock on a new trail goes away by itself
 - 0.28: drawing on the big map is done flying (road_fly.gd, same hands as the map editor: WASD, right mouse, Space/C, Shift, controller). RoadEditor.fly.on says which view: flying (real light, trees, thin lines on the cut roads) or the map from above (F or the buttons). Test: --bigroads=fly; pictures: --bigroads=flypics:FOLDER.
 - 2026-12-24: the owner saved 23 trails of his own and asked for more than 100 in total. "Trails with Claudes 97.json" (next to the exe) = his 23 + 97 suggestions from tools/suggest (13 easy, 24 medium, 24 difficult, 36 extreme; with his: 15/25/25/35 percent, as he asked). "My own trails backup.json" = only his, to swap back. He moves and deletes, then Save for Claude; then build with tools/bigtrails.py (reads the difficulty from the end of the name). He wants EXTREME to make a fully built truck struggle, and says the hard trails on the small map are too easy: make the hard and extreme obstacles bigger in data/side.json before building, and test with built trucks.
-- 0.29: on the drawing map the truck is always the K10 with every upgrade (big_look.gd RIG; the save is not touched). The owner wants the fully built K10 as THE TEST RIG: judge the extreme trails with it. "K10 test.exe" in the folder was a quick copy of this, before the update was out; it can be deleted.
+- 0.29: on the drawing map the truck is always the K10 with every upgrade (big_look.gd RIG; the save is not touched). The owner wants the fully built K10 as THE TEST RIG: judge the extreme trails with it.
+- BEFORE BUILDING ALL 120 TRAILS: 57,000 rocks need about 48,000 fixed bodies, the physics holds 10,240 (Jolt limit), and then the ground itself is missing. Rocks and logs far away must not be bodies: make them only near trucks (like solid_near does for the ground), or raise the limit and measure. 12 trails (7,252 rocks) work.
+- 0.30: THE PROVING GROUND (rock_yard.gd, rock_yard_test.gd, map pack maps/rock_yard): 28 rows of 20 feet, rocks 1-14, tires 15-20, logs 21-26, gully 27, pile 28, from easy to "I bet you can't". F9 opens it on the normal map. K10, Cherokee, Wrangler, stock or built (keys 1 2 3, 4), R starts a row again. Nothing goes into the save. Results: "Proving ground results.txt" next to the exe, on each player's PC. ASK FOR THAT FILE from him and his brother: it decides how hard the hard and extreme trails get. Change rows in ROWS and in build(), then --yard=build. --yard=drive lets the careful driver try them, --yard=probe measures heights.
+- What the careful driver did there, built trucks: all three climb 55 degrees and none 60; flat rocks of 3 feet are easy, 5 feet only the K10, 7 feet nobody; 2 foot rocks on a 45 degree slope nobody; loader tire hole, deep log trap, 4 1/2 foot tire pit and log wall nobody.
+- 0.30, as he asked: low range grips rock better, more with better tires (data/obstacle_types.json rock low). Winch, armor put weight on the nose, and the Jeeps carry theirs further forward (weight_back), so built ones climb 55 degrees.
+- The fully built K10 drove the obstacles tried on EXTREME trails (4 stars) without getting stuck and without damage: they are too easy, as the owner says. Branch film: scripts/film_test.gd (--bigtrails=scout tries every obstacle, --bigtrails=film records a shot); job.py --movie records on the PC with sound.
 - Waiting for the owner's pick: the biomes page (what grows and lies where, and how much), branches sound3 (sound page), jobs2 (five new objectives), steam (joining by friends list, off). Ideas not built: No-Roll unlock (Rollover Club), medals on side trails
 - Trails from both brothers: gh issue list --json number,title,author,body > reports.json, then python3 -I tools/trails_in.py maps/bigcountry_roads OUT.json hollow_ridge_roads.json reports.json, then bigmap_roads.py with OUT.json. Check with the owner who sent each one
 

@@ -176,11 +176,12 @@ func rough(t: Truck) -> bool:
 		if l.global_position.distance_squared_to(p) < 64.0: return true
 	return false
 ## [grip, drag] on a rock or log. A spinning tire holds less than one that turns slowly.
-func grip(w: Truck.Wheel, wet: bool) -> Array:
+func grip(w: Truck.Wheel, wet: bool, low := false, tires := 0) -> Array:
 	var k: Dictionary = types.kinds.get(w.kind, {})
 	if k.is_empty(): return [1.05, 0.0]
 	wet = wet or w.soft != null and main.world.mud.thick(w.hit.x, w.hit.z) > 0.15
-	var g := lerpf(k.grip, k.slide, clampf((w.slip - 1.0) / 3.0, 0.0, 1.0)); return [minf(g, k.wet) if wet else g, 0.01]
+	var g := lerpf(k.grip, k.slide, clampf((w.slip - 1.0) / 3.0, 0.0, 1.0)); if low: g = (k.grip + k.get("low", 0.0) * tires) * lerpf(1.0, 0.95, clampf((w.slip - 1.0) / 3.0, 0.0, 1.0))      # low range, aired down and slow: the tread wraps around the stone. Better tires do it more
+	return [minf(g, k.wet * (1.15 if low else 1.0)) if wet else g, 0.01]
 
 # ---------- loose logs: where they lie
 ## Tests get the same logs every time, or the set named with --seed=N.

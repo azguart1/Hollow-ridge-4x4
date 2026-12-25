@@ -113,9 +113,10 @@ static func missing(theirs, mine = null) -> String:
 	for a in mine: have[a[0]] = a
 	for a in theirs:
 		seen[a[0]] = true; var nm := text(a[1], 24)
-		if not have.has(a[0]): out.append("You need the map pack \"%s\"%s." % [nm, " switched on" if here and dir_of(a[0]) != "" else ""])
+		if a[0] == RockYard.PACK and not have.has(a[0]): out.append("Proving ground: %s" % ("the host is in it. Press F9 while driving, open it, then join again." if here else "open it first with F9."))
+		elif not have.has(a[0]): out.append("You need the map pack \"%s\"%s." % [nm, " switched on" if here and dir_of(a[0]) != "" else ""])
 		elif have[a[0]][2] != a[2]: out.append("Your map pack \"%s\" is another version." % nm)
-	for id in have: if not seen.has(id): out.append("Switch off your map pack \"%s\"." % text(have[id][1], 24))
+	for id in have: if not seen.has(id): out.append("Leave the proving ground first, with F9." if id == RockYard.PACK else "Switch off your map pack \"%s\"." % text(have[id][1], 24))
 	var line := ""; var n := 0      # short enough for the line that net.gd shows
 	for t in out: if line == "" or (line + t).length() < 100: line += (" " if line != "" else "") + t; n += 1
 	return line + (" And %d more." % (out.size() - n) if n < out.size() else "")

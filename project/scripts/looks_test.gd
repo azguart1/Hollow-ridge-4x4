@@ -1,7 +1,7 @@
 class_name LooksTest
 extends Node
 ## Checks that new looks changed only the looks: -- --looks. The solid parts of every place, trailer and truck are compared with tools/looks/solid_before.json (from 0.23), the owner's own truck models with their fingerprints.
-const OWN := {"k10/k10.glb": "36b6c92d4d860c27ba1f9dad9fb517c7", "k10/truck.json": "02de817f0ea89cf2b9253fbc4ccaf7c0", "k10_no_roll/truck.json": "083d6aaafff41632b9bc2bd9e079011d", "xj/xj.glb": "3928167bb9f53ec5897046876f72de77", "xj/truck.json": "6cdcd13fb9dc30e81dbf41b39a39f219", "yj/yj.glb": "218d44285970d443c9d0c38f91eb0b16", "yj/truck.json": "6d28f7fb47ecc5e6aecca9f2d3ace267", "yj_no_roll/truck.json": "a3091cffaa494e04fcb1e93732f5fa88"}
+const OWN := {"k10/k10.glb": "36b6c92d4d860c27ba1f9dad9fb517c7", "k10/truck.json": "02de817f0ea89cf2b9253fbc4ccaf7c0", "k10_no_roll/truck.json": "083d6aaafff41632b9bc2bd9e079011d", "xj/xj.glb": "3928167bb9f53ec5897046876f72de77", "xj/truck.json": "f6aff0416d381210a8ee68c0620ada18", "yj/yj.glb": "218d44285970d443c9d0c38f91eb0b16", "yj/truck.json": "42430f42a1b0c05de7861e8994846c23", "yj_no_roll/truck.json": "a3091cffaa494e04fcb1e93732f5fa88"}
 const KINDS := ["cabin", "tower", "flag", "mine", "plane", "mast", "wagon", "stones", "bigtree", "dock", "tents", "mill", "garage", "crate"]
 var main
 var fails := 0

@@ -10,6 +10,16 @@ static var _all := 0             # which list the page shows
 static func show(m: Menu) -> void:
 	var main: Node = m.main; var was := m._open("dev"); m._shade(0.8); var save: Dictionary = main.save
 	var v := m._col(60, 40, 440); m._label(v, "Dev tools", 44, Color(1, 0.86, 0.6)); m._label(v, "$%d" % int(save.money), 28, Color(0.75, 0.9, 0.6))
+	if not main.world.bare:
+		var Y := RockYard.open; m._label(v, "Proving ground", 23, Color(1, 0.7, 0.35))
+		if Y == null: m._btn(v, "Open it: 28 rows to test trucks on", func(): var no := RockYard.start(main); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
+		else:
+			for all in [true, false]:
+				var g := HBoxContainer.new(); g.add_theme_constant_override("separation", 6); v.add_child(g); m._label(g, "Built" if all else "Stock", 17).custom_minimum_size.x = 60
+				for q in RockYard.TRUCKS: var b := m._btn(g, q[1], func(): Y.drive(q[0], all); m.shut(), not (save.truck == q[0] and Y.built == all)); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.add_theme_font_size_override("font_size", 18)
+			m._label(v, "Keys 1, 2, 3 change the truck, 4 built or stock, R starts the row again", 15, Color(0.75, 0.85, 0.65))
+			m._btn(v, "Leave the proving ground", func(): var no := Y.leave(); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
+			m._btn(v, "Close", m.shut).grab_focus.call_deferred(); return
 	m._label(v, "Money", 23, Color(1, 0.7, 0.35)); var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 8); v.add_child(h)
 	for n in MONEY: m._btn(h, "+$%s" % _commas(n), func(): money(main, n); show(m)).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m._btn(v, "Back to $0", func(): main.save.money = 0; main.store(); show(m))
