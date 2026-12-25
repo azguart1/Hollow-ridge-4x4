@@ -52,6 +52,8 @@ class Wheel:
 	var wall := Vector3.ZERO    # pressed sideways into something too tall to roll onto: which way out, and how deep
 	var wall_at := Vector3.ZERO
 	var wall_on: DownedLog = null
+	var climb := false         # that wall is a log: see _climb
+	var press := 0.0           # how hard it pushes, newtons
 	# mud and water, worked out by mud.gd and river.gd
 	var mud := 0.0         # metres of mud here
 	var sink := 0.0        # how far we are down in it
@@ -404,7 +406,7 @@ func _springs(dt: float, b: Basis) -> void:
 		var steer_basis := b.rotated(b.y, w.steer)
 		var fwd := -steer_basis.z
 		var more: float = world.world.mud.thick(top.x, top.z) if world else 0.0; var best := travel + 0.001 + more      # the hard floor lies this much lower under mud, and the feelers have to reach it
-		w.grounded = false; w.on = null; w.kind = ""; w.soft = null; w.fwd = fwd; w.wall = Vector3.ZERO
+		w.grounded = false; w.on = null; w.kind = ""; w.soft = null; w.fwd = fwd; w.wall = Vector3.ZERO; w.climb = false; w.press = 0.0
 		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
 		for k in 0 if rough else 5:
 			var off := (k - 2) * 0.36 * radius
@@ -434,6 +436,7 @@ func _springs(dt: float, b: Basis) -> void:
 			var f := spring * squash + damper * clampf((old - w.length) / dt, -5.0, 5.0)
 			if w.length < 0.08:
 				f += (0.08 - w.length) * spring * 7.0
+				if w.kind == "log" and best < -0.05: f += (-0.05 - best) * spring * 14.0      # out of travel: the body goes up, the wheel does not go into the wood
 			w.load = clampf(f, 0.0, mass * 38.0)
 			apply_force(nrm * w.load, w.hit - global_position)
 			if w.on: w.on.apply_force(-nrm * w.load, w.hit - w.on.global_position)
@@ -452,14 +455,28 @@ func _springs(dt: float, b: Basis) -> void:
 			var f := (r.length - l.length) * spring * 0.22
 			apply_force(b.y * f, global_transform * l.hard - global_position)
 			apply_force(-b.y * f, global_transform * r.hard - global_position)
+	for w in wheels: if w.climb and w.press > 0.0: _both(w)
 
 ## A tire pressed against something too tall pushes back like a stiff spring.
 func _shove(w: Wheel) -> void:
 	var deep := w.wall.length(); var n := w.wall / maxf(deep, 0.001); var at := w.wall_at - global_position; var v := linear_velocity + angular_velocity.cross(at - global_basis * center_of_mass)
 	if w.wall_on: v -= w.wall_on.speed_at(w.wall_at)
+	if w.climb: _climb(w, n, deep, at, v); return
 	var f := clampf(spring * 2.0 * deep - v.dot(n) * mass * 2.5, 0.0, mass * 14.0) * (0.45 if w.soft else 1.0)      # rubber gives
 	if w.wall_on: f = minf(f, w.wall_on.mass * 25.0); w.wall_on.apply_force(-n * f, w.wall_at - w.wall_on.global_position)
 	apply_force(n * f, at)
+
+## Pressed against a log: wood does not give.
+func _climb(w: Wheel, n: Vector3, deep: float, at: Vector3, v: Vector3) -> void:
+	var f := clampf(mass * (250.0 * maxf(deep - 0.02, 0.0) - 12.0 * v.dot(n)), 0.0, mass * 60.0)
+	if w.wall_on: f = minf(f, w.wall_on.mass * 25.0); w.wall_on.apply_force(-n * f, w.wall_at - w.wall_on.global_position)
+	apply_force(n * f, at); w.press = f
+## The tread holds on to the ground and the log together, each as hard as the wheel presses on it. The more it leans on the log, the more its pull points up: that is how a tire climbs.
+func _both(w: Wheel) -> void:
+	var n := w.wall.normalized(); var ground := w.load if w.grounded else 0.0; var sum := w.normal * ground + n * w.press; var share := w.press / (w.press + ground); var g: Array = world.obstacles.grip_on("log", w, depth > 0.0, mode == 2, level("tires")) if world else [1.0, 0.0]
+	var mu: float = g[0] * (1.0 + 0.13 * level("tires")); w.mu = lerpf(w.mu, mu, share) if ground > 0.0 else mu; w.drag = w.drag if ground > 0.0 else 0.01; w.hit = w.hit.lerp(w.wall_at, share) if ground > 0.0 else w.wall_at
+	if share > 0.5: w.on = w.wall_on; w.kind = "log"
+	w.grounded = true; w.normal = sum.normalized() if sum.length() > 0.001 else n; w.load = minf(sum.length(), mass * 38.0)
 
 func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	var inert := 1.4 * (radius / 0.44) * (radius / 0.44) * (mass / 2100.0) * 1.6

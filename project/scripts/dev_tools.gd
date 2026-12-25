@@ -12,13 +12,13 @@ static func show(m: Menu) -> void:
 	var v := m._col(60, 40, 440); m._label(v, "Dev tools", 44, Color(1, 0.86, 0.6)); m._label(v, "$%d" % int(save.money), 28, Color(0.75, 0.9, 0.6))
 	if not main.world.bare and not main.world.big:
 		var Y := RockYard.open; m._label(v, "Proving ground", 23, Color(1, 0.7, 0.35))
-		if Y == null: m._btn(v, "Go there: 34 rows to test trucks on", func(): var no := RockYard.start(main); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
+		if Y == null: m._btn(v, "Go there: 47 rows to test trucks on", func(): var no := RockYard.start(main); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))
 		else:
 			for all in [true, false]:
 				var g := HBoxContainer.new(); g.add_theme_constant_override("separation", 6); v.add_child(g); m._label(g, "Built" if all else "Stock", 17).custom_minimum_size.x = 60
 				for q in RockYard.TRUCKS: var b := m._btn(g, q[1], func(): Y.drive(q[0], all); m.shut(), not (save.truck == q[0] and Y.built == all)); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.add_theme_font_size_override("font_size", 18)
 			m._label(v, "Keys 1, 2, 3 change the truck, 4 built or stock, R starts the row again", 15, Color(0.75, 0.85, 0.65))
-			m._label(v, "Go to row", 17); var rows := GridContainer.new(); rows.columns = 8; rows.add_theme_constant_override("h_separation", 5); rows.add_theme_constant_override("v_separation", 5); v.add_child(rows)
+			m._label(v, "Go to row", 17); var rows := GridContainer.new(); rows.columns = 10; rows.add_theme_constant_override("h_separation", 5); rows.add_theme_constant_override("v_separation", 5); v.add_child(rows)
 			for k in RockYard.ROWS.size():
 				var b := m._btn(rows, str(k + 1), func(): Y.go_to(k); m.shut()); b.tooltip_text = RockYard.ROWS[k][0]; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.add_theme_font_size_override("font_size", 16)
 			m._btn(v, "Leave the proving ground", func(): var no := Y.leave(); m.shut(); if no != "": main.hud.toast("Not now", no, 7.0))

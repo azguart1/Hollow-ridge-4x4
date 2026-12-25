@@ -10,7 +10,7 @@ const RISE := 3.0              # the wheel follows an edge at this speed instead
 
 ## Fills in w.length, hit, normal, on, kind, grounded and wall. Returns true when it found something.
 static func feel(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D, w: Truck.Wheel, top: Vector3, fwd: Vector3, up: Vector3, dt: float) -> bool:
-	var R := t.radius; var side := fwd.cross(up); var best := t.travel + 0.001; var hits := []; var wall := -1e9; var wall_way := Vector3.ZERO; var wall_top := 0.0
+	var R := t.radius; var side := fwd.cross(up); var best := t.travel + 0.001; var hits := []; var wall := -1e9; var wall_way := Vector3.ZERO; var wall_top := 0.0; var wood := false
 	var hub := top - up * w.length; q.hit_from_inside = true
 	for k in FEEL.size():
 		var off: float = FEEL[k][0] * R; var rise := R * sqrt(1.0 - FEEL[k][0] * FEEL[k][0]); var out: Vector3 = fwd * off + side * FEEL[k][1]
@@ -19,12 +19,14 @@ static func feel(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryP
 		if r.is_empty(): continue
 		var inside: bool = r.normal == Vector3.ZERO; var soft: bool = r.collider.has_meta("soft"); var high: float = (r.position - hub).dot(up) - (w.give + 0.14 if soft else 0.0)      # a wheel presses its way onto rubber
 		if inside or high > FACE * R:
+			if r.collider.get_meta("kind", "") == "log": wood = true
 			if high > wall: wall = high; wall_top = high; wall_way = out if k > 0 else fwd * signf(w.spin + 0.001)
 			if inside or high > 0.12 * R or absf(FEEL[k][0]) > 0.4: continue      # right under the hub it still holds us up; ahead of it, it is a wall
 		var l: float = (q.from - r.position).length() - 0.35 - rise
 		best = minf(best, l); hits.append([l, r.position, r.normal, r.collider])
-	q.hit_from_inside = false; w.wall = Vector3.ZERO
-	if wall > -1e8 and wall_way != Vector3.ZERO: _wall(t, space, q, w, hub, wall_way.normalized(), up, wall_top)
+	q.hit_from_inside = false; w.wall = Vector3.ZERO; w.climb = false
+	if wood and _log(t, space, q, w, hub, up): pass
+	elif wall > -1e8 and wall_way != Vector3.ZERO: _wall(t, space, q, w, hub, wall_way.normalized(), up, wall_top)
 	if hits.is_empty(): return false
 	var sum := 0.0; var hit := Vector3.ZERO; var nrm := Vector3.ZERO; var most := 0.0
 	for h in hits:
@@ -47,3 +49,16 @@ static func _wall(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQuery
 	var n: Vector3 = (r.normal as Vector3).slide(up); n = n.normalized() if n.length() > 0.1 else -way
 	if n.dot(way) > -0.2: n = -way
 	w.wall = n * (reach - from.distance_to(r.position)); w.wall_at = r.position; w.wall_on = r.collider if r.collider is DownedLog else null
+## Against a log: feelers from the hub around the front and the back of the tire. What is pressed in deepest pushes straight back at the hub, so a round log lifts the wheel, and the tread pulls it up (truck.gd _shove).
+static func _log(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D, w: Truck.Wheel, hub: Vector3, up: Vector3) -> bool:
+	var most := 0.0; var n := Vector3.ZERO; q.from = hub; q.hit_from_inside = true
+	for s in [1.0, -1.0]:
+		for a in [-60.0, -45.0, -30.0, -15.0, 0.0, 15.0, 30.0]:
+			var way: Vector3 = w.fwd * s * cos(deg_to_rad(a)) + up * sin(deg_to_rad(a)); q.to = hub + way * t.radius; var r := space.intersect_ray(q)
+			if r.is_empty() or r.collider.get_meta("kind", "") != "log": continue
+			var deep: float = t.radius - hub.distance_to(r.position); if r.normal == Vector3.ZERO: way = -up      # the hub itself is in the wood: only up is out
+			n -= way * deep * deep
+			if deep > most: most = deep; w.wall_at = r.position; w.wall_on = r.collider if r.collider is DownedLog else null
+	q.hit_from_inside = false
+	if most < 0.005 or n.length() < 1e-6: return false
+	w.wall = n.normalized() * most; w.climb = true; return true

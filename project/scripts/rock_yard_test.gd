@@ -11,6 +11,9 @@ func run(what: String) -> void:
 	elif what == "moved": await moved(); return
 	elif what == "host" or "." in what: await duo(what)
 	elif what == "probe": await probe()
+	elif what == "logs": await logs()
+	elif what == "onelog": await one_log()
+	elif what == "ledge": await ledge()
 	elif bot.arg("strip") != "": await strip(what)
 	else: await pictures(what)
 	get_tree().quit()
@@ -27,16 +30,16 @@ func timber(k: int, u: float, d: float, up: float, rad: float, long: float, turn
 	put(k, u, d, up, {"k": "log", "t": look, "s": [snappedf(rad, 0.001), long], "root": false, "seed": float(R.randi() % 9999), "x": {"bend": 0.02, "taper": 0.95, "moss": 0.4, "stubs": 0.0, "ends": ["cut", "cut"]}}, Basis(Vector3.UP, PI * 0.5 + turn))
 func tire(k: int, type: String, u: float, d: float, up: float, standing: bool, loose := false, wild := 0.12) -> void:
 	put(k, u, d, up, {"k": "loose" if loose else "tire", "t": type}, Basis(Vector3.UP, R.randf_range(-wild, wild)) * (Basis(Vector3.BACK, R.randf_range(-wild, wild) * 0.6) if standing else Basis(Vector3.BACK, PI * 0.5 + R.randf_range(-wild, wild) * 0.5)))
-const PIT := {17: [0.6, 0.3, "puddle"], 18: [0.95, 0.4, "puddle"], 19: [1.7, 0.55, "puddle_thick"], 22: [0.1, 0.45, "mud"], 23: [0.75, 0.6, "mud"], 28: [0.15, 0.3, "mud"], 29: [0.25, 0.62, "mud"], 30: [0.3, 0.64, "sticky_hard"], 31: [0.95, 0.64, "puddle_thick"]}      # dug out, and mud or water on top of that
+const PIT := {17: [0.6, 0.3, "puddle"], 18: [0.95, 0.4, "puddle"], 19: [1.25, 0.4, "mud"], 22: [0.1, 0.45, "mud"], 23: [0.75, 0.6, "mud"], 28: [0.15, 0.3, "mud"], 29: [0.25, 0.62, "mud"], 30: [0.3, 0.64, "sticky_hard"], 31: [0.95, 0.64, "puddle_thick"], 43: [0.75, 0.6, "mud"], 44: [0.75, 0.6, "mud"], 45: [0.75, 0.6, "mud"]}      # dug out, and mud or water on top of that
 func build() -> void:
-	R.seed = 24; var W: World = main.world; var c := RockYard.MID; P = MapPacks.fresh("Proving ground"); P.id = RockYard.PACK; P.author = "Hollow Ridge"; P.about = "34 rows, 40 to 100 feet long: rocks, ramps, tires, logs and mud, from easy to impossible. It lies on a map of its own."
+	R.seed = 24; var W: World = main.world; var c := RockYard.MID; P = MapPacks.fresh("Proving ground"); P.id = RockYard.PACK; P.author = "Hollow Ridge"; P.about = "47 rows, 40 to 100 feet long: rocks, ramps, tires, logs and mud, from easy to impossible. It lies on a map of its own."
 	flat = World.LEVEL
 	var set_ := func(into: Dictionary, x: int, z: int, v: int) -> void:
 		if v == 0: return
 		var k := Vector2i(x / 16, z / 16); var a: PackedInt32Array = into.get(k, PackedInt32Array())
 		if a.is_empty(): a.resize(256)
 		a[(z % 16) * 16 + x % 16] = v; into[k] = a
-	for z in range(445, 546):
+	for z in range(445, 570):
 		for x in range(464, 572):
 			var wx := x * 2.0 - World.HALF; var wz := z * 2.0 - World.HALF; var down := 0.0; var i := z * World.N + x
 			for k in PIT:
@@ -53,13 +56,14 @@ func build() -> void:
 			var u := -2.5 + (gap * 0.5 if j % 2 else 0.0)
 			while u < 2.6: rock(k, u + R.randf_range(-0.12, 0.12), d + R.randf_range(-0.14, 0.14), 0.0, high * R.randf_range(0.62, 1.0), gap * R.randf_range(0.42, 0.56)); u += gap
 			d += gap * 0.88; j += 1
-	for k in range(2, 9):      # jagged: rows of blocks side by side, tall and low by turns, with a hole behind each row for a wheel to drop into. On the climbs they stick out of the slope
+	for j in 6: for i in 3: var tall: bool = (i + j) % 2 == 0; rock(38, -2.15 + i * 2.1 + (0.35 if j % 2 else -0.3), 1.2 + j * 2.05, 0.0, 2.75 * (R.randf_range(0.9, 1.05) if tall else R.randf_range(0.42, 0.55)), R.randf_range(1.15, 1.35), ["block_a", "block_b", "boulder_c", "boulder_a"])      # as wide as they are high
+	for k in [2, 3, 4, 5, 6, 7, 8, 34, 35]:      # jagged: rows of blocks side by side, tall and low by turns, with a hole behind each row for a wheel to drop into. On the climbs they stick out of the slope
 		var flat_: bool = RockYard.ROWS[k][1] == "blocks"; var high: float = RockYard.ROWS[k][2 if flat_ else 4]; var a := 0.0 if flat_ else deg_to_rad(RockYard.ROWS[k][2]); var step := (1.25 + high * 0.38) * cos(a); var j := 0; var d := 0.8 * cos(a) + (0.0 if flat_ else 0.7)
 		while d < RockYard.LONG * cos(a) - 0.3 + (0.0 if flat_ else 0.5):
 			for i in 5:
 				var u := -2.3 + i * 1.15 + (0.3 if j % 2 else -0.2); var tall: bool = (i + j) % 2 == 0; var up := high * (R.randf_range(1.0, 1.14) if tall else R.randf_range(0.5, 0.66)); rock(k, u + R.randf_range(-0.06, 0.06), d + R.randf_range(-0.1, 0.1), RockYard.level_at(k, d), up / maxf(cos(a), 0.6) if not flat_ else up, R.randf_range(0.6, 0.7), ["block_a", "block_b", "boulder_c"], a * 0.6)
 			d += step; j += 1
-	for k in 5: for q in 10: for s in [-1.0, 1.0]: rock(k, s * 3.35, 0.6 + q * 1.3, 0.0, maxf(float(RockYard.ROWS[k][2]) * 1.15, 0.7), 0.7)
+	for k in [0, 1, 2, 3, 4]: for q in 10: for s in [-1.0, 1.0]: rock(k, s * 3.35, 0.6 + q * 1.3, 0.0, maxf(float(RockYard.ROWS[k][2]) * 1.15, 0.7), 0.7)
 	for q in 16: rock(26, [-0.5, 0.45][q % 2] + R.randf_range(-0.15, 0.15), 1.4 + q * 0.7, 0.05, R.randf_range(0.6, 1.0) * float(RockYard.ROWS[26][2]), R.randf_range(0.42, 0.6))
 	for j in 14: for i in 5: rock(27, -2.2 + i * 1.1 + R.randf_range(-0.25, 0.25), 0.5 + j * 0.85 + R.randf_range(-0.15, 0.15), RockYard.level_at(27, 0.5 + j * 0.85), R.randf_range(0.5, 0.8) if (i + j) % 2 else R.randf_range(0.2, 0.35), R.randf_range(0.42, 0.58), ["block_a", "block_b", "boulder_c", "boulder_a"])
 	for j in 11: for i in 7: tire(14, "car", -2.4 + i * 0.8 + (0.4 if j % 2 else 0.0), 0.5 + j * 1.05, 0.2 - 0.36, true)      # only the tops look out
@@ -79,13 +83,24 @@ func build() -> void:
 			while u < 3.1:
 				var up := R.randf() < 0.4; tire(k, type, u + R.randf_range(-0.12, 0.12), d + R.randf_range(-0.12, 0.12), (-T.radius + R.randf_range(0.1, 0.35) if up else bed + T.width * R.randf_range(0.5, 0.9)), up, false, 0.35); u += gap      # half of them on edge, looking out of the mud
 			d += gap * 0.95; j += 1
-	under.call(17, "mudder", -0.9); under.call(18, "tractor", -1.35); heap.call(17, 24, ["car", "mudder", "mudder"], -0.65); heap.call(18, 28, ["mudder", "tractor", "tractor"], -1.0); heap.call(19, 22, ["tractor", "loader"], -1.7)
-	for j in 9: for i in 5: tire(19, "loader", -2.9 + i * 1.4 + (0.5 if j % 2 else 0.0), 2.2 + j * 1.85, -2.25 + 0.92 - 0.05 + (0.6 if (i * 2 + j) % 5 == 0 else 0.0), true)      # one in five looks out
+	under.call(17, "mudder", -0.9); under.call(18, "tractor", -1.35); heap.call(17, 24, ["car", "mudder", "mudder"], -0.65); heap.call(18, 28, ["mudder", "tractor", "tractor"], -1.0); 
+	for j in 6: for i in 3: tire(19, "loader", -2.5 + i * 2.5 + (0.6 if j % 2 else -0.3) + R.randf_range(-0.2, 0.2), 2.6 + j * 2.75 + R.randf_range(-0.25, 0.25), -1.65 + 0.34 + (0.3 if (i + j) % 3 == 0 else 0.0), false, true, 0.3)      # loose, on their sides, with room between them for a wheel to drop in
 	for j in 11: timber(20, 0, 0.5 + j * 1.05, 0.13 - 0.11, 0.11, 5.6, R.randf_range(-0.06, 0.06), "pine")
 	for j in 9: timber(21, 0, 0.7 + j * 1.25, 0.12, 0.2 + 0.02 * (j % 3), 6.4, (0.5 if j % 2 else -0.5) + R.randf_range(-0.08, 0.08), ["old", "dead", "pine"][j % 3])
 	for j in 13: timber(22, 0, 1.3 + j * 1.35, -0.55 + 0.3 + R.randf_range(-0.04, 0.05), 0.24, 8.0, R.randf_range(-0.14, 0.14), "dead")
 	for j in 10: timber(23, 0, 1.5 + j * 1.75, -1.35 + 0.55 + R.randf_range(-0.05, 0.1), 0.34, 7.6, R.randf_range(-0.18, 0.18), "old")
-	for q in [22, 23]: for d in [0.0, RockYard.PIT_LONG + 1.9]: timber(q, 0, d, 0.0, 0.17, 8.4, 0.0, "pine")
+	for q in [[43, 2.985], [44, 2.45]]:      # both axles drop between two logs at once: a log for every wheelbase, and one in the middle of every second gap
+		var d := 1.6; var j := 0
+		while d < RockYard.PIT_LONG + 0.4: timber(q[0], 0, d, -1.35 + 0.52, 0.34, 7.6, R.randf_range(-0.05, 0.05), "old"); d += float(q[1]) * 0.5 + (0.22 if j % 2 else -0.22); j += 1
+	var step_ := 1.5; for gap in [1.35, 2.2, 1.6, 2.9, 1.3, 1.9, 2.5, 1.4, 1.8]: timber(45, 0, step_, -1.35 + 0.5 + R.randf_range(-0.08, 0.22), R.randf_range(0.26, 0.38), 7.6, R.randf_range(-0.32, 0.32), ["old", "dead"][R.randi() % 2]); step_ += gap; if step_ > RockYard.PIT_LONG + 0.4: break
+	for k in [39, 40]:      # rocks on the side hill
+		for j in 8:
+			for i in 4:
+				var d := 3.2 + j * 1.55; var a := deg_to_rad(RockYard.side_at(k, d)); var along := 0.9 + i * 1.35 + (0.5 if j % 2 else 0.0); var high: float = RockYard.ROWS[k][4] * R.randf_range(0.5, 1.0)
+				rock(k, -3.0 + along * cos(a), d + R.randf_range(-0.15, 0.15), along * sin(a) - 0.05, high, R.randf_range(0.42, 0.55), ["block_a", "block_b", "boulder_c"])
+	for j in 4: for i in 5: rock(46, -2.3 + i * 1.15 + (0.3 if j % 2 else -0.2), 0.9 + j * 1.9, 0.0, 1.5 * (R.randf_range(0.95, 1.1) if (i + j) % 2 == 0 else R.randf_range(0.5, 0.66)), R.randf_range(0.6, 0.7), ["block_a", "block_b", "boulder_c"])
+	for q in [[19.6, 0.3, 0.32], [21.2, 0.28, 0.3], [21.75, 0.3, 0.32], [21.5, 0.84, 0.3]]: timber(46, 0, q[0], q[1], q[2], 5.6, R.randf_range(-0.05, 0.05), "old")
+	for q in [22, 23, 43, 44, 45]: for d in [0.0, RockYard.PIT_LONG + 1.9]: timber(q, 0, d, 0.0, 0.17, 8.4, 0.0, "pine")
 	for j in 10: var many: int = [1, 3, 4, 3, 1][j % 5]; for i in many: timber(24, 0, 0.7 + j * 1.18, 0.12 + i * 0.36, 0.21, 5.6, R.randf_range(-0.05, 0.05), ["old", "dead", "pine"][(i + j) % 3])
 	for i in 5: timber(25, 0, 2.6 + (i % 2) * 0.12, 0.16 + i * 0.36, 0.21, 5.8, R.randf_range(-0.03, 0.03), "old")      # a wall taller than the hood, and heavy logs behind it
 	for i in 4: timber(25, 0, 4.4 + (i % 2) * 0.1, 0.16 + i * 0.36, 0.21, 5.8, R.randf_range(-0.03, 0.03), "dead")
@@ -103,6 +118,7 @@ func check() -> void:
 	ok("the truck stands straight before every row", bad.is_empty(), str(bad)); Y.scores.clear(); Y.to_row(0); Y.drive("yj", false); ok("another truck in the same row", main.truck.id == "yj" and Y.near(main.truck.global_position) == 0 and main.truck.level("tires") == 0)
 	main._key(KEY_4); ok("4: built", main.truck.level("tires") == 3 and Y.built); main._key(KEY_2); ok("2: Cherokee", main.truck.id == "xj"); await wait(60); var r := await go(0, 60.0); ok("driving a row counts", r and Y.scores.has("1|xj|built") and Y.scores["1|xj|built"].made == 1, str(Y.scores)); main._key(KEY_R); await wait(30); ok("R goes back to its start", absf(RockYard.in_row(0, main.truck.global_position).y + 4.6) < 1.0)
 	for q in [32, 33]: await go(q, 60.0); var got: Dictionary = Y.scores.get("%d|xj|built" % (q + 1), {}); ok("row %d says at how many degrees" % (q + 1), got.get("deg", 0.0) > 40.0 and got.get("deg", 0.0) < 74.0 and got.get("how", "") != "", str(got))
+	await one_log("ridgeback", true); ok("a built K10 crawls over logs up to 3 1/2 feet thick and its tires stay out of the wood", _over >= 5 and _deep < 0.13, "%d of 6, %.2f m" % [_over, _deep]); Y.drive("xj", true)
 	Y.go_to(17); ok("going to a row from the page", Y.near(main.truck.global_position) == 17)
 	ok("the sheet says it", "YES" in Y.sheet() and "Boulders, 1 foot" in Y.sheet()); var f := FileAccess.get_file_as_string("user://" + RockYard.SHEET); ok("and it is a file", "Cherokee" in f and "YES" in f); print(Y.sheet()); var m: Menu = main.menu; m.show_dev(); ok("the dev tools have the trucks", m.page == "dev"); m.shut()
 	var was_: Dictionary = JSON.parse_string(before); ok("money and trucks as they were", was_.money == main.save.money and not FileAccess.file_exists(main.path(main.slot)), str(main.save.money)); print("YARD DONE")
@@ -137,9 +153,79 @@ func pictures(dir: String) -> void:
 	var g := y_at(21, -64); await see.call("a_all", Vector3(-52, g + 34, 34), Vector3(24, g, -44), 70.0); await see.call("b_all", Vector3(94, g + 34, -100), Vector3(18, g, -36), 70.0); await see.call("c_middle", Vector3(-30, g + 2.4, -52.5), Vector3(20, g + 1.0, -56), 70.0)
 	for k in ([] if bot.arg("rows") == "0" else range(RockYard.ROWS.size()) if bot.arg("rows") == "" else Array(bot.arg("rows").split(",")).map(func(v): return int(v) - 1)):
 		RockYard.open.drive(["ridgeback", "xj", "yj"][k % 3], true); RockYard.open.to_row(k); await wait(50); var a := RockYard.spot(k, -4.6, -7.0); var b := RockYard.spot(k, 0.0, RockYard.long_of(k) * 0.4); await see.call("row_%02d" % (k + 1), Vector3(a.x, g + 3.6, a.y), Vector3(b.x, g + 0.6, b.y), 62.0)
-	if bot.arg("rows") != "0": for q in [[32, 24.0, 5.0], [33, 24.0, 3.0]]: RockYard.open.to_row(q[0]); var a := RockYard.spot(q[0], 13.0 if q[0] == 32 else -15.0, -14.0); var b := RockYard.spot(q[0], 0.0, 12.0); await see.call("long_%d" % (q[0] + 1), Vector3(a.x, g + 7.0, a.y), Vector3(b.x, g + q[2], b.y), 75.0)
+	if bot.arg("nolong") == "": for q in [[32, 24.0, 5.0], [33, 24.0, 3.0]]: RockYard.open.to_row(q[0]); var a := RockYard.spot(q[0], 13.0 if q[0] == 32 else -15.0, -14.0); var b := RockYard.spot(q[0], 0.0, 12.0); await see.call("long_%d" % (q[0] + 1), Vector3(a.x, g + 7.0, a.y), Vector3(b.x, g + q[2], b.y), 75.0)
 	main.hud.visible = true; main.menu.show_dev(); await see.call("page", Vector3(-20, g + 6.0, -52), Vector3(20, g, -56), 70.0)
 	print("PICTURES DONE")
+## A straight rock ledge, higher and higher: who gets up, and how far does a wheel sink into the face? --yard=ledge [--rigs=]
+func ledge() -> void:
+	await wait(60); var g: float = World.LEVEL; var z0 := 120.0; var sizes := [0.3, 0.45, 0.6, 0.76, 0.92, 1.07, 1.22, 1.52]
+	for i in sizes.size():
+		var b: StaticBody3D = main.obstacles._solid_body("rock", Vector3(-70.0 + i * 20.0, g, z0)); var c := ConvexPolygonShape3D.new(); var pts := PackedVector3Array(); for x in [-4.0, 4.0]: for q in [[-0.5, 0.0], [float(sizes[i]), -0.1], [float(sizes[i]), -14.0], [-0.5, -14.0]]: pts.append(Vector3(x, q[0], q[1]))
+		c.points = pts; World.solid(b, c); main.add_child(b); main.obstacles.mark(b.position, 9.0)
+	for all in [true, false]:
+		for id in (["ridgeback", "xj", "yj"] if bot.arg("rigs") == "" else Array(bot.arg("rigs").split(","))):
+			for pace in [1.2, 3.0]:
+				var line := "%-9s %s %.1f:" % [RockYard.name_of(id), "built" if all else "stock", pace]
+				for i in sizes.size():
+					RockYard.open.drive(id, all); var x := -70.0 + i * 20.0; RockYard.open._put(x, z0 + 7.0, 0.0); await wait(60); var t: Truck = main.truck; t.mode = 2; var clock := 0.0; var deep := 0.0; var hung := 0.0; var high: float = sizes[i]
+					while clock < 14.0 and t.global_position.z > z0 - 6.0 and t.global_basis.y.y > 0.2:
+						clock += 1.0 / 120.0; t.brake = 0.0; var loc := t.global_transform.affine_inverse() * Vector3(x, t.global_position.y, t.global_position.z - 5.0); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1); t.crawl = pace if pace < 2.0 else 0.0; t.throttle = 0.6 if pace < 2.0 else clampf((pace - t.speed()) * 0.6, 0.0, 1.0); var now := 0.0
+						for w in t.wheels:
+							var hub: Vector3 = t.global_transform * w.hard - t.global_basis.y * w.length; var y := hub.y - g; var z := hub.z - z0 + 0.1      # the block is everything below high and behind 0
+							now = maxf(now, minf(t.radius - z, t.radius + high - y) if y < high or z < 0.0 else t.radius - Vector2(z, y - high).length())
+						deep = maxf(deep, now); if now > 0.12: hung += 1.0 / 120.0
+						await get_tree().physics_frame
+					idle(); t.crawl = 0.0; line += "  %.1fft %s %.2f/%.1f" % [high / 0.305, "up" if t.global_position.z <= z0 - 6.0 else "FLIP" if t.global_basis.y.y <= 0.2 else "no", deep, hung]
+				print("ONE ", line)
+	print("ONE DONE")
+## One log on level ground, thicker and thicker: who gets over, and does the wheel stay out of the wood? --yard=onelog [--rigs=]
+var _deep := 0.0; var _over := 0
+func one_log(only := "", quick := false) -> void:
+	await wait(60); var g: float = World.LEVEL; var z0 := 120.0; var sizes := [0.15, 0.25, 0.35, 0.45, 0.55, 0.65]
+	for i in sizes.size():
+		var r: float = sizes[i]; var b: StaticBody3D = main.obstacles._solid_body("log", Vector3(-60.0 + i * 20.0, g + r * 0.9, z0)); var c := ConvexPolygonShape3D.new(); var pts := PackedVector3Array(); for a in 14: for x in [-4.0, 4.0]: pts.append(Vector3(x, sin(a * TAU / 14) * r, cos(a * TAU / 14) * r))
+		c.points = pts; World.solid(b, c); main.add_child(b); main.obstacles.mark(b.position, 6.0)
+	for all in ([true] if quick else [true, false]):
+		for id in (["ridgeback", "xj", "yj"] if bot.arg("rigs") == "" and only == "" else [only] if only != "" else Array(bot.arg("rigs").split(","))):
+			for pace in ([1.2] if quick else [1.2, 3.0, 7.0] if bot.arg("pace") == "" else [float(bot.arg("pace"))]):
+				var line := "%-9s %s %.1f:" % [RockYard.name_of(id), "built" if all else "stock", pace]
+				for i in sizes.size():
+					RockYard.open.drive(id, all); var x := -60.0 + i * 20.0; RockYard.open._put(x, z0 + 9.0, 0.0); await wait(60); var t: Truck = main.truck; t.mode = 2; var clock := 0.0; var deep := 0.0; var hung := 0.0
+					while clock < 14.0 and t.global_position.z > z0 - 4.0 and t.global_basis.y.y > 0.2:
+						clock += 1.0 / 120.0; t.brake = 0.0; var loc := t.global_transform.affine_inverse() * Vector3(x, t.global_position.y, t.global_position.z - 5.0); t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1); t.crawl = pace if pace < 2.0 else 0.0; t.throttle = 0.6 if pace < 2.0 else clampf((pace - t.speed()) * 0.6, 0.0, 1.0); var now := 0.0
+						for w in t.wheels: var hub: Vector3 = t.global_transform * w.hard - t.global_basis.y * w.length; now = maxf(now, t.radius + float(sizes[i]) - Vector2(hub.y - g - float(sizes[i]) * 0.9, hub.z - z0).length())
+						deep = maxf(deep, now); if now > 0.1: hung += 1.0 / 120.0
+						await get_tree().physics_frame
+					idle(); t.crawl = 0.0; _over += int(t.global_position.z <= z0 - 4.0); _deep = maxf(_deep, deep); line += "  %d ft %s %.2f/%.1fs" % [roundi(float(sizes[i]) * 2.0 / 0.305), "over" if t.global_position.z <= z0 - 4.0 else "FLIP" if t.global_basis.y.y <= 0.2 else "NO %.1f" % (t.global_position.z - z0), deep, hung]
+				print("ONE ", line)
+	print("ONE DONE")
+## Do tires go over logs, or through them? How deep the rim of a wheel gets into the wood, over the log rows at three speeds: --yard=logs [--rows=] [--rigs=] [--dbg=1]
+func logs() -> void:
+	await wait(60); var all := []      # every fixed log: [one end, other end, how thick]
+	for o in main.packs.things.values(): if o.k == "log": var b := Basis(Quaternion(o.q[0], o.q[1], o.q[2], o.q[3])); var c := Vector3(o.at[0], o.at[1] + main.packs.top(o.at[0], o.at[2]), o.at[2]); all.append([c - b.z * o.s[1] * 0.5, c + b.z * o.s[1] * 0.5, o.s[0]])
+	var t: Truck = main.truck; var Y := RockYard.open; print("LOGS ", all.size()); var worst := 0.0; var bad := 0; var flat_ := World.LEVEL
+	for id in (["ridgeback", "xj", "yj"] if bot.arg("rigs") == "" else Array(bot.arg("rigs").split(","))):
+		for k in ([20, 21, 22, 23, 24, 25] if bot.arg("rows") == "" else Array(bot.arg("rows").split(",")).map(func(v): return int(v) - 1)):
+			for pace in [1.2, 3.5, 8.0]:
+				Y.drive(id, bot.arg("stock") == ""); Y.to_row(k); await wait(70); t = main.truck; t.mode = 2; var deep := 0.0; var long := 0.0; var most := 0.0; var where := ""; var last := -9.0; var clock := 0.0; var hung := 0.0; var pushed := 0.0
+				var mine := all.filter(func(l): var q := RockYard.in_row(k, (l[0] + l[1]) * 0.5); return absf(q.x) < 5.0 and q.y > -2.0 and q.y < 24.0)
+				while clock < 25.0:
+					clock += 1.0 / 120.0; var q := RockYard.in_row(k, t.global_position); if q.y > RockYard.goal(k) - 1.0 or t.global_basis.y.y < 0.2: break
+					var aim := RockYard.spot(k, 0.0, q.y + 5.0); var loc := t.global_transform.affine_inverse() * Vector3(aim.x, t.global_position.y, aim.y); t.brake = 0.0; t.steer_in = clampf(atan2(-loc.x, -loc.z) * 2.2, -1, 1); t.crawl = pace if pace < 3.0 else 0.0; t.throttle = 0.6 if pace < 3.0 else clampf((pace - t.speed()) * 0.6, 0.0, 1.0); deep = 0.0; var who := ""
+					for i in 4:
+						var w: Truck.Wheel = t.wheels[i]; var up := t.global_basis.y; var hub: Vector3 = t.global_transform * w.hard - up * w.length; var fwd := -t.global_basis.rotated(up, w.steer).z; var side := fwd.cross(up)
+						for l in mine:
+							var near_ := Geometry3D.get_closest_point_to_segment(hub, l[0], l[1]); if near_.distance_to(hub) > t.radius + 0.6: continue
+							for a in 24:
+								var p := hub + (fwd * cos(a * TAU / 24.0) + up * sin(a * TAU / 24.0)) * t.radius
+								for z in [-0.11, 0.0, 0.11]: var pt: Vector3 = p + side * z; var into: float = l[2] - Geometry3D.get_closest_point_to_segment(pt, l[0], l[1]).distance_to(pt); if into > deep: deep = into; who = "wheel %d d %.2f v %.1f len %.2f a %d load %d ground %s wall %.2f rim %.2f log %.2f" % [i, q.y, t.speed(), w.length, a * 15, roundi(w.load), w.grounded, w.wall.length(), (pt - hub).dot(up), l[2]]
+					if deep > 0.1: long += 1.0 / 120.0; if t.speed() < 0.15: hung += 1.0 / 120.0
+					if deep > most: most = deep; where = who
+					if bot.arg("dbg") == "2" and int(clock * 120.0) % 60 == 0: print("  T %.1f d %.2f y %.2f v %.2f nose %.0f gas %.2f gear %d" % [clock, q.y, t.global_position.y - flat_, t.speed(), rad_to_deg(asin(-t.global_basis.z.y)), t.crawl_gas, t.gear], t.wheels.map(func(w): return "len %.2f load %d press %d n(%.1f %.1f) mu %.2f spin %.1f thick %.2f" % [w.length, w.load, w.press, w.normal.dot(w.fwd), w.normal.y, w.mu, w.spin * t.radius, w.thick]), " bodies ", t.get_colliding_bodies().map(func(b): return b.get_meta("kind", b.name)))
+					if bot.arg("dbg") != "" and deep > 0.1 and int(clock * 120.0) % 6 == 0: print("   %.2f  %.3f  %s" % [clock, deep, who])
+					await get_tree().physics_frame
+				idle(); t.crawl = 0.0; worst = maxf(worst, most); bad += int(most > 0.12); print("LOG row %d %-9s at %.1f: deepest %.2f m, %.1f s deeper than 10 cm, %.1f s of it hung, took %.0f s   %s" % [k + 1, RockYard.name_of(id), pace, most, long, hung, clock, where])
+	print("LOGS DONE worst %.2f, %d too deep" % [worst, bad])
 ## How high it really is, every 30 cm along both wheel tracks, in centimetres.
 func probe() -> void:
 	await wait(60); var sp: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
