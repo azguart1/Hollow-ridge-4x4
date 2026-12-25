@@ -55,7 +55,7 @@ func _halt() -> void: main.truck.throttle = 0.0; main.truck.brake = 0.0; main.tr
 func penned() -> void:
 	ed.plan.take(FileAccess.get_file_as_string(main.world.folder + "/main_roads.json")); ed._back_to(ed.plan.state()); ed.undo_.clear(); var P := ed.plan; var pen: TrailPen = main.pen; var m: Menu = main.menu; m._go(); main.bot.active = true; var n := P.lines.size(); await frames(3)
 	var o := Vector2(-300, 420); main.look.jump(o.x, o.y); await _phys(200)
-	o = Vector2(main.truck.global_position.x, main.truck.global_position.z); main._key(KEY_P); ok("P starts a trail", pen.on() and P.lines.size() == n + 1); var way := [o + Vector2(40, 0), o + Vector2(80, 30), o + Vector2(80, 80), o + Vector2(30, 110)]
+	o = Vector2(main.truck.global_position.x, main.truck.global_position.z); main._key(KEY_P); ok("P starts a trail", pen.on() and P.lines.size() == n + 1); var way := [o + Vector2(40, -8), o + Vector2(80, 24), o + Vector2(80, 80), o + Vector2(30, 110)]
 	for q in way: var there := await _to(q); if not there: ok("drove there", false, str(q))
 	await _halt(); var before := pen._long(); ok("the trail follows the truck", before > 120.0 and before < 320.0, "%.0f m, %d points" % [before, pen.line.points.size()]); var at_ := main.truck.global_position as Vector3
 	main._key(KEY_R); await _phys(120)
