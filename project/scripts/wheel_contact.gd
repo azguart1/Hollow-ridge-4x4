@@ -10,11 +10,11 @@ const RISE := 3.0              # the wheel follows an edge at this speed instead
 
 ## Fills in w.length, hit, normal, on, kind, grounded and wall. Returns true when it found something.
 static func feel(t: Truck, space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D, w: Truck.Wheel, top: Vector3, fwd: Vector3, up: Vector3, dt: float) -> bool:
-	var R := t.radius; var side := fwd.cross(up); var best := t.travel + 0.001; var hits := []; var wall := -1e9; var wall_way := Vector3.ZERO; var wall_top := 0.0; var wood := false
+	var R := t.radius; var side := fwd.cross(up); var best := w.reach + 0.001; var hits := []; var wall := -1e9; var wall_way := Vector3.ZERO; var wall_top := 0.0; var wood := false
 	var hub := top - up * w.length; q.hit_from_inside = true
 	for k in FEEL.size():
 		var off: float = FEEL[k][0] * R; var rise := R * sqrt(1.0 - FEEL[k][0] * FEEL[k][0]); var out: Vector3 = fwd * off + side * FEEL[k][1]
-		q.from = top + out + up * 0.35; q.to = top + out - up * (t.travel + rise)
+		q.from = top + out + up * 0.35; q.to = top + out - up * (w.reach + rise)
 		var r := space.intersect_ray(q)
 		if r.is_empty(): continue
 		var inside: bool = r.normal == Vector3.ZERO; var soft: bool = r.collider.has_meta("soft"); var high: float = (r.position - hub).dot(up) - (w.give + 0.14 if soft else 0.0)      # a wheel presses its way onto rubber

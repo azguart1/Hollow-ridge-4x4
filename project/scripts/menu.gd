@@ -71,7 +71,7 @@ func _go() -> void:
 	page = ""
 	if holder: holder.queue_free(); holder = null
 	main.play()
-	if main.world.flat: main.hud.toast("The proving ground", "F9: pick a truck or a row    1 2 3: truck    4: built or stock    R: start the row again", 9.0)
+	if main.world.flat: main.hud.toast("The proving ground", "F9: pick a truck or a row    1 2 3: truck    4: built or stock    5: see-through body    R: start the row again", 9.0)
 	elif main.world.bare: main.hud.toast("The big map", "Your test truck: the K10 with every upgrade. %s: draw a trail by driving it    Tab: fly and draw" % main.say("P", "D-pad left"), 7.0)
 	elif main.world.big and main.save.found.is_empty(): main.hud.toast("The big map", "Everything is further apart here. The map (%s) shows the roads and what is going on" % main.say("M", "Back"), 7.0)
 	elif main.save.trails.is_empty() and not main.world.big: main.hud.toast("Welcome to Hollow Ridge", "Go anywhere. The map (%s) shows what is going on and what it pays" % main.say("M", "Back"), 7.0)

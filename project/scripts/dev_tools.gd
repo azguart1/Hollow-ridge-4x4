@@ -17,7 +17,7 @@ static func show(m: Menu) -> void:
 			for all in [true, false]:
 				var g := HBoxContainer.new(); g.add_theme_constant_override("separation", 6); v.add_child(g); m._label(g, "Built" if all else "Stock", 17).custom_minimum_size.x = 60
 				for q in RockYard.TRUCKS: var b := m._btn(g, q[1], func(): Y.drive(q[0], all); m.shut(), not (save.truck == q[0] and Y.built == all)); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.add_theme_font_size_override("font_size", 18)
-			m._label(v, "Keys 1, 2, 3 change the truck, 4 built or stock, R starts the row again", 15, Color(0.75, 0.85, 0.65))
+			m._label(v, "Keys 1, 2, 3 change the truck, 4 built or stock, 5 see-through body, R starts the row again", 15, Color(0.75, 0.85, 0.65))
 			m._label(v, "Go to row", 17); var rows := GridContainer.new(); rows.columns = 10; rows.add_theme_constant_override("h_separation", 5); rows.add_theme_constant_override("v_separation", 5); v.add_child(rows)
 			for k in RockYard.ROWS.size():
 				var b := m._btn(rows, str(k + 1), func(): Y.go_to(k); m.shut()); b.tooltip_text = RockYard.ROWS[k][0]; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.add_theme_font_size_override("font_size", 16)

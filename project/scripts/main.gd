@@ -74,7 +74,7 @@ func _ready() -> void:
 	obstacles = Obstacles.new(); obstacles.main = self; obstacles.read()
 	if _first and (TestDriver.option("bigmap") + TestDriver.option("bigroads") + TestDriver.option("bigworldpics") != "" or TestDriver.option("worldlook") == "big" or BigLook.OWN) and World.map_folder == "": World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP
 	if _first and (TestDriver.option("trails2") + TestDriver.option("trails3") + TestDriver.option("wild") != "" or TestDriver.option("bigplay") not in ["", "join", "hostsmall", "normal"]): World.map_folder = TestDriver.option("map") if TestDriver.option("map") != "" else BigWorld.MAP; World.drawing = false
-	if _first and not TestDriver.option("yard") in ["", "moved"] and TestDriver.option("from") != "normal": World.map_folder = RockYard.MAP
+	if _first and (TestDriver.option("leaf") != "" or not TestDriver.option("yard") in ["", "moved"]) and TestDriver.option("from") != "normal": World.map_folder = RockYard.MAP
 	_first = false; world = World.new(); JobLibrary.use()
 	if World.map_folder == RockYard.MAP: world.flat = true; obstacles.forget()
 	elif World.map_folder != "":
@@ -570,6 +570,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if net.haul.seat and k in [KEY_TAB, KEY_T, KEY_L, KEY_X, KEY_G, KEY_J, KEY_K, KEY_N, KEY_LAUNCH0, KEY_F]: hud.toast("You are on the trailer", "Get off first with %s" % say("E", "B")); return
 	if RockYard.open and state == "play":
 		if k == KEY_R and RockYard.open.again(): return
+		if k == KEY_5: RockYard.open.glassy(); return
 		if k in [KEY_1, KEY_2, KEY_3]: RockYard.open.drive(RockYard.TRUCKS[k - KEY_1][0], RockYard.open.built); return
 		if k == KEY_4: RockYard.open.drive(save.truck, not RockYard.open.built); return
 	if net.haul.seat and k == KEY_R:

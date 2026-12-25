@@ -112,6 +112,7 @@ func _ready() -> void:
 		var pl := PlantsTest.new(); pl.main = main; pl.bot = self; add_child(pl); set_physics_process(false); pl.run.call_deferred(arg("plants"))
 	if arg("settle") != "": _settle.call_deferred()
 	if arg("yard") != "": var ry := RockYardTest.new(); ry.main = main; ry.bot = self; add_child(ry); set_physics_process(false); ry.run.call_deferred(arg("yard"))      # the proving ground
+	if arg("leaf") != "": var lt := LeafTest.new(); lt.main = main; lt.bot = self; add_child(lt); set_physics_process(false); lt.run.call_deferred(arg("leaf"))      # leaf springs and solid axles
 	if arg("dev") != "" or arg("devpics") != "":
 		var dt_ := DevTest.new(); dt_.main = main; dt_.bot = self; add_child(dt_); set_physics_process(false); dt_.run.call_deferred(); return
 	if arg("looks") != "": var lt := LooksTest.new(); lt.main = main; add_child(lt); set_physics_process(false); lt.run.call_deferred()      # places, trailers and trucks: only their looks changed

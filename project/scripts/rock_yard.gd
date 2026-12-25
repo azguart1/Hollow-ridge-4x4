@@ -130,6 +130,8 @@ func near(p: Vector3) -> int:
 func to_row(k: int) -> void:
 	var p := spot(k, 0.0, -4.6); row = -1; _put(p.x, p.y, yaw_of(k))
 	if not main.net.on: main.obstacles.scatter_logs(main.obstacles.round_)      # tires and logs that were pushed away go back
+var glass_on := false
+func glassy() -> void: glass_on = not glass_on; main.truck.see_through(glass_on); main.hud.toast("See-through body" if glass_on else "Normal body", "Press 5 again to switch back" if glass_on else "", 3.0)
 func go_to(k: int) -> void:      # from the page
 	if row >= 0: _end(false)
 	to_row(k); main.hud.toast("Row %d: %s" % [k + 1, ROWS[k][0]], MARK[ROWS[k][3]], 4.0)

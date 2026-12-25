@@ -27,7 +27,12 @@ var _gain := 0.0                # smoothed acceleration along the truck
 var _was_fwd := 0.0
 
 class Wheel:
-	var hard: Vector3      # where the spring starts, on the frame
+	var hard: Vector3      # where the spring starts, on the frame. It moves a little with the axle: see _hang
+	var home: Vector3      # where it is when the truck just stands there
+	var rate := 0.0        # how fast it moves up, metres a second
+	var reach := 0.5       # how far it can hang down now: the other end of a solid axle, pushed up, pushes this one down
+	var back := 0.0        # flat springs are longer and set the axle back a little. Only drawn: in the forces it took away the push a tire needs to climb a log
+	func hub() -> Vector3: return hard - Vector3.UP * length + Vector3(0, 0, back)
 	var front: bool
 	var spin := 0.0        # wheel speed, rad/s
 	var angle := 0.0
@@ -39,6 +44,7 @@ class Wheel:
 	var normal := Vector3.UP
 	var hold := Vector2.ZERO
 	var slip := 0.0
+	var drive := 0.0       # how hard it pushes the truck along, newtons
 	var mu := 1.0
 	var drag := 0.0
 	var node: Node3D
@@ -112,7 +118,14 @@ var steer_now := 0.0
 var winch_on := false
 var winch_point := Vector3.ZERO
 var body_node: Node3D
-var axles: Array = []         # solid axles that follow the wheels (K10 and Jeeps)
+var axles: Array = []         # solid axles, one piece from wheel to wheel, on two packs of leaf springs each (leafs.gd)
+var leafs: Leafs
+var wrap := [0.0, 0.0]        # how far each axle turns in its springs when it pulls
+var xray := false             # the body as glass, to see it all work
+## How stiff an axle is against leaning, compared to the wheels that each hung by themselves until 0.34. Leafs sit well inside the wheels, so they give way more easily when only one side goes up. More leafs and longer shackles with every lift.
+const FLEX := [0.68, 0.55, 0.42, 0.3]
+var tilt_k := 0.0             # that, in newtons per metre
+var steady_k := 0.0           # when both axles lean the same way it is the body that leans, as on a side hill: then the frame and the shackles hold it as firmly as before. Crossed up, one axle this way and one that way, it stays soft
 var lamps: Array = []
 var lights_on := false
 var move_to = null           # applied on the next physics step, so a teleport always sticks
@@ -155,6 +168,7 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 	var long: float = spec.get("travel", 0.5); travel = long + 0.07 * level("lift")
 	spring = mass * 9.81 / 4.0 / (travel * 0.42)
 	damper = 2.0 * 0.42 * sqrt(spring * mass / 4.0)
+	tilt_k = spring * 1.44 * float(spec.get("flex", 1.0)) * FLEX[mini(level("lift"), 3)]; steady_k = maxf(spring * 1.44 - tilt_k, 0.0) * 1.3
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = balance()
 	inertia = spec.spin * mass
@@ -168,13 +182,14 @@ func setup(w, truck_id: String, upgrades: Dictionary, color: Color, dmg: float) 
 		var wh := Wheel.new()
 		wh.front = i < 2
 		var side := -1.0 if i % 2 == 0 else 1.0
-		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base)
+		wh.hard = Vector3(side * spec.track * 0.5, hard_y, (-0.5 if wh.front else 0.5) * spec.base); wh.home = wh.hard; wh.reach = travel
 		wh.node = VehicleKit.wheel(spec, side, radius, level("tires")) if kit else TruckGlb.wheel(spec, i, radius) if spec.has("model") else VehicleKit.wheel(TruckModel.kit(spec), side, radius, level("tires"))
 		add_child(wh.node)
 		wh.length = travel * 0.6
 		wheels.append(wh)
 	for s in (TruckGlb.hull(spec) if spec.has("model") or kit else TruckModel.hull(spec)):
 		add_child(s)
+	leafs = Leafs.new(); add_child(leafs); leafs.build(self); _see_through()
 	# solid sides for the wheels, only while lying down: that is what keeps a rolled truck rolled
 	tipped = false; sides.clear()
 	for wh in wheels:
@@ -405,14 +420,14 @@ func _springs(dt: float, b: Basis) -> void:
 		var top := global_transform * w.hard
 		var steer_basis := b.rotated(b.y, w.steer)
 		var fwd := -steer_basis.z
-		var more: float = world.world.mud.thick(top.x, top.z) if world else 0.0; var best := travel + 0.001 + more      # the hard floor lies this much lower under mud, and the feelers have to reach it
+		var more: float = world.world.mud.thick(top.x, top.z) if world else 0.0; w.reach = _reach(w); var best := w.reach + 0.001 + more      # the hard floor lies this much lower under mud, and the feelers have to reach it
 		w.grounded = false; w.on = null; w.kind = ""; w.soft = null; w.fwd = fwd; w.wall = Vector3.ZERO; w.climb = false; w.press = 0.0
 		# five feelers around the tread, so the wheel climbs over rocks instead of falling between them
 		for k in 0 if rough else 5:
 			var off := (k - 2) * 0.36 * radius
 			var rise := sqrt(radius * radius - off * off)
 			q.from = top + fwd * off + b.y * 0.35
-			q.to = top + fwd * off - b.y * (travel + rise + more)
+			q.to = top + fwd * off - b.y * (w.reach + rise + more)
 			var r := space.intersect_ray(q)
 			if r:
 				var len_c: float = (q.from - r.position).length() - 0.35 - rise
@@ -424,7 +439,7 @@ func _springs(dt: float, b: Basis) -> void:
 		else: w.give = 0.0
 		if w.wall != Vector3.ZERO: _shove(w)
 		if w.grounded and w.on == null and w.soft == null and world: best = world.world.mud.under(self, w, best, dt)      # mud holds the wheel up
-		if best > travel + 0.001: w.grounded = false      # above the mud
+		if best > w.reach + 0.001: w.grounded = false      # above the mud
 		if w.grounded:
 			w.length = maxf(best, -0.05)
 			var center := top - b.y * w.length
@@ -432,8 +447,8 @@ func _springs(dt: float, b: Basis) -> void:
 			if nrm.dot(b.y) < 0.25:
 				nrm = (nrm + b.y).normalized()
 			w.normal = nrm
-			var squash := travel - w.length
-			var f := spring * squash + damper * clampf((old - w.length) / dt, -5.0, 5.0)
+			w.rate = lerpf(w.rate, clampf((old - w.length) / dt, -5.0, 5.0), 0.3)
+			var f := _leaf_push(w) + _rub(w) + damper * clampf((old - w.length) / dt, -5.0, 5.0)
 			if w.length < 0.08:
 				f += (0.08 - w.length) * spring * 7.0
 				if w.kind == "log" and best < -0.05: f += (-0.05 - best) * spring * 14.0      # out of travel: the body goes up, the wheel does not go into the wood
@@ -446,16 +461,38 @@ func _springs(dt: float, b: Basis) -> void:
 			w.mu = g[0] * (1.0 + 0.13 * level("tires")); w.drag = g[1] * (1.0 - 0.15 * level("tires"))
 			if world and w.soft == null: world.world.mud.grip(self, w, dt)      # mud, wet ground and clogged tread
 		else:
-			w.length = move_toward(w.length, travel, dt * 3.5); w.load = 0.0
+			w.rate = 0.0; w.length = move_toward(w.length, w.reach, dt * 3.5); w.load = 0.0
 	if decked > 0: under /= decked
-	# anti-roll: helps it stay on its feet
-	for a in [0, 2]:
-		var l := wheels[a]; var r := wheels[a + 1]
-		if l.grounded and r.grounded:
-			var f := (r.length - l.length) * spring * 0.22
-			apply_force(b.y * f, global_transform * l.hard - global_position)
-			apply_force(-b.y * f, global_transform * r.hard - global_position)
 	for w in wheels: if w.climb and w.press > 0.0: _both(w)
+	_hang()
+
+func other(w: Wheel) -> Wheel: var i := wheels.find(w); return wheels[i ^ 1]
+## A solid axle on two springs. x is how far down this wheel is, y the one at the other end. The springs carry their share by where they are clamped, so pushing one end up presses the other end down.
+func _leaf_push(w: Wheel) -> float:
+	var o := other(w); var y := o.length if o.grounded else _balance(w.length); var f := spring * (travel - (w.length + y) * 0.5) - tilt_k * (w.length - y) * 0.5; var lean := _both_lean()
+	var alone := lerpf(f if not o.grounded else spring * (travel - (w.length + _balance(w.length)) * 0.5) - tilt_k * (w.length - _balance(w.length)) * 0.5, spring * (travel - w.length), clampf(absf(lean) / 0.08, 0.0, 1.0))      # the uphill wheel is in the air or carries nothing: the downhill one holds the body up as firmly as before
+	if not o.grounded: return alone
+	return lerpf(alone, f - steady_k * lean * (1.0 if wheels.find(w) % 2 == 0 else -1.0), clampf(o.load / (mass * 0.6), 0.0, 1.0))
+## The leafs of a pack lie on each other and rub. That takes the wobble out of an axle that leans, and lets a parked truck sit still.
+func _rub(w: Wheel) -> float: var o := other(w); return clampf((w.rate - o.rate) * 0.5 * spring * 0.09, -mass * 0.35, mass * 0.35) if o.grounded else 0.0
+func _both_lean() -> float: var a := (wheels[0].length - wheels[1].length) * 0.5; var b := (wheels[2].length - wheels[3].length) * 0.5; return signf(a) * minf(absf(a), absf(b)) if a * b > 0.0 else 0.0
+## Where the other end comes to rest when nothing holds it up.
+func _balance(x: float) -> float: return clampf((2.0 * spring * travel - x * (spring - tilt_k)) / (spring + tilt_k), 0.0, travel * 1.45)
+func _reach(w: Wheel) -> float: var o := other(w); return maxf(_balance(o.length), travel) if o.grounded else travel
+## How far an axle leans in the frame.
+func lean_of(k: int) -> float: return atan2(wheels[k * 2].length - wheels[k * 2 + 1].length, spec.track)
+## The axle is one piece: when it leans, its wheels come in a little, and flat springs push it back.
+func _hang() -> void:
+	for k in 2:
+		var l := wheels[k * 2]; var r := wheels[k * 2 + 1]; var a := lean_of(k); var z := Leafs.shift(self, (l.length + r.length) * 0.5); var c := cos(a)
+		for w: Wheel in [l, r]: w.hard.x = w.home.x * c; w.back = z
+static var _glass: StandardMaterial3D
+static func glass() -> StandardMaterial3D:
+	if _glass == null: _glass = StandardMaterial3D.new(); _glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; _glass.albedo_color = Color(0.62, 0.82, 1.0, 0.13); _glass.roughness = 0.1; _glass.metallic_specular = 0.7; _glass.rim_enabled = true; _glass.rim = 1.0; _glass.rim_tint = 0.2
+	return _glass
+func see_through(yes: bool) -> void: xray = yes; _see_through()
+func _see_through() -> void:
+	if body_node: for m in body_node.find_children("*", "MeshInstance3D", true, false): m.material_override = glass() if xray else null
 
 ## A tire pressed against something too tall pushes back like a stiff spring.
 func _shove(w: Wheel) -> void:
@@ -480,7 +517,7 @@ func _both(w: Wheel) -> void:
 
 func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	var inert := 1.4 * (radius / 0.44) * (radius / 0.44) * (mass / 2100.0) * 1.6
-	w.steer = steer_now if w.front else 0.0
+	w.steer = steer_now if w.front else 0.0; w.drive = 0.0
 	if not w.grounded:
 		w.spin += t * dt / inert
 		w.spin = move_toward(w.spin, 0.0, (bt + 25.0) * dt / inert)
@@ -520,6 +557,7 @@ func _tire(w: Wheel, t: float, bt: float, dt: float, b: Basis) -> void:
 	if w.thick > 0.0: f += Vector2(-clampf(vx / w.yields, -1.0, 1.0) * w.thick, w.pull * clampf(absf(vx), 0.0, 1.0)) * w.load      # plowing through mud
 	# at speed the sideways grip pulls a bit higher up, so a hard swerve slides before it rolls. At a crawl nothing changes
 	var high := maxf(0.0, (global_basis * center_of_mass - rel).dot(b.y)) * 0.4 * planted() * clampf((linear_velocity.length() - 3.0) / 7.0, 0.0, 1.0)
+	w.drive = f.x
 	apply_force(fwd * f.x, rel); apply_force(side * f.y, rel + b.y * high)
 	if w.on: w.on.apply_force(-(fwd * f.x + side * f.y), w.hit - w.on.global_position)
 
@@ -548,18 +586,22 @@ func _winch(_dt: float) -> void:
 		apply_force(d.normalized() * pull, from - global_position)
 
 func _process(dt: float) -> void:
+	if freeze: _hang()
 	for w in wheels:
 		# the tire flattens a little under its load, more on an edge
 		var flat := clampf(w.load / (mass * 9.81) * (0.17 if w.kind != "" else 0.09), 0.0, 0.15) if w.grounded else 0.0
 		w.flat = lerpf(w.flat, flat, 1.0 - exp(-dt * 14.0))
-		w.node.position = w.hard - Vector3.UP * (w.length + w.flat * radius)
+		w.node.position = w.hub() - Vector3.UP * w.flat * radius
 		# squashed toward whatever it presses on, bulging out at the sides
-		var turn := Basis(Vector3.UP, w.steer); var push: Vector3 = (global_basis * turn).inverse() * w.normal if w.grounded else Vector3.UP; w.lean = lerp_angle(w.lean, clampf(atan2(push.z, push.y), -1.3, 1.3), 1.0 - exp(-dt * 12.0)); var tip := Basis(Vector3.RIGHT, w.lean)
+		var turn := Basis(Vector3.BACK, lean_of(0 if w.front else 1)) * Basis(Vector3.UP, w.steer); var push: Vector3 = (global_basis * turn).inverse() * w.normal if w.grounded else Vector3.UP; w.lean = lerp_angle(w.lean, clampf(atan2(push.z, push.y), -1.3, 1.3), 1.0 - exp(-dt * 12.0)); var tip := Basis(Vector3.RIGHT, w.lean)
 		w.node.basis = turn * tip * Basis.from_scale(Vector3(1.0 + w.flat * 1.1, 1.0 - w.flat, 1.0 + w.flat * 0.25)) * tip.inverse()
 		w.node.get_child(0).rotation.x = -w.angle
 	for k in axles.size():
 		var l := wheels[k * 2].node.position; var r := wheels[k * 2 + 1].node.position
 		axles[k].position = (l + r) * 0.5; axles[k].rotation.z = atan2(r.y - l.y, r.x - l.x)
+		var pull := 0.0; for w: Wheel in [wheels[k * 2], wheels[k * 2 + 1]]: pull += w.drive * radius
+		wrap[k] = lerpf(wrap[k], clampf(pull / (mass * 9.81 * radius) * 0.22, -0.13, 0.13), 1.0 - exp(-dt * 9.0)); axles[k].rotation.x = wrap[k]
+	if leafs: leafs.hang()
 	if body_node:
 		var shake := sin(Time.get_ticks_msec() * 0.06) * 0.0012 * (0.0 if stalled() else 1.0)
 		body_node.position.y = shake + spec.get("sits", 0.0)      # `sits` moves only what you see

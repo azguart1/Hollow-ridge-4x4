@@ -483,9 +483,6 @@ static func _axle(p: Dictionary, k: Dictionary, s: Dictionary, front: bool, m: D
 	B.tube("dark", [Vector3(-h, 0, 0), Vector3(h, 0, 0)], 0.045, 10); B.lathe("iron", [Vector2(0, -0.17), Vector2(0.08, -0.16), Vector2(0.15, -0.08), Vector2(0.165, 0.0), Vector2(0.15, 0.08), Vector2(0.08, 0.15), Vector2(0, 0.16)], Vector3(x, 0, 0), Vector3.BACK, 16)
 	B.tube("steel", [Vector3(x, 0.02, z * 0.12), Vector3(0.06, 0.02, z * minf(p.hz - 0.35, 1.0))], 0.03, 8)
 	for sd in [-1.0, 1.0]:
-		var c := Vector3(sd * minf(0.46, h - 0.12), 0.03, 0.0); var coil := []
-		for i in 41: var a := TAU * i / 8.0; coil.append(c + Vector3(cos(a) * 0.06, i * 0.0075, sin(a) * 0.06))
-		B.tube("red" if k.body == 5 else "iron", coil, 0.009, 5); B.tube("coat", [c + Vector3(sd * 0.12, -0.03, -z * 0.08), c + Vector3(sd * 0.06, 0.34, -z * 0.14)], 0.03, 8); B.tube("steel", [c + Vector3(sd * 0.12, -0.03, -z * 0.08), c + Vector3(sd * 0.04, 0.46, -z * 0.17)], 0.014, 6)
 		B.lathe("disc", [Vector2(0, -0.02), Vector2(0.15, -0.02), Vector2(0.15, 0.0), Vector2(0, 0.0)], Vector3(sd * (h + 0.02), 0, 0), Vector3(sd, 0, 0), 16)
 	if front: B.tube("steel", [Vector3(-h + 0.05, -0.03, -0.14), Vector3(h - 0.05, -0.03, -0.14)], 0.016, 6)
 	return B.node(m, "Axle")

@@ -14,7 +14,7 @@
   "base": 2.985,
   "track": 1.85,
   "radius": 0.47,
-  "weight_height": 0.16,
+  "weight_height": 0.08,
   "spin": [1.9, 2.1, 0.75],
   "lift": 0.06,
   "eye": [0, 1.56, -0.9425],
