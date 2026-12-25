@@ -23,7 +23,7 @@ const TILE := 16                             # ground.bin is made of squares of 
 const HIGH := 2000                           # most the ground may go up or down, centimetres
 const EDGE := 985.0
 ## How many of each a pack may have.
-const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 300, "sign": 40, "tree": 1500, "prop": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "mud_kind": 12000, "ground": 1500}
+const LIMITS := {"rock": 1500, "log": 150, "loose": 80, "tire": 600, "sign": 40, "tree": 1500, "prop": 300, "gone": 3000, "trail": 12, "clear": 120, "water": 6000, "mud": 160, "mud_kind": 12000, "ground": 1500}
 const OLD_TREES := 300                       # what games before format 4 allow
 const OLD_THINGS := 2200
 const MOST_THINGS := 4200
