@@ -1,9 +1,0 @@
-{
-  "id": "twist", "logic": "twist", "name": "Trail twist", "order": 5, "weight": 0.8, "most": 1, "color": [0.85, 0.62, 1.0], "mark": "X",
-  "kinds": [
-    {"id": "night", "name": "{trail} by night", "say": "The sun goes down when you start", "trails": ["Lakeshore Loop", "Timber Run", "Muddy Creek", "Boulder Alley"]},
-    {"id": "no_winch", "name": "{trail}, no winch", "say": "Finish without using a winch", "trails": ["Lakeshore Loop", "Timber Run", "Muddy Creek", "Boulder Alley", "Ridge Line", "Summit Climb"]},
-    {"id": "heavy_load", "name": "{trail}, fully loaded", "say": "Half a ton of sandbags in the back", "kg": 450, "trails": ["Lakeshore Loop", "Timber Run", "Muddy Creek", "Boulder Alley"]}
-  ],
-  "radio": ["Something different today: {name}. {say}", "Up for a change? Try {name}. {say}"]
-}

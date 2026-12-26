@@ -1,5 +1,0 @@
-{
-  "id": "supply", "logic": "supply", "name": "Supply run", "order": 1, "weight": 1.5, "most": 2, "color": [0.98, 0.76, 0.3], "mark": "S",
-  "trip": [380, 2600],
-  "radio": ["{to} is waiting on {cargo}. Pick up at {from}", "{from} has {cargo} ready to go out to {to_say}"]
-}
