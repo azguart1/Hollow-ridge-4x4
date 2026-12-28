@@ -1,19 +1,32 @@
 # 🛻 Play Hollow Ridge 4x4 with friends
 
-This is how to play together over the internet with **[playit.gg](https://playit.gg)**. You don't have to change anything on your router.
+Up to **6 players**, host included. Everyone needs the **same version** of the game.
 
-**Only the person who hosts needs playit.gg.** Everyone else just pastes an address.
+## ⭐ The easy way: a join code
 
-| | Host | Friends who join |
-|:--|:-:|:-:|
-| Hollow Ridge 4x4, **same version** | ✅ | ✅ |
-| playit.gg | ✅ | not needed |
+**Host**
 
-Up to **6 players**, host included.
+1. Start Hollow Ridge 4x4 and click **Play together**, then **Host a game**.
+2. After a few seconds the page shows a join code, like `K7QX-4MPD`. Click **Copy join code** and send it to your friends.
+3. If Windows asks about the network, click **Allow**.
 
-> 🏠 **All in the same house?** Skip playit.gg. Click **Host a game**, and the game shows the address for the others to type in.
+**Friends**
+
+1. Click **Play together**, then **Paste**, then **Join**.
+
+The code works until the host stops hosting. Next time there may be a new one.
+
+> ⚠️ Send the code only to people you know. It tells where your home internet is.
+
+**No code?** Some routers and internet providers don't allow it. Then the game says so, and you use playit.gg, below.
+
+> 🏠 **All in the same house?** Type the address the game shows for that instead.
 
 ---
+
+# The other way: playit.gg
+
+[playit.gg](https://playit.gg) is a free service that lets friends in when your router doesn't. **Only the host needs it.**
 
 ## 1️⃣ Host: set up playit.gg (only once)
 
@@ -54,7 +67,7 @@ Up to **6 players**, host included.
 1. Copy the address the host sent you.
 2. Start Hollow Ridge 4x4 and click **Play together**.
 3. Type your name.
-4. Click **Paste address**, then **Join**.
+4. Click **Paste**, then **Join**.
 
 Your own save is not touched when you join.
 
@@ -65,6 +78,7 @@ Your own save is not touched when you join.
 | What you see | What to do |
 |:--|:--|
 | *Found the address, but no answer from the game* | **Host:** is playit running? Did you click **Host a game**? Is the tunnel **UDP** with local port **7777**? |
+| *The code is good, but nobody answered* | **Host:** are you still hosting? Did you click **Allow** when Windows asked? If it keeps happening, use playit.gg |
 | The address is not found | Copy it again, with the number after the colon |
 | *You have version … and the host has …* | Update the game on both PCs |
 | *That game is full* | 6 players are already in |
